@@ -883,7 +883,10 @@ The composer's "Assign to" lists teams, then agents, then people.
 
 ### Channels
 An agent can be reached from the owner's own chats (Telegram: a bot per agent, paired once with a code; WhatsApp: one linked
-account, agents called by name). Only the owner is answered; a group is never answered. A task from a chat has the origin
+account, agents called by name).
+Discord: a bot per agent, reached in direct messages only, paired once with a code; origin `discord`.
+Slack: an app per agent in Socket Mode, reached in direct messages only, paired once with a code; origin `slack`.
+Only the owner is answered; a group is never answered. A task from a chat has the origin
 `telegram` or `whatsapp` and counts as the owner's own words (section 17). Connection details stay on the device, never in the
 team file.
 
