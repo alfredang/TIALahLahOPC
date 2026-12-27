@@ -32,10 +32,14 @@ struct WorkforceHomeView: View {
     @State private var workforce = Workforce.shared
     @State private var area: Area
 
-    init() {
-        var start = Area.shown[0]
+    /// One area on its own, without the picker (the Mac's sidebar has a row for each).
+    private let fixed: Area?
+
+    init(_ fixed: Area? = nil) {
+        self.fixed = fixed
+        var start = fixed ?? Area.shown[0]
         #if DEBUG
-        for candidate in Area.allCases where CommandLine.arguments.contains("-workforce\(candidate.rawValue.capitalized)") {
+        for candidate in Area.allCases where fixed == nil && CommandLine.arguments.contains("-workforce\(candidate.rawValue.capitalized)") {
             // An area this device does not show opens the first one (the chart is on Home).
             start = Area.shown.contains(candidate) ? candidate : Area.shown[0]
         }
@@ -46,15 +50,17 @@ struct WorkforceHomeView: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
-                Picker("Area", selection: $area) {
-                    ForEach(Area.shown) { Text($0.title).tag($0) }
+                if fixed == nil {
+                    Picker("Area", selection: $area) {
+                        ForEach(Area.shown) { Text($0.title).tag($0) }
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 10)
+                    .accessibilityIdentifier("workforce.areas")
+                    Divider()
                 }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .padding(.horizontal, 16)
-                .padding(.vertical, 10)
-                .accessibilityIdentifier("workforce.areas")
-                Divider()
                 switch area {
                 case .home:
                     #if os(iOS)
@@ -64,13 +70,18 @@ struct WorkforceHomeView: View {
                     #endif
                 case .work: WFWorkView()
                 case .team: WFTeamView()
-                case .chart: WFOrgChartView()
+                case .chart:
+                    #if os(macOS)
+                    WFOrgBuilderView()
+                    #else
+                    WFOrgChartView()
+                    #endif
                 case .runs: WFRunsView()
                 case .setup: WFSetupView()
                 }
             }
             .background(Theme.bg)
-            .navigationTitle("Workforce")
+            .navigationTitle(fixed == .setup ? "Models & Connectors" : fixed?.title ?? "Workforce")
             .navigationDestination(for: WFRunLink.self) { WFRunDetailView(runID: $0.id) }
             #if os(iOS)
             .toolbar {
@@ -195,6 +206,10 @@ struct WFWorkView: View {
     @State private var editingCard: WFCard?
     @State private var openRun: WFRunLink?
     @FocusState private var composing: Bool
+    #if os(macOS)
+    /// Live team, or the list of runs (the board in Kanban).
+    @AppStorage("workforce.showsLiveTeam") private var showsLive = true
+    #endif
 
     private var doc: WorkforceDoc { workforce.store.doc }
     private var agents: [WFMember] { doc.members.filter { $0.isAgent && $0.enabled } }
@@ -207,7 +222,12 @@ struct WFWorkView: View {
                 } else {
                     modePicker
                     composer
-                    if doc.mode == .kanban { board } else { latestRuns }
+                    #if os(macOS)
+                    LLSegmented(options: [(true, "Live team"), (false, doc.mode == .kanban ? "Board" : "List")], selection: $showsLive)
+                    if showsLive { WFLiveTeamView() } else { runsOrBoard }
+                    #else
+                    runsOrBoard
+                    #endif
                 }
             }
             .padding(18)
@@ -215,6 +235,11 @@ struct WFWorkView: View {
         .sheet(isPresented: $showingConsent) { WFConsentSheet(onAgree: send) }
         .sheet(item: $editingCard) { WFCardEditor(card: $0) }
         .navigationDestination(item: $openRun) { WFRunDetailView(runID: $0.id) }
+    }
+
+    @ViewBuilder
+    private var runsOrBoard: some View {
+        if doc.mode == .kanban { board } else { latestRuns }
     }
 
     private var modePicker: some View {
@@ -281,6 +306,10 @@ struct WFWorkView: View {
         let runID = workforce.engine.submit(text, to: target.isEmpty ? nil : target)
         task = ""
         composing = false
+        #if os(macOS)
+        // The live view shows the new task where you are.
+        if showsLive { return }
+        #endif
         if let runID { openRun = WFRunLink(id: runID) }
     }
 
@@ -333,6 +362,9 @@ struct WFWorkView: View {
                             ForEach(cards) { card in
                                 Button { editingCard = card } label: { WFCardTile(card: card, doc: doc) }
                                     .buttonStyle(.plain)
+                                    #if os(macOS)
+                                    .draggable(card.id)
+                                    #endif
                             }
                             if cards.isEmpty {
                                 Text("No cards")
@@ -345,6 +377,9 @@ struct WFWorkView: View {
                         .frame(width: 230, alignment: .topLeading)
                         .padding(12)
                         .background(Theme.card.opacity(0.6), in: Theme.rowShape)
+                        #if os(macOS)
+                        .dropDestination(for: String.self) { ids, _ in ids.first.map { workforce.store.moveCard($0, to: status) } ?? false }
+                        #endif
                         .accessibilityIdentifier("workforce.column.\(status.rawValue)")
                     }
                 }

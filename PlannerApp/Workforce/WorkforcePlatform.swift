@@ -192,6 +192,7 @@ final class Workforce {
         engine = WorkforceEngine(store: store)
         #if DEBUG
         if CommandLine.arguments.contains("-workforceDemo") { Workforce.seedDemo(store) }
+        if CommandLine.arguments.contains("-workforceLiveDemo") { Workforce.playDemo(store) }
         if CommandLine.arguments.contains("-workforceRosterDemo") {
             var seen = Set<String>()
             store.mirror(Workforce.demoRoster, seen: &seen)
@@ -315,9 +316,58 @@ final class Workforce {
             run.endedAt = Date().addingTimeInterval(-840)
             store.record(run)
         }
+        if CommandLine.arguments.contains("-workforceKanban") { store.setMeta { $0.mode = .kanban } }
         var settings = store.settings
         settings.consented = true
         store.settings = settings
+    }
+    #endif
+
+    #if DEBUG
+    /// Plays a made-up task on the Live team view (`-seedSampleData -workforceDemo -workforceLiveDemo`):
+    /// three layers, one tool call, about twenty seconds. No model is called.
+    private static func playDemo(_ store: WorkforceStore) {
+        func named(_ name: String) -> WFMember { store.doc.members.first { $0.name == name } ?? WFMember() }
+        var tool = WFConnector()
+        tool.name = "DeepWiki"
+        tool.url = "https://mcp.deepwiki.com/mcp"
+        try? store.save(tool)
+        let atlas = named("Atlas"), nova = named("Nova"), echo = named("Echo")
+        _ = store.setManager(echo.id, nova.id)
+        func start(_ id: String, _ member: WFMember, _ parent: String?, _ input: String) {
+            if let parent, var above = store.run(parent) {
+                above.steps.append(WFRunStep(kind: .handoff, title: "Asked \(member.displayName)", detail: input))
+                store.record(above)
+            }
+            store.record(WFRun(id: id, parentRunId: parent, memberId: member.id, memberName: member.displayName, input: input, startedAt: Date()))
+        }
+        func end(_ id: String, _ output: String) {
+            guard var run = store.run(id) else { return }
+            run.output = output
+            run.status = .succeeded
+            run.endedAt = Date()
+            store.record(run)
+        }
+        Task { @MainActor in
+            func wait(_ seconds: Double) async { try? await Task.sleep(for: .seconds(seconds)) }
+            await wait(5)
+            start("live-1", atlas, nil, "Find a morning offer for small cafes and write the counter card.")
+            await wait(3)
+            start("live-2", nova, "live-1", "Which morning offers work for small cafes?")
+            await wait(2)
+            if var run = store.run("live-2") {
+                run.steps.append(WFRunStep(kind: .tool, title: "DeepWiki: search", detail: "cafe offers"))
+                store.record(run)
+            }
+            await wait(2)
+            start("live-3", echo, "live-2", "Write the offer in two lines for a counter card.")
+            await wait(4)
+            end("live-3", "Second coffee half price before 10 am.\nAsk at the counter.")
+            await wait(2)
+            end("live-2", "A second coffee at half price before 10 am brings regulars in early.")
+            await wait(3)
+            end("live-1", "Offer: a second coffee at half price before 10 am.\n\nCounter card: Second coffee half price before 10 am. Ask at the counter.")
+        }
     }
     #endif
 

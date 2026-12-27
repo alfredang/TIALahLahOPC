@@ -1,11 +1,16 @@
-# LahLah OPC for Mac (PlannerAppMac target)
+# TIA LahLah OPC for Mac (PlannerAppMac target)
+
+**Two Mac apps since 27 Dec 2026.** This one, **TIA LahLah OPC**, is the company's own app for the owner's Mac.
+**Never publish it**: no GitHub release, no download link. Learners get **LahLah OPC**, the training edition: the
+same app as on Windows, from `alfredang/lahlahopc_windows` (`npm run dist:mac`, bundle id
+`com.tertiaryinfotech.lahlahopc`, its own data). Its DMG is the `LahLah-OPC.dmg` on this repo's latest release, because
+learners already have that link. A new Workforce feature in the training edition is added here too.
 
 Renamed from Planner to LahLah Plan, then to LahLah OPC (One Person Company), Dec 2026. Only display names changed: the bundle id (LahLah Voice and
 iCloud key on it), the `planner://` scheme, the `Application Support/Planner` workspace, the
 `planner` helper script and the `Planner id:` calendar marker stay, or agents and sync break.
 
-Desktop edition of LahLah OPC, shipped as a Developer ID–signed, notarized DMG (not on
-the Mac App Store). Same data as the iPhone app via SwiftData + CloudKit. The iPhone app's
+Desktop edition, a Developer ID–signed, notarized DMG that is only installed locally. Same data as the iPhone app via SwiftData + CloudKit. The iPhone app's
 notes are in `../PlannerApp/CLAUDE.md`.
 
 ## What this app is for
@@ -58,7 +63,7 @@ the workspace `memory/` folder.
   `ArchiveView`, `FeedbackView`, `AboutView`, `RemindersSettingsView`).
   - Any new file in those shared folders must build on macOS too (guard with `#if os(iOS)`).
   - Sharing another iOS view means adding it to the `PlannerAppMac` sources in `project.yml`.
-- `PRODUCT_NAME: LahLah OPC` → the app is `LahLah OPC.app`, binary `Contents/MacOS/LahLah OPC`
+- `PRODUCT_NAME: TIA LahLah OPC` → the app is `TIA LahLah OPC.app`, binary `Contents/MacOS/TIA LahLah OPC`
   (`PRODUCT_MODULE_NAME` stays `Planner`).
 - Look: LahLah family tokens in `Views/LahLahStyle.swift` (`LL`, matching LahLah Video's
   `tokens.css`); accent is ember.
@@ -66,8 +71,8 @@ the workspace `memory/` folder.
   use it, not `.font(.caption)`, in views the Mac compiles (it is the system font on iPhone).
   Buttons and switches: `llButton()`, `LLSegmented`. Icons: `swift scripts/icon/make_icon.swift`.
 - Bundle id `com.tertiaryinfotech.plannerapp` (same as iOS), team `GU9WTSTX9M`, macOS 14+.
-- Mac overrides `CURRENT_PROJECT_VERSION` (currently "76") separately from the iOS base value;
-  `MARKETING_VERSION` is shared.
+- Mac overrides `CURRENT_PROJECT_VERSION` (currently "77") and `MARKETING_VERSION` ("4.3")
+  separately from the iOS base values.
 - SwiftTerm is pinned `exactVersion: 1.11.2` — 1.12+ needs the Xcode Metal toolchain. Don't bump.
 
 ## Architecture
@@ -113,15 +118,21 @@ the workspace `memory/` folder.
   is the separate page window (`PageWindow`, `AgentBrowser.shared`) where reports
   (`<workspace>/reports/`), item pages and `planner://browse` open, with working Reply boxes;
   web links clicked in a terminal open in the default browser.
-- Workforce (Sidebar ▸ Workforce ▸ **Team & Agents**, `SidebarItem.team` → shared
-  `WorkforceHomeView`; module notes in `../PlannerApp/CLAUDE.md`). `Services/WorkforceMac.swift`
+- Workforce (Sidebar ▸ Workforce ▸ **Work, Team, Org chart, Runs, Models & Connectors**, `SidebarItem.teamBuilder` → shared
+  `WorkforceHomeView(area)`; module notes in `../PlannerApp/CLAUDE.md`). Mac-only screens, ported from the training edition:
+  `Views/WFLiveTeamView.swift` (Work ▸ Live team: figures from `WFRobotView.swift`, flying notes, steps, answer, activity) and
+  `Views/WFOrgBuilderView.swift` (drag to build the chart, + to add or draw a line, connector chips). Their rules are in the
+  shared, tested `PlannerApp/Workforce/WorkforceLive.swift`. The chart must fill its scroll area (`minWidth`/`minHeight`):
+  SwiftUI centres a smaller one by shifting the scroll view, and clicks and drops then miss the boxes. People from the staff
+  list cannot be dragged while the roster mirror is on, because the mirror sets their manager again.
+  `Services/WorkforceMac.swift`
   adds the Mac-only parts, started from the WindowGroup `.task` (so only once the main window
   shows, like the other services): `WFClaudeCodeRunner` (runner `claude-code`: `claude -p` with a
   per-run MCP endpoint on loopback for the agent's tools; read-only unless the agent has full
   access), `WFLoopbackServer` + incoming webhooks (`POST /hooks/<id>` on 127.0.0.1 with a Bearer
   secret → 202, anything else 404), and `WFClaudeAgentImportView` (import `~/.claude/agents`).
   **Roster mirror** (`WorkforceMacSupport.mirrorRoster`, at start and every 15 min, switch
-  `mirrorsRoster` in Team & Agents ▸ Settings, default on): `Services/WorkforceRosterReader.swift` reads
+  `mirrorsRoster` in Models & Connectors, default on): `Services/WorkforceRosterReader.swift` reads
   the staff agents (`AgentRoster.staffIDs`, reporting lines from COMPANY.md) and the HR roster
   `<workspace>/human-workforce.json`, and the shared `WorkforceDoc.mirror`
   (`../PlannerApp/Workforce/WorkforceRoster.swift`) adds them to the team, which iCloud carries to the
@@ -196,7 +207,7 @@ xcodegen generate
 # Debug build
 xcodebuild -project PlannerApp.xcodeproj -scheme PlannerAppMac -configuration Debug \
   -derivedDataPath build/mac-dev -allowProvisioningUpdates build
-open "build/mac-dev/Build/Products/Debug/LahLah OPC.app" --args -debugSidebar calendar -appearanceMode light
+open "build/mac-dev/Build/Products/Debug/TIA LahLah OPC.app" --args -debugSidebar calendar -appearanceMode light
 ```
 
 - DEBUG launch args: `-debugSidebar <SidebarItem rawValue>` (e.g. `calendar`, `jobs`,
@@ -212,6 +223,10 @@ open "build/mac-dev/Build/Products/Debug/LahLah OPC.app" --args -debugSidebar ca
   window (and every service started from it) never appears. Put valued pairs first and valueless
   flags last: `-debugSidebar team -researchScript /nonexistent -appearanceMode light -seedSampleData
   -workforceDemo`.
+- UI checks: `-debugWindowSize 1440,900`; `-debugDrags "x,y;x,y,x,y;x,y,x,y,hold;x,y,300,scroll"` replays clicks, drags and scrolls in
+  the window without moving the pointer or coming to the front (not system drags such as a Kanban card);
+  `-workforceLiveDemo` plays a three-layer task, `-workforceKanban` opens on the board. The Live team view does not draw in
+  `-debugSnapshot`; use `screencapture -l<window id>`.
 - Standalone tests (no simulator): run line is at the top of `scripts/test-capture-edits.swift`
   and `scripts/test-follow-up-actions.swift`; `scripts/test-project-board.swift` (also writes the rendered boards for a
   look); `scripts/test-item-researcher.swift` covers research
@@ -221,7 +236,7 @@ open "build/mac-dev/Build/Products/Debug/LahLah OPC.app" --args -debugSidebar ca
 
 ## Install and release
 
-- `./scripts/build-macos-dmg.sh` → `dist/LahLah OPC-<MARKETING_VERSION>.dmg`: Release build signed
+- `./scripts/build-macos-dmg.sh` → `dist/TIA LahLah OPC-<MARKETING_VERSION>.dmg`: Release build signed
   with Developer ID (profile "LahLah OPC Developer ID", `PlannerAppMacDevID.entitlements`),
   DMG signed, notarized with the ASC API key, stapled. Timestamp errors → just rerun.
 - Plain `xcodebuild build` injects `get-task-allow` and notarization fails; the script passes
@@ -231,13 +246,13 @@ open "build/mac-dev/Build/Products/Debug/LahLah OPC.app" --args -debugSidebar ca
   `~/.config/tertiary/ios-signing/keychain.pass` and signs by SHA-1; override with `DEVID_SHA1` /
   `SIGNING_KEYCHAIN`). The profile must include that certificate: "LahLah OPC Developer ID" was
   made through the ASC API for it. The older login-keychain key fails with `errSecInternalComponent`.
-- Install locally: `ditto "build/mac-dmg/Build/Products/Release/LahLah OPC.app" "/Applications/LahLah OPC.app"`
-  (quit it first). Opening it always launches `/Applications/LahLah OPC.app`, so a new
-  build does nothing until copied there. Afterwards `pgrep -fl 'MacOS/LahLah OPC'` must show only
+- Install locally: `ditto "build/mac-dmg/Build/Products/Release/TIA LahLah OPC.app" "/Applications/TIA LahLah OPC.app"`
+  (quit it first). Opening it always launches `/Applications/TIA LahLah OPC.app`, so a new
+  build does nothing until copied there. Afterwards `pgrep -fl 'MacOS/TIA LahLah OPC'` must show only
   `/Applications`. Stray registered copies (DerivedData, `build/`) make LaunchServices open
   the wrong one — trash them.
-- GitHub release (`gh release`, tags `vX.Y`): the asset must be named exactly `LahLah-OPC.dmg`
-  (README links `releases/latest/download/LahLah-OPC.dmg`), so copy/rename the dist file first.
+- GitHub releases of this repo carry only the training edition's `LahLah-OPC.dmg` (exact name; learners' links use
+  `releases/latest/download/LahLah-OPC.dmg`). Never attach this app.
 
 ## Gotchas
 
@@ -263,7 +278,7 @@ open "build/mac-dev/Build/Products/Debug/LahLah OPC.app" --args -debugSidebar ca
      xcodebuild -project PlannerApp.xcodeproj -scheme PlannerAppMac -configuration Debug \
        -derivedDataPath build/mac-schema -allowProvisioningUpdates \
        CODE_SIGN_ENTITLEMENTS=PlannerAppMac/PlannerAppMacDev.entitlements build
-     script -q /dev/null "build/mac-schema/Build/Products/Debug/LahLah OPC.app/Contents/MacOS/LahLah OPC" -initCloudKitSchema
+     script -q /dev/null "build/mac-schema/Build/Products/Debug/TIA LahLah OPC.app/Contents/MacOS/TIA LahLah OPC" -initCloudKitSchema
      ```
      (PTY needed or stdout is lost; look for `CK-SCHEMA: SUCCESS`; the run uses an in-memory
      store and exits. If it times out, `killall cloudd` and retry.)

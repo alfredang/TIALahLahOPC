@@ -170,11 +170,81 @@ final class PlannerMacAppDelegate: NSObject, NSApplicationDelegate {
 
     #if DEBUG
     /// `-workforceSelfTest <file>` must not depend on a window opening.
+    /// `-debugDrags "x,y,x,y;x,y"` clicks (one point) or drags (two) in the main window from six
+    /// seconds after launch, one every two seconds, in points from its top left. The events go to the window itself, so the real pointer stays put. A drag that
+    /// ends in `hold` (`x,y,x,y,hold`) is not let go, to see what it looks like.
+    private static func debugDrags() -> [[Substring]] {
+        (UserDefaults.standard.string(forKey: "debugDrags") ?? "").split(separator: ";").map { $0.split(separator: ",") }
+    }
+
+    @MainActor private static var eventNumber = 1
+
+    @MainActor
+    private static func drag(_ step: [Substring]) {
+        guard let window = NSApp.windows.first(where: { $0.isVisible && $0.frame.height > 300 }) else { return }
+        let target = window.attachedSheet ?? window
+        let numbers = step.compactMap { Double($0) }
+        guard numbers.count >= 2 else { return }
+        let from = CGPoint(x: numbers[0], y: numbers[1]), to = numbers.count >= 4 ? CGPoint(x: numbers[2], y: numbers[3]) : from
+        func send(_ type: NSEvent.EventType, _ point: CGPoint) {
+            Self.eventNumber += type == .leftMouseDown ? 1 : 0
+            // A sheet has its own coordinates; the points are always the main window's.
+            let screen = window.convertPoint(toScreen: CGPoint(x: point.x, y: window.frame.height - point.y))
+            if let event = NSEvent.mouseEvent(with: type, location: target.convertPoint(fromScreen: screen), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                              windowNumber: target.windowNumber, context: nil, eventNumber: Self.eventNumber, clickCount: 1, pressure: 1) { target.sendEvent(event) }
+        }
+        if step.last == "scroll" {
+            // `x,y,<points down>,scroll` scrolls whatever is under the point.
+            let inside = target.convertPoint(fromScreen: window.convertPoint(toScreen: CGPoint(x: from.x, y: window.frame.height - from.y)))
+            guard numbers.count >= 3, let clip = target.contentView?.superview?.hitTest(inside)?.enclosingScrollView?.contentView else { return }
+            clip.scroll(to: CGPoint(x: clip.bounds.minX, y: clip.bounds.minY + numbers[2]))
+            return
+        }
+        // The view under the pointer decides whether a background window's first click counts.
+        let inWindow = target.convertPoint(fromScreen: window.convertPoint(toScreen: CGPoint(x: from.x, y: window.frame.height - from.y)))
+        var view = target.contentView?.superview?.hitTest(inWindow)
+        NSLog("debugDrags %@ on %@", "\(numbers)", view.map { String(describing: type(of: $0)) } ?? "nothing")
+        let yes: @convention(block) (AnyObject, AnyObject?) -> Bool = { _, _ in true }
+        while let next = view {
+            let name = #selector(NSView.acceptsFirstMouse(for:))
+            class_replaceMethod(type(of: next), name, imp_implementationWithBlock(yes), "c@:@")
+            view = next.superview
+        }
+        send(.leftMouseDown, from)
+        let moves = from == to ? 0 : 20
+        for index in 0..<moves {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05 * Double(index + 1)) {
+                let part = CGFloat(index + 1) / CGFloat(moves)
+                send(.leftMouseDragged, CGPoint(x: from.x + (to.x - from.x) * part, y: from.y + (to.y - from.y) * part))
+            }
+        }
+        guard step.last != "hold" else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05 * Double(moves + 2)) { send(.leftMouseUp, to) }
+    }
+
     /// `-debugSnapshot <file.png>` saves a picture of the main window after ten seconds and quits,
     /// so a screen can be checked without screen-recording permission.
     func applicationDidFinishLaunching(_ notification: Notification) {
+        // `-debugWindowSize 1500,1300`
+        let size = (UserDefaults.standard.string(forKey: "debugWindowSize") ?? "").split(separator: ",").compactMap { Double($0) }
+        if size.count == 2 {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
+                NSApp.windows.first { $0.isVisible && $0.frame.height > 300 }?.setContentSize(NSSize(width: size[0], height: size[1]))
+            }
+        }
+        let drags = Self.debugDrags()
+        if !drags.isEmpty {
+            // A background window drops clicks; let it take them without coming to the front.
+            let yes: @convention(block) (AnyObject) -> Bool = { _ in true }
+            for (type, name) in [(NSWindow.self as AnyClass, "isKeyWindow"), (NSApplication.self, "isActive")] {
+                if let method = class_getInstanceMethod(type, NSSelectorFromString(name)) { method_setImplementation(method, imp_implementationWithBlock(yes)) }
+            }
+        }
+        for (index, points) in drags.enumerated() {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 6 + Double(index) * 2) { MainActor.assumeIsolated { Self.drag(points) } }
+        }
         if let path = UserDefaults.standard.string(forKey: "debugSnapshot") {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 10) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 10 + Double(drags.count) * 2) {
                 if let window = NSApp.windows.first(where: { $0.isVisible && $0.frame.height > 300 }),
                    let frame = window.contentView?.superview ?? window.contentView,
                    let bitmap = frame.bitmapImageRepForCachingDisplay(in: frame.bounds) {

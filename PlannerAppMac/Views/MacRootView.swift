@@ -10,7 +10,7 @@ enum SidebarItem: String, CaseIterable, Identifiable, Hashable {
     // Smart lists
     case all, today, scheduled, pinned, todos, appointments, pages, goals, ideas
     // Browse
-    case calendar, jobs, team, updates, logs, archive
+    case calendar, jobs, team, work, orgChart, runs, teamSetup, updates, logs, archive
     // Support
     case settings, feedback, about
 
@@ -29,7 +29,11 @@ enum SidebarItem: String, CaseIterable, Identifiable, Hashable {
         case .ideas:        return "Ideas"
         case .calendar:     return "Calendar"
         case .jobs:         return "Agent Jobs"
-        case .team:         return "Team & Agents"
+        case .work:         return "Work"
+        case .team:         return "Team"
+        case .orgChart:     return "Org chart"
+        case .runs:         return "Runs"
+        case .teamSetup:    return "Models & Connectors"
         case .updates:      return "Updates"
         case .logs:         return "Logs"
         case .archive:      return "Archive"
@@ -52,7 +56,11 @@ enum SidebarItem: String, CaseIterable, Identifiable, Hashable {
         case .ideas:        return "lightbulb.fill"
         case .calendar:     return "calendar.badge.clock"
         case .jobs:         return "clock.arrow.circlepath"
+        case .work:         return "square.and.pencil"
         case .team:         return "person.3.fill"
+        case .orgChart:     return "rectangle.connected.to.line.below"
+        case .runs:         return "list.bullet.rectangle"
+        case .teamSetup:    return "powerplug.fill"
         case .updates:      return "doc.richtext.fill"
         case .logs:         return "list.bullet.rectangle"
         case .archive:      return "archivebox.fill"
@@ -61,6 +69,9 @@ enum SidebarItem: String, CaseIterable, Identifiable, Hashable {
         case .about:        return "info.circle.fill"
         }
     }
+
+    /// The team builder's rows, in the Workforce section.
+    static let teamBuilder: [SidebarItem] = [.work, .team, .orgChart, .runs, .teamSetup]
 
     /// The sidebar groups the categories into Strategy (Updates, Goals, Ideas), Tasks (To-Do, Pinned),
     /// Schedule (Today, Appointments, Calendar), Content (Pages) and Agents (Agent Jobs) — see
@@ -463,7 +474,7 @@ struct MacRootView: View {
         }
         // Wide max: nested lists indent deeply and long client names otherwise truncate.
         .navigationSplitViewColumnWidth(min: 220, ideal: 260, max: 560)
-        .navigationTitle("LahLah OPC")
+        .navigationTitle("TIA LahLah OPC")
         .alert(newListParent == nil ? "New List" : "New Sub-list", isPresented: $showingNewList) {
             TextField("Name", text: $newListName)
             Button("Create") { createList() }
@@ -511,8 +522,10 @@ struct MacRootView: View {
                     }
                 }
                 // The team builder: people and AI agents, org chart, hub / Kanban / A2A work, runs.
-                Label(SidebarItem.team.title, systemImage: SidebarItem.team.symbol)
-                    .tag(SidebarSelection.category(.team))
+                // One row each, as in the LahLah OPC training edition.
+                ForEach(SidebarItem.teamBuilder) { item in
+                    Label(item.title, systemImage: item.symbol).tag(SidebarSelection.category(item))
+                }
                 // Scheduled background jobs (agents, cron) — not planner items, so no count.
                 Label(SidebarItem.jobs.title, systemImage: SidebarItem.jobs.symbol)
                     .tag(SidebarSelection.category(.jobs))
@@ -640,7 +653,7 @@ struct MacRootView: View {
                 .foregroundStyle(Theme.faintText)
                 .lineLimit(1)
                 .fixedSize()
-                .help("LahLah OPC version (build)")
+                .help("TIA LahLah OPC version (build)")
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 8)
@@ -956,8 +969,17 @@ struct MacRootView: View {
             MacCalendarPane()
         case .category(.jobs):
             MacSchedulePane()
+        // An id each, or SwiftUI keeps the first one's area when the row changes.
+        case .category(.work):
+            WorkforceHomeView(.work).id(SidebarItem.work)
         case .category(.team):
-            WorkforceHomeView()
+            WorkforceHomeView(.team).id(SidebarItem.team)
+        case .category(.orgChart):
+            WorkforceHomeView(.chart).id(SidebarItem.orgChart)
+        case .category(.runs):
+            WorkforceHomeView(.runs).id(SidebarItem.runs)
+        case .category(.teamSetup):
+            WorkforceHomeView(.setup).id(SidebarItem.teamSetup)
         case .category(.updates):
             MacUpdatesPane(feed: .updates)
         case .category(.logs):

@@ -36,7 +36,7 @@ struct LahLahWordmark: View {
                 .frame(width: 26, height: 26)
                 .background(.white, in: Circle())
                 .overlay(Circle().strokeBorder(LL.ember, lineWidth: 2))
-            Text("LahLah OPC")
+            Text("TIA LahLah OPC")
                 .font(.ll(size: 15, weight: .bold))
                 .foregroundStyle(LL.ink)
             Spacer(minLength: 0)

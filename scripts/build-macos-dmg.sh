@@ -1,9 +1,12 @@
 #!/bin/bash
-# Build the macOS desktop edition of LahLah OPC and package it as a drag-to-install DMG.
+# Build TIA LahLah OPC, the company's own Mac app, and package it as a drag-to-install DMG.
+#
+# NEVER PUBLISH THIS DMG (owner's rule, 27 Dec 2026): no GitHub release, no download link. Learners get
+# LahLah OPC, the training edition, built from github.com/alfredang/lahlahopc_windows (npm run dist:mac).
 #
 #   ./scripts/build-macos-dmg.sh
 #
-# Output: dist/LahLah OPC-<version>.dmg  (volume contains LahLah OPC.app + an /Applications alias).
+# Output: dist/TIA LahLah OPC-<version>.dmg  (volume contains TIA LahLah OPC.app + an /Applications alias).
 # The app is universal: Apple silicon and Intel Macs.
 #
 # Signing & notarization:
@@ -18,7 +21,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 SCHEME="PlannerAppMac"
-APP_NAME="LahLah OPC"
+APP_NAME="TIA LahLah OPC"
 BUILD_DIR="build/mac-dmg"
 DIST_DIR="dist"
 DEVID_PROFILE="LahLah OPC Developer ID"
@@ -34,7 +37,7 @@ ASC_ISSUER_ID="f026f849-65f1-4ca4-9d49-1b6764131f40"
 
 command -v xcodegen >/dev/null && xcodegen generate
 
-VERSION=$(sed -n 's/^ *MARKETING_VERSION: *"\(.*\)"/\1/p' project.yml | head -1)
+VERSION=$(sed -n 's/^ *MARKETING_VERSION: *"\(.*\)"/\1/p' project.yml | tail -1)   # the Mac target's own
 DMG="${DIST_DIR}/${APP_NAME}-${VERSION}.dmg"
 
 # Prefer Developer ID signing for distribution when the identity exists.

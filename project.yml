@@ -90,9 +90,11 @@ targets:
         product: WhisperKit
     settings:
       base:
-        PRODUCT_NAME: LahLah OPC
+        PRODUCT_NAME: TIA LahLah OPC
         PRODUCT_MODULE_NAME: Planner
-        CURRENT_PROJECT_VERSION: "76"
+        # The company's own Mac app has its own version; the iOS app keeps the shared one above.
+        MARKETING_VERSION: "4.3"
+        CURRENT_PROJECT_VERSION: "77"
         PRODUCT_BUNDLE_IDENTIFIER: com.tertiaryinfotech.plannerapp
         INFOPLIST_FILE: PlannerAppMac/Info.plist
         CODE_SIGN_ENTITLEMENTS: PlannerAppMac/PlannerAppMac.entitlements

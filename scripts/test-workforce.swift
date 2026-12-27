@@ -1,7 +1,7 @@
 // Tests for the Workforce engine (docs/WORKFORCE-SPEC.md, section 10): schedules, the org chart,
 // the team file, iCloud merge, the model wire formats, the MCP client and the agent run loop,
 // against a scripted network. Nothing here calls a real provider.
-// Run: xcrun swiftc -D DEBUG -parse-as-library PlannerApp/Workforce/Workforce{JSON,Models,Schedule,Providers,MCP,Store,Engine,Roster}.swift scripts/test-workforce.swift -o /tmp/lahlah-workforce-tests && /tmp/lahlah-workforce-tests   (prints "OK: N checks passed")
+// Run: xcrun swiftc -D DEBUG -parse-as-library PlannerApp/Workforce/Workforce{JSON,Models,Schedule,Providers,MCP,Store,Engine,Roster,Live}.swift scripts/test-workforce.swift -o /tmp/lahlah-workforce-tests && /tmp/lahlah-workforce-tests   (prints "OK: N checks passed")
 import Foundation
 
 /// A network that answers from a script and remembers what it was sent.
@@ -428,8 +428,110 @@ struct WorkforceTests {
         roster()
         await version41()
         await version42()
+        live()
+        chartDrops()
+        cardDrops()
         print(failures == 0 ? "OK: \(checks) checks passed" : "\(failures) of \(checks) checks FAILED")
         exit(failures == 0 ? 0 : 1)
+    }
+
+    // MARK: Live team and org chart (4.3)
+
+    static func person(id: String, kind: WFMemberKind = .agent, name: String, managerId: String? = nil) -> WFMember {
+        var member = WFMember()
+        member.id = id
+        member.kind = kind
+        member.name = name
+        member.managerId = managerId
+        return member
+    }
+
+    @MainActor
+    static func live() {
+        let t = at("2026-12-27T02:00:00Z")
+        func run(_ id: String, _ member: String, parent: String? = nil, _ status: WFRun.Status = .succeeded, at offset: Double, steps: [WFRunStep] = []) -> WFRun {
+            WFRun(id: id, parentRunId: parent, memberId: member, memberName: member.capitalized, input: "do \(id)", status: status, steps: steps,
+                  startedAt: t.addingTimeInterval(offset), endedAt: status == .running ? nil : t.addingTimeInterval(offset + 5))
+        }
+        let asked = { (name: String, offset: Double) in WFRunStep(at: t.addingTimeInterval(offset), kind: .handoff, title: "Asked \(name)", detail: "") }
+        let top = run("top", "atlas", .running, at: 0, steps: [WFRunStep(at: t.addingTimeInterval(1), kind: .tool, title: "planner_list", detail: ""), asked("Nova", 2), asked("Muse", 9)])
+        let nova = run("nova1", "nova", parent: "top", at: 2), muse = run("muse1", "muse", parent: "top", .running, at: 9), deep = run("deep", "sage", parent: "muse1", .running, at: 10)
+        let other = run("other", "ledger", .running, at: 3)
+        let runs = [other, deep, muse, nova, top]
+        let tree = WFLive.tree(top, in: runs)
+        equal(tree.map(\.id), ["top", "nova1", "muse1", "deep"], "live: a task's runs in the order they started")
+        equal(WFLive.status(of: "atlas", tree: tree, runs: runs), WFLiveStatus(state: .waiting, runId: "top", waitingFor: "muse"), "live: a manager waits for the one still working")
+        equal(WFLive.status(of: "sage", tree: tree, runs: runs).state, .thinking, "live: the third layer works")
+        equal(WFLive.status(of: "nova", tree: tree, runs: runs).state, .done, "live: a finished part is done")
+        equal(WFLive.status(of: "ledger", tree: tree, runs: runs).runId, "other", "live: work outside this task shows too")
+        equal(WFLive.status(of: "nobody", tree: tree, runs: runs).state, .idle, "live: no run is idle")
+        let lines = WFLive.activity(top, in: runs)
+        equal(lines.map(\.id), ["top:start", "top:0", "nova1:start", "nova1:end", "muse1:start", "deep:start"], "live: the activity in order, a hand-off told once")
+        equal(lines[2].fromId, "atlas", "live: who asked")
+        equal(WFLive.duration(59.6), "1 min 0 s", "live: durations round")
+
+        // Six layers, one above the other, then a hidden manager.
+        let chain = (0..<6).map { index in person(id: "m\(index)", name: "M\(index)", managerId: index == 0 ? nil : "m\(index - 1)") }
+        let deepPlan = WFLive.floorPlan(chain, shown: Set(chain.map(\.id)))
+        check(deepPlan.layers == 6 && deepPlan.slots == 1 && deepPlan.spots.allSatisfy { $0.x == 0.5 }, "live: six layers stand in one column")
+        let skipped = WFLive.floorPlan(chain, shown: ["m0", "m2", "m5"])
+        equal(skipped.spots.first { $0.memberId == "m5" }?.managerId, "m2", "live: a hidden manager is skipped")
+        equal(skipped.layers, 3, "live: and leaves no empty layer")
+        let fan = [person(id: "a", name: "A")] + ["b", "c", "d"].map { person(id: $0, name: $0, managerId: "a") }
+        equal(WFLive.floorPlan(fan, shown: ["a", "b", "c", "d"]).spots.first { $0.memberId == "a" }?.x, 1.5, "live: a manager stands above the middle of its reports")
+        var large = WorkforceDoc()
+        large.members = [person(id: "boss", kind: .human, name: "Boss"), person(id: "bot", name: "Bot", managerId: "boss")]
+            + (0..<20).map { person(id: "p\($0)", kind: .human, name: "P\($0)", managerId: "boss") }
+        equal(WFLive.onFloor(large, involved: ["p3"]), ["boss", "bot", "p3"], "live: a large team shows its agents, their manager and who is involved")
+    }
+
+    @MainActor
+    static func chartDrops() {
+        let store = makeStore()
+        var tool = WFConnector()
+        tool.id = "c1"
+        tool.name = "DeepWiki"
+        store.update { doc in
+            doc.members = (0..<5).map { person(id: "m\($0)", name: "M\($0)") } + [person(id: "h", kind: .human, name: "Hana")]
+            doc.connectors = [tool]
+        }
+        for index in 1..<5 { equal(store.drop(.member("m\(index)"), on: "m\(index - 1)"), .done, "chart: M\(index) goes under M\(index - 1)") }
+        equal(store.doc.member("m4")?.managerId, "m3", "chart: five layers deep")
+        if case .problem = store.drop(.member("m0"), on: "m4") {} else { check(false, "chart: a loop is refused") }
+        equal(store.doc.member("m0")?.managerId, nil, "chart: and nothing changed")
+        equal(store.drop(.member("m2"), on: "m2"), .done, "chart: a box dropped on itself does nothing")
+        equal(store.drop(.line("m1"), on: "h"), .done, "chart: a line from M1 to Hana")
+        equal(store.doc.member("h")?.managerId, "m1", "chart: puts Hana under M1")
+        if case .problem = store.drop(.line("m1"), on: nil) {} else { check(false, "chart: a line needs a box") }
+        equal(store.drop(.member("m2"), on: nil), .done, "chart: dropped at the top")
+        equal(store.doc.member("m2")?.managerId, nil, "chart: reports to no one")
+        equal(store.drop(.connector("c1"), on: "m3"), .done, "chart: a connector on an agent")
+        _ = store.drop(.connector("c1"), on: "m3")
+        equal(store.doc.member("m3")?.connectorIds, ["c1"], "chart: is added once")
+        if case .problem = store.drop(.connector("c1"), on: "h") {} else { check(false, "chart: a person takes no connector") }
+        store.update { $0.members[$0.members.firstIndex { $0.id == "h" }!].hrSlug = "hana" }
+        if case .problem = store.drop(.member("h"), on: "m3") {} else { check(false, "chart: the staff list sets a synced person's manager") }
+        store.settings.mirrorsRoster = false
+        equal(store.drop(.member("h"), on: "m3"), .done, "chart: unless the mirror is off")
+        let count = store.doc.members.count
+        if case .edit(let made) = store.drop(.newMember(.human), on: "m4") {
+            check(!made.isAgent && made.managerId == "m4" && made.builtinTools.isEmpty && store.doc.members.count == count, "chart: a new person is filled in before saving")
+        } else { check(false, "chart: a new person opens the editor") }
+        equal(store.drop(.template(WFRoleTemplate.all[0].id), on: "m4"), .done, "chart: a ready-made role")
+        check(store.doc.members.count == count + 1 && store.doc.members.last?.managerId == "m4", "chart: is added under the box")
+    }
+
+    @MainActor
+    static func cardDrops() {
+        let store = makeStore()
+        var card = WFCard()
+        card.title = "Compare apps"
+        card.status = .running
+        card.runningOn = "Mac"
+        store.save(card)
+        check(store.moveCard(card.id, to: .done), "board: a card moves to the column it is dropped on")
+        check(store.doc.cards.first { $0.id == card.id }.map { $0.status == .done && $0.runningOn.isEmpty } ?? false, "board: and no longer counts as running")
+        check(!store.moveCard(card.id, to: .done) && !store.moveCard("some text", to: .todo), "board: the same column, or other text, changes nothing")
     }
 
     // MARK: Schedules
