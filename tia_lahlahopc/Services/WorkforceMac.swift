@@ -229,7 +229,7 @@ final class WFClaudeCodeRunner: WFExternalRunner {
         let prompt = system + "\n\nYour team tools are the ones whose names start with mcp__team__ (for example mcp__team__board_list)."
         let arguments = WFClaudeCodeRunner.arguments(system: prompt, model: member.model.provider == "anthropic" ? member.model.model : "",
                                                      configPath: config.path, servers: servers.keys.sorted(),
-                                                     fullAccess: store.settings.claudeCodeFullAccess)
+                                                     fullAccess: store.settings.claudeCodeFullAccess && !WorkforceEngine.isReviewing)
         // A hand-over to another agent, or a question to the owner, can take minutes.
         let output = try await WFCommandLine.run("claude", arguments: arguments, input: input, environment: ["MCP_TOOL_TIMEOUT": "900000"])
         guard let json = try? JSONValue.parse(output.stdout), json.objectValue != nil else {
@@ -333,7 +333,7 @@ final class WFCodexRunner: WFExternalRunner {
         }
         let prompt = system + "\n\nYour team tools are the ones on the MCP server named \"team\" (for example board_list)."
         let arguments = WFCodexRunner.arguments(system: prompt, model: member.model.provider == "openai" ? member.model.model : "",
-                                                servers: servers, fullAccess: store.settings.claudeCodeFullAccess)
+                                                servers: servers, fullAccess: store.settings.claudeCodeFullAccess && !WorkforceEngine.isReviewing)
         let output = try await WFCommandLine.run("codex", arguments: arguments, input: input, environment: environment)
         let answer = WFCodexRunner.answer(String(decoding: output.stdout, as: UTF8.self))
         if let error = answer.error { throw WFRunError.message("Codex: \(error.prefix(500))") }

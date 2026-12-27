@@ -203,19 +203,37 @@ struct WFWebhook: Hashable, Sendable, Identifiable {
 struct WFMemoryNote: Hashable, Sendable {
     static let textLimit = 500
 
+    /// A note is something the agent learned. An instruction is what the owner told it to do from then
+    /// on: it is followed, and never dropped to make room. The file only says so for an instruction.
+    enum Kind: String, Sendable { case note, instruction }
+
     var at = Date()
     var text = ""
+    var kind = Kind.note
+    /// The reason behind it, so an agent can judge a case the words do not cover.
+    var why = ""
+    /// The agent that saved it, by name; empty when the owner wrote it.
+    var by = ""
     var extra: [String: JSONValue] = [:]
 
-    init(at: Date = Date(), text: String) {
+    init(at: Date = Date(), text: String, kind: Kind = .note, why: String = "", by: String = "") {
         self.at = at
         self.text = text
+        self.kind = kind
+        self.why = why
+        self.by = by
     }
+
+    /// As an agent reads it.
+    var line: String { why.isEmpty ? text : "\(text) (Why: \(why))" }
 
     init(json: JSONValue) {
         var reader = JSONReader(json)
         at = reader.date("at") ?? Date(timeIntervalSince1970: 0)
         text = reader.string("text")
+        kind = Kind(rawValue: reader.string("kind")) ?? .note
+        why = reader.string("why")
+        by = reader.string("by")
         extra = reader.rest
     }
 
@@ -223,6 +241,9 @@ struct WFMemoryNote: Hashable, Sendable {
         var object = extra
         object["at"] = .string(WFTime.string(at))
         object["text"] = .string(text)
+        if !why.isEmpty { object["why"] = .string(why) }
+        if !by.isEmpty { object["by"] = .string(by) }
+        if kind != .note { object["kind"] = .string(kind.rawValue) }
         return .object(object)
     }
 
@@ -231,6 +252,36 @@ struct WFMemoryNote: Hashable, Sendable {
         let words = text.split(whereSeparator: { $0.isWhitespace || $0.isNewline })
         return String(words.joined(separator: " ").prefix(textLimit))
     }
+
+    /// The sentences of the owner's message that ask to be remembered ("from now on…", "remember that…").
+    /// Models sometimes answer "noted" without saving anything; the engine then saves these itself.
+    static func standingInstructions(in text: String) -> [String] {
+        let signs = ["remember that ", "remember to ", "remember this", "remember:", "remember,", "please remember ", "from now on", "going forward",
+                     "in future", "in the future,", "next time", "don't forget that", "do not forget that"]
+        var found: [String] = []
+        text.enumerateSubstrings(in: text.startIndex..., options: .bySentences) { sentence, _, _, _ in
+            guard let sentence = sentence.map(clean), !sentence.isEmpty, !sentence.hasSuffix("?") else { return }
+            let lower = sentence.lowercased().replacingOccurrences(of: "’", with: "'")
+            if signs.contains(where: lower.contains) { found.append(sentence) }
+        }
+        return Array(found.prefix(5))
+    }
+
+    /// Whether the owner's message corrects the agent or says how they like things: worth a review.
+    static func soundsLikeGuidance(_ text: String) -> Bool {
+        let lower = text.lowercased().replacingOccurrences(of: "’", with: "'")
+        let signs = ["don't ", "do not ", "stop ", "instead", "not what i", "wrong", "too long", "too short", "too many", "shorter", "i prefer", "i like",
+                     "i hate", "always ", "never ", "you should", "i told you", "as i said", "i said"]
+        return signs.contains(where: lower.contains) || !standingInstructions(in: text).isEmpty
+    }
+}
+
+/// One finished task in an agent's diary, kept on the device that did it.
+struct WFDiaryEntry: Hashable, Sendable, Codable {
+    var at = Date()
+    var origin = ""
+    var asked = ""
+    var answer = ""
 }
 
 /// A group the owner made on the Human or Agent page, such as Staff or Trainers (spec section 15).
@@ -304,6 +355,7 @@ struct WFMember: Hashable, Sendable, Identifiable {
     static let builtinToolNames = ["planner", "board"]
     static let soulLimit = 8_000
     static let memoryLimit = 100
+    static let instructionLimit = 40
 
     var id = UUID().uuidString.lowercased()
     var kind = WFMemberKind.agent
@@ -325,6 +377,8 @@ struct WFMember: Hashable, Sendable, Identifiable {
     var connectorIds: [String] = []
     var builtinTools = WFMember.builtinToolNames
     var skillIds: [String] = []
+    /// Reviews its finished work and improves its memory and skills. Only written when switched off.
+    var learns = true
     var schedules: [WFSchedule] = []
     var webhooks: [WFWebhook] = []
     var contact = ""
@@ -350,6 +404,7 @@ struct WFMember: Hashable, Sendable, Identifiable {
         connectorIds = reader.strings("connectorIds")
         builtinTools = reader.strings("builtinTools")
         skillIds = reader.strings("skillIds")
+        learns = reader.bool("learns", true)
         schedules = reader.array("schedules").map(WFSchedule.init(json:))
         webhooks = reader.array("webhooks").map(WFWebhook.init(json:))
         contact = reader.string("contact")
@@ -374,6 +429,7 @@ struct WFMember: Hashable, Sendable, Identifiable {
         object["connectorIds"] = .strings(connectorIds)
         object["builtinTools"] = .strings(builtinTools)
         object["skillIds"] = .strings(skillIds)
+        if !learns { object["learns"] = .bool(false) }
         object["schedules"] = .array(schedules.map(\.json))
         object["webhooks"] = .array(webhooks.map(\.json))
         object["contact"] = .string(contact)
@@ -381,14 +437,41 @@ struct WFMember: Hashable, Sendable, Identifiable {
         return .object(object)
     }
 
-    /// Adds a note under the memory rules. Returns false, storing nothing, when the note is empty.
+    var instructions: [WFMemoryNote] { memory.filter { $0.kind == .instruction } }
+    var notes: [WFMemoryNote] { memory.filter { $0.kind == .note } }
+
+    /// Adds a note under the memory rules. Returns false, storing nothing, when the note is empty, or when
+    /// it is an instruction and there is no room for another. The same text is not kept twice.
     @discardableResult
-    mutating func remember(_ text: String, at date: Date = Date()) -> Bool {
+    mutating func remember(_ text: String, kind: WFMemoryNote.Kind = .note, why: String = "", by: String = "", at date: Date = Date()) -> Bool {
         let note = WFMemoryNote.clean(text)
         guard !note.isEmpty else { return false }
-        memory.append(WFMemoryNote(at: date, text: note))
-        if memory.count > WFMember.memoryLimit { memory.removeFirst(memory.count - WFMember.memoryLimit) }
+        let same = memory.first { $0.text.lowercased() == note.lowercased() }
+        if same?.kind == .instruction { return true }
+        if kind == .instruction, instructions.count >= WFMember.instructionLimit { return false }
+        memory.removeAll { $0 == same }
+        memory.append(WFMemoryNote(at: date, text: note, kind: kind, why: WFMemoryNote.clean(why), by: by))
+        memory = WFMember.trimmed(memory)
         return true
+    }
+
+    /// At most 100 entries: the oldest notes go first, instructions stay.
+    private static func trimmed(_ memory: [WFMemoryNote]) -> [WFMemoryNote] {
+        var over = memory.count - memoryLimit
+        return memory.filter { note in
+            guard over > 0, note.kind == .note else { return true }
+            over -= 1
+            return false
+        }
+    }
+
+    /// The one entry that contains `text`, or why there is not exactly one.
+    func memoryEntry(matching text: String) -> Result<WFMemoryNote, WFRunError> {
+        let needle = WFMemoryNote.clean(text).lowercased()
+        if let exact = memory.first(where: { $0.text.lowercased() == needle }) { return .success(exact) }
+        let found = needle.isEmpty ? [] : memory.filter { $0.text.lowercased().contains(needle) }
+        if found.count == 1 { return .success(found[0]) }
+        return .failure(.message(found.isEmpty ? "Nothing in your memory contains that text." : "\(found.count) entries contain that text. Give more of the one you mean."))
     }
 
     /// The memory to store when an editor is saved: what is stored now (an agent may have saved
@@ -398,7 +481,7 @@ struct WFMember: Hashable, Sendable, Identifiable {
         let removed = opened.filter { !edited.contains($0) }
         let added = edited.filter { !opened.contains($0) }
         let merged = stored.filter { !removed.contains($0) } + added
-        return Array(merged.suffix(memoryLimit))
+        return trimmed(merged)
     }
 
     /// This member on another provider and model, with the effort back at the model's own default.
@@ -479,11 +562,11 @@ struct WFConnector: Hashable, Sendable, Identifiable {
         return .object(object)
     }
 
-    /// Connectors of the Hermes Agent app on the owner's Mac have an address like `hermes://tavily`.
-    static let localScheme = "hermes://"
+    /// Connectors that run on the owner's Mac have an address like `mac://google`.
+    static let localScheme = "mac://"
     var isLocal: Bool { url.hasPrefix(WFConnector.localScheme) }
     /// What to show as its address.
-    var place: String { isLocal ? "From Hermes Agent on the Mac" : url }
+    var place: String { isLocal ? "Runs on the Mac" : url }
 
     /// Prefix for this connector's tools: the name lowercased, anything but a–z and 0–9 as "_".
     var slug: String { WFConnector.slug(name) }
@@ -510,8 +593,16 @@ struct WFSkill: Hashable, Sendable, Identifiable {
     var name = ""
     var description = ""
     var instructions = ""
+    /// The agent that worked this skill out itself, by member id; empty for one the owner wrote. Agents
+    /// see only the name and description of a learned skill until they open it.
+    var learnedBy = ""
+    /// The owner keeps it as it is: agents may read it, not change it.
+    var locked = false
     var updatedAt = Date()
     var extra: [String: JSONValue] = [:]
+
+    static let learnedLimit = 15, learnedLength = 4_000
+    var isLearned: Bool { !learnedBy.isEmpty }
 
     init() {}
 
@@ -521,6 +612,8 @@ struct WFSkill: Hashable, Sendable, Identifiable {
         name = reader.string("name")
         description = reader.string("description")
         instructions = reader.string("instructions")
+        learnedBy = reader.string("learnedBy")
+        locked = reader.bool("locked", false)
         updatedAt = reader.date("updatedAt") ?? Date(timeIntervalSince1970: 0)
         extra = reader.rest
     }
@@ -531,6 +624,8 @@ struct WFSkill: Hashable, Sendable, Identifiable {
         object["name"] = .string(name)
         object["description"] = .string(description)
         object["instructions"] = .string(instructions)
+        if isLearned { object["learnedBy"] = .string(learnedBy) }
+        if locked { object["locked"] = .bool(true) }
         object["updatedAt"] = .string(WFTime.string(updatedAt))
         return .object(object)
     }
@@ -735,6 +830,19 @@ struct WorkforceDoc: Hashable, Sendable {
         for member in members where chainLoops(from: member.id) { throw WFImportError.managerCycle(member.displayName) }
     }
 
+    // MARK: The CEO's handbook and learned skills (spec section 17)
+
+    /// What to call the CEO in a prompt.
+    var ceoName: String {
+        guard let name = ceo?.name.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty, name.lowercased() != "you" else { return "the CEO" }
+        return name
+    }
+
+    /// The skills this member worked out itself or was given by the owner from another agent's.
+    func learnedSkills(of member: WFMember) -> [WFSkill] {
+        member.skillIds.compactMap { id in skills.first { $0.id == id && $0.isLearned } }
+    }
+
     // MARK: Org chart
 
     func member(_ id: String?) -> WFMember? { id.flatMap { id in members.first { $0.id == id } } }
@@ -779,6 +887,54 @@ struct WorkforceDoc: Hashable, Sendable {
             for child in reports(of: next) where out.insert(child.id).inserted { queue.append(child.id) }
         }
         return out
+    }
+
+    // MARK: The CEO (spec section 16)
+
+    /// The CEO: the first person at the top of the chart. Never an AI agent.
+    var ceo: WFMember? { members.first { !$0.isAgent && $0.managerId == nil } }
+
+    /// Why this reporting line cannot be made, or nil when it can. Only a person may be at the top,
+    /// and someone has to be.
+    func chartProblem(memberId: String, managerId: String?) -> String? {
+        guard let member = member(memberId) else { return nil }
+        if wouldLoop(memberId: memberId, managerId: managerId) { return "\(member.displayName) cannot report to someone who reports to them." }
+        if member.isAgent { return managerId == nil ? "The CEO is always a person. \(member.displayName) is an AI agent, so it has to report to someone." : nil }
+        let others = members.contains { !$0.isAgent && $0.managerId == nil && $0.id != memberId }
+        if managerId != nil, member.managerId == nil, !others, members.contains(where: \.isAgent) {
+            return "\(member.displayName) is the CEO. Put another person at the top first."
+        }
+        return nil
+    }
+
+    /// Repairs a chart that has no person at the top, such as one from an older version: agents without a
+    /// manager report to the CEO. A team of agents alone gets "You" as its CEO.
+    mutating func keepPersonOnTop(now: Date = Date()) {
+        guard members.contains(where: \.isAgent) else { return }
+        if ceo == nil {
+            if let index = members.firstIndex(where: { !$0.isAgent }) {
+                members[index].managerId = nil
+                members[index].updatedAt = now
+            } else {
+                members.insert(WorkforceDoc.owner(now: now), at: 0)
+            }
+        }
+        guard let ceo else { return }
+        let known = Set(members.map(\.id))
+        for index in members.indices where members[index].isAgent && !(members[index].managerId.map(known.contains) ?? false) {
+            members[index].managerId = ceo.id
+            members[index].updatedAt = now
+        }
+    }
+
+    private static func owner(now: Date) -> WFMember {
+        var you = WFMember()
+        you.kind = .human
+        you.name = "You"
+        you.role = "CEO"
+        you.builtinTools = []
+        you.updatedAt = now
+        return you
     }
 
     // MARK: Groups (spec section 15)
@@ -893,27 +1049,19 @@ struct WorkforceDoc: Hashable, Sendable {
         members.filter { $0.isAgent && $0.model != $0.switched(to: ref).model }
     }
 
-    /// The team a new company starts with: Atlas runs Oracle, Nova, Forge and Echo. With `withOwner`
-    /// a person ("You", CEO) is at the top; without, Atlas is. The agents start on `model`.
-    static func companyTeam(withOwner: Bool, model: WFModelRef = WFModelRef(), now: Date = Date()) -> WorkforceDoc {
+    /// The team a new company starts with: you, the CEO, then Atlas, who runs Oracle, Nova, Forge and
+    /// Echo. The agents start on `model`.
+    static func companyTeam(model: WFModelRef = WFModelRef(), now: Date = Date()) -> WorkforceDoc {
         var doc = WorkforceDoc()
-        var owner: WFMember?
-        if withOwner {
-            var you = WFMember()
-            you.kind = .human
-            you.name = "You"
-            you.role = "CEO"
-            you.updatedAt = now
-            owner = you
-        }
+        let you = owner(now: now)
         var atlas = WFRoleTemplate.all[0].member(model: model, now: now)
-        atlas.managerId = owner?.id
+        atlas.managerId = you.id
         let reports = WFRoleTemplate.all[1...4].map { template -> WFMember in
             var member = template.member(model: model, now: now)
             member.managerId = atlas.id
             return member
         }
-        doc.members = (owner.map { [$0] } ?? []) + [atlas] + reports
+        doc.members = [you, atlas] + reports
         doc.coordinatorId = atlas.id
         return doc
     }
@@ -1000,7 +1148,7 @@ struct WorkforceDoc: Hashable, Sendable {
             while taken.contains("\(template.name) \(number)".lowercased()) { number += 1 }
             member.name = "\(template.name) \(number)"
         }
-        member.managerId = coordinator?.id ?? roots.first?.id
+        member.managerId = coordinator?.id ?? ceo?.id
         members.append(member)
         return member
     }

@@ -218,8 +218,7 @@ struct WFTeamFileSection: View {
                     Text("Your \(doc.members.count) members and \(doc.cards.count) cards are replaced by the file's \(pendingImport?.doc.members.count ?? 0) members and \(pendingImport?.doc.cards.count ?? 0) cards, on all your Apple devices.")
                 }
             if doc.members.isEmpty {
-                Button { workforce.store.createStarterTeam(withOwner: true) } label: { Label("Start a team: people and AI agents", systemImage: "sparkles") }
-                Button { workforce.store.createStarterTeam(withOwner: false) } label: { Label("Start a team: AI agents only", systemImage: "cpu") }
+                Button { workforce.store.createStarterTeam() } label: { Label("Start a team: you and five AI agents", systemImage: "sparkles") }
             }
             Menu {
                 ForEach(WFSample.all) { sample in
@@ -239,11 +238,7 @@ struct WFTeamFileSection: View {
     }
 
     private var warning: String {
-        var text = "Your company profile, \(doc.members.count) members, connectors, skills and \(doc.cards.count) cards are replaced, on all your Apple devices. Export the team file first to keep them."
-        #if os(macOS)
-        if workforce.store.settings.mirrorsRoster { text += " “Keep the team in step with this Mac's agents and staff” is switched off, or they would join the sample." }
-        #endif
-        return text
+        "Your company profile, \(doc.members.count) members, connectors, skills and \(doc.cards.count) cards are replaced, on all your Apple devices. Export the team file first to keep them."
     }
 
     private func load(_ sample: WFSample, replace: Bool = false) {

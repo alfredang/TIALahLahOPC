@@ -58,7 +58,8 @@ struct WFFloorPlan: Equatable {
 enum WFLive {
     /// Started earlier first. Runs made at the same moment keep the order they were made in (`runs` is newest first).
     static func children(of id: String, in runs: [WFRun]) -> [WFRun] {
-        runs.filter { $0.parentRunId == id }.reversed().enumerated()
+        // An agent's review of its own work is not part of how the task went through the team.
+        runs.filter { $0.parentRunId == id && $0.origin != WorkforceEngine.reviewOrigin }.reversed().enumerated()
             .sorted { ($0.element.startedAt, $0.offset) < ($1.element.startedAt, $1.offset) }.map(\.element)
     }
 
@@ -208,17 +209,14 @@ extension WorkforceStore {
     func newMember(_ kind: WFMemberKind, under managerId: String?) -> WFMember {
         var member = WFMember()
         member.kind = kind
-        member.managerId = managerId
+        member.managerId = managerId ?? (kind == .agent ? doc.ceo?.id : nil)
         if kind == .agent { member.model = settings.newAgentModel } else { member.builtinTools = [] }
         return member
     }
 
     func setManager(_ id: String, _ managerId: String?) -> WFChartDrop {
         guard var member = doc.member(id), id != managerId, member.managerId != managerId else { return .done }
-        // The roster mirror would put them back within 15 minutes.
-        if member.hrSlug != nil, settings.mirrorsRoster {
-            return .problem("\(member.displayName) comes from the staff list, which sets who they report to. Change it there, or switch off “Keep the team in step with this Mac's agents and staff” in Settings.")
-        }
+        if let problem = doc.chartProblem(memberId: id, managerId: managerId) { return .problem(problem) }
         member.managerId = managerId
         do { try save(member) } catch { return .problem((error as? LocalizedError)?.errorDescription ?? error.localizedDescription) }
         return .done
@@ -236,7 +234,7 @@ extension WorkforceStore {
             return .edit(newMember(kind, under: targetId))
         case .template(let id):
             guard let template = WFRoleTemplate.all.first(where: { $0.id == id }) else { return .done }
-            return setManager(add(template).id, targetId)
+            return setManager(add(template).id, targetId ?? doc.ceo?.id)
         case .connector(let id):
             guard var agent = doc.member(targetId), agent.isAgent else {
                 return .problem("A connector gives tools to an AI agent. Drop it on an agent's box.")

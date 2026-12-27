@@ -442,23 +442,16 @@ struct WFEmptyTeam: View {
         VStack(alignment: .leading, spacing: 12) {
             Label("Build your team", systemImage: "person.3.fill")
                 .font(.ll(.title3, .bold))
-            Text("A team is AI agents, with or without people, each with a role, a soul, instructions, a model, tools and a manager. Start with a company team (a chief of staff with strategy, market research, product and customer service) and change it to fit your company.")
+            Text("You are the CEO. Your team is AI agents, and people if you have them, each with a role, a soul, instructions, a model, tools and a manager. Start with a company team (a chief of staff with strategy, market research, product and customer service) and change it to fit your company.")
                 .foregroundStyle(Theme.secondaryText)
                 .fixedSize(horizontal: false, vertical: true)
             Button {
-                workforce.store.createStarterTeam(withOwner: true)
+                workforce.store.createStarterTeam()
             } label: {
-                Label("People and AI agents", systemImage: "sparkles")
+                Label("You and five AI agents", systemImage: "sparkles")
             }
             .llButton(prominent: true)
             .accessibilityIdentifier("workforce.starter")
-            Button {
-                workforce.store.createStarterTeam(withOwner: false)
-            } label: {
-                Label("AI agents only", systemImage: "cpu")
-            }
-            .llButton()
-            .accessibilityIdentifier("workforce.starter.ai")
             ForEach(WFSample.all) { sample in
                 Button {
                     workforce.loadSampleCompany(sample)

@@ -160,8 +160,10 @@ struct WFDeviceSettings: Equatable {
     var webhookPort = 8765
     /// Mac only: Claude Code agents may also use the shell and edit files.
     var claudeCodeFullAccess = false
-    /// Mac only: keep the team in step with this Mac's Claude Code agents and HR roster.
+    /// Mac only: keep the copy of each agent's Claude Code file in the team up to date.
     var mirrorsRoster = true
+    /// Agents review their finished work and improve their memory and skills. Each review is one more model run.
+    var agentsLearn = true
     var firstSeen: [String: Date] = [:]
     /// The provider and model new agents start on, chosen in Settings ▸ AI models. Empty until chosen.
     var defaultProvider = ""
@@ -193,10 +195,11 @@ struct WFDeviceSettings: Equatable {
 }
 
 enum WFStoreError: LocalizedError {
-    case reportingLoop(String)
+    /// Why a reporting line cannot be made (`WorkforceDoc.chartProblem`).
+    case chart(String)
     var errorDescription: String? {
         switch self {
-        case .reportingLoop(let name): return "\(name) cannot report to someone who reports to them."
+        case .chart(let problem): return problem
         }
     }
 }
@@ -217,6 +220,7 @@ final class WorkforceStore {
     @ObservationIgnored private let cloud: WFCloud?
     @ObservationIgnored private var deleted: [String: Date] = [:]
     @ObservationIgnored private var metaAt = Date(timeIntervalSince1970: 0)
+    @ObservationIgnored private var diaries: [String: [WFDiaryEntry]] = [:]
     @ObservationIgnored private var saveRunsTask: Task<Void, Never>?
     @ObservationIgnored private var pushTask: Task<Void, Never>?
 
@@ -234,6 +238,7 @@ final class WorkforceStore {
             doc = state.doc
             deleted = state.deleted
             metaAt = state.metaAt
+            doc.keepPersonOnTop()
         }
         if let data = try? Data(contentsOf: runsURL), let saved = try? JSONDecoder.workforce.decode([WFRun].self, from: data) {
             // A run that was in flight when the app quit never finished.
@@ -268,6 +273,7 @@ final class WorkforceStore {
         loaded.webhookPort = stored["webhookPort"] as? Int ?? 8765
         loaded.claudeCodeFullAccess = stored["claudeCodeFullAccess"] as? Bool ?? false
         loaded.mirrorsRoster = stored["mirrorsRoster"] as? Bool ?? true
+        loaded.agentsLearn = stored["agentsLearn"] as? Bool ?? true
         loaded.firstSeen = (stored["firstSeen"] as? [String: Date]) ?? [:]
         loaded.defaultProvider = stored["defaultProvider"] as? String ?? ""
         loaded.defaultModel = stored["defaultModel"] as? String ?? ""
@@ -284,6 +290,7 @@ final class WorkforceStore {
             "webhookPort": settings.webhookPort,
             "claudeCodeFullAccess": settings.claudeCodeFullAccess,
             "mirrorsRoster": settings.mirrorsRoster,
+            "agentsLearn": settings.agentsLearn,
             "firstSeen": settings.firstSeen,
             "defaultProvider": settings.defaultProvider,
             "defaultModel": settings.defaultModel,
@@ -312,6 +319,7 @@ final class WorkforceStore {
     func update(meta: Bool = false, _ change: (inout WorkforceDoc) -> Void) {
         var next = doc
         change(&next)
+        next.keepPersonOnTop()
         next.trimCards()
         guard next != doc || meta else { return }
         if meta { metaAt = Date() }
@@ -348,7 +356,8 @@ final class WorkforceStore {
     func pull() {
         guard let data = cloud?.read(), let remote = WFSyncState(data: data) else { return }
         let local = WFSyncState(doc: doc, deleted: deleted, metaAt: metaAt)
-        let merged = WFSyncState.merge(local, remote)
+        var merged = WFSyncState.merge(local, remote)
+        merged.doc.keepPersonOnTop()
         guard merged != local else { return }
         let before = doc
         doc = merged.doc
@@ -362,7 +371,14 @@ final class WorkforceStore {
 
     func setMeta(_ change: (inout WorkforceDoc) -> Void) { update(meta: true, change) }
 
-    /// Brings in the agents and people a Mac found outside this app (`WorkforceDoc.mirror`).
+    /// Refreshes what the team keeps of each agent's Claude Code file. Nobody is added, removed or moved.
+    func refreshProfiles(_ roster: WFRoster) {
+        var next = doc
+        next.refreshProfiles(roster)
+        if next != doc { update { $0 = next } }
+    }
+
+    /// Brings in the agents and people a Mac found outside this app (`WorkforceDoc.mirror`), when the owner asks for it.
     /// Returns whether the team changed.
     @discardableResult
     func mirror(_ roster: WFRoster, seen: inout Set<String>, now: Date = Date()) -> Bool {
@@ -378,10 +394,12 @@ final class WorkforceStore {
     /// `openedMemory` is the member's memory when its editor opened: with it, notes an agent saved
     /// in the meantime are kept, and only the editor's own adds and deletes are applied.
     func save(_ member: WFMember, openedMemory: [WFMemoryNote]? = nil) throws {
-        if doc.wouldLoop(memberId: member.id, managerId: member.managerId) {
-            throw WFStoreError.reportingLoop(member.displayName)
-        }
         var member = member
+        // An agent nobody placed yet reports to the CEO.
+        if member.isAgent, doc.member(member.managerId) == nil { member.managerId = doc.ceo?.id }
+        if let problem = doc.chartProblem(memberId: member.id, managerId: member.managerId), doc.member(member.id)?.managerId != member.managerId {
+            throw WFStoreError.chart(problem)
+        }
         if let openedMemory, let stored = doc.member(member.id) {
             member.memory = WFMember.mergedMemory(stored: stored.memory, opened: openedMemory, edited: member.memory)
         }
@@ -417,6 +435,7 @@ final class WorkforceStore {
         for item in doc.member(id).map({ $0.schedules.map(\.id) + $0.webhooks.map(\.id) }) ?? [] {
             secrets.setSecret("", for: WFSecretKey.webhook(item))
         }
+        clearDiary(id)
         update { $0.removeMember(id) }
     }
 
@@ -517,8 +536,6 @@ final class WorkforceStore {
     @discardableResult
     func loadSampleCompany(_ sample: WFSample = WFSample.all[0], replace: Bool = false, now: Date = Date()) -> Bool {
         guard replace || doc.members.isEmpty else { return false }
-        // The roster mirror would put this Mac's own agents and staff back into the sample.
-        if !doc.members.isEmpty { settings.mirrorsRoster = false }
         var next = WorkforceDoc.sampleCompany(sample, model: settings.newAgentModel, now: now)
         next.mode = doc.mode
         next.reviewBeforeDone = doc.reviewBeforeDone
@@ -542,14 +559,77 @@ final class WorkforceStore {
 
     /// Saves a note to a member's memory (the `remember` tool). False when the note is empty or the member is gone.
     @discardableResult
-    func remember(_ text: String, memberId: String, at date: Date = Date()) -> Bool {
+    func remember(_ text: String, kind: WFMemoryNote.Kind = .note, why: String = "", by: String = "", memberId: String, at date: Date = Date()) -> Bool {
         var saved = false
         update { doc in
             guard let index = doc.members.firstIndex(where: { $0.id == memberId }) else { return }
-            saved = doc.members[index].remember(text, at: date)
+            saved = doc.members[index].remember(text, kind: kind, why: why, by: by, at: date)
             if saved { doc.members[index].updatedAt = date }
         }
         return saved
+    }
+
+    /// Saves a skill an agent worked out, and gives it to that agent.
+    func saveLearned(_ skill: WFSkill, memberId: String) {
+        save(skill)
+        update { doc in
+            guard let index = doc.members.firstIndex(where: { $0.id == memberId }), !doc.members[index].skillIds.contains(skill.id) else { return }
+            doc.members[index].skillIds.append(skill.id)
+            doc.members[index].updatedAt = Date()
+        }
+    }
+
+    /// Takes one entry out of a member's memory (the `forget` tool).
+    func forget(_ note: WFMemoryNote, memberId: String, at date: Date = Date()) {
+        update { doc in
+            guard let index = doc.members.firstIndex(where: { $0.id == memberId }) else { return }
+            doc.members[index].memory.removeAll { $0 == note }
+            doc.members[index].updatedAt = date
+        }
+    }
+
+    // MARK: The diary: what each agent did, on this device
+
+    static let diaryLimit = 2_000
+    private func diaryURL(_ memberId: String) -> URL {
+        directory.appendingPathComponent("diary", isDirectory: true).appendingPathComponent(memberId.filter { $0.isLetter || $0.isNumber || $0 == "-" } + ".json")
+    }
+
+    /// Oldest first.
+    func diary(_ memberId: String) -> [WFDiaryEntry] {
+        if let known = diaries[memberId] { return known }
+        let saved = (try? Data(contentsOf: diaryURL(memberId))).flatMap { try? JSONDecoder.workforce.decode([WFDiaryEntry].self, from: $0) } ?? []
+        diaries[memberId] = saved
+        return saved
+    }
+
+    func addToDiary(_ entry: WFDiaryEntry, memberId: String) {
+        let entries = Array((diary(memberId) + [entry]).suffix(WorkforceStore.diaryLimit))
+        diaries[memberId] = entries
+        writeDiary(entries, memberId)
+    }
+
+    func clearDiary(_ memberId: String) {
+        diaries[memberId] = []
+        try? FileManager.default.removeItem(at: diaryURL(memberId))
+    }
+
+    private func writeDiary(_ entries: [WFDiaryEntry], _ memberId: String) {
+        let url = diaryURL(memberId)
+        try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? JSONEncoder.workforce.encode(entries).write(to: url, options: .atomic)
+    }
+
+    /// The memory and diary entries that match a search best, best first, as lines with their dates.
+    func recall(_ query: String, memberId: String, limit: Int = 8) -> [String] {
+        let small: Set<String> = ["the", "and", "for", "what", "when", "did", "was", "were", "that", "this", "with", "about", "you", "our", "how", "who", "are", "from"]
+        let words = Set(query.lowercased().split { !$0.isLetter && !$0.isNumber }.map(String.init).filter { $0.count > 2 && !small.contains($0) })
+        guard !words.isEmpty else { return [] }
+        func day(_ date: Date) -> String { String(WFTime.string(date).prefix(10)) }
+        func score(_ text: String) -> Int { let text = text.lowercased(); return words.reduce(0) { $0 + (text.contains($1) ? 1 : 0) } }
+        let kept = ((doc.member(memberId)?.memory ?? []) + (doc.ceo?.memory ?? [])).map { (score($0.text) * 2, $0.at, "\(day($0.at)), \($0.kind.rawValue): \($0.line)") }
+        let done = diary(memberId).map { (score($0.asked) * 2 + score($0.answer), $0.at, "\(day($0.at)), asked: \($0.asked)\n  Your answer: \($0.answer)") }
+        return (kept + done).filter { $0.0 > 0 }.sorted { ($0.0, $0.1) > ($1.0, $1.1) }.prefix(limit).map(\.2)
     }
 
     func markScheduleRan(memberId: String, scheduleId: String, at date: Date) {
@@ -588,11 +668,11 @@ final class WorkforceStore {
         update(meta: true) { $0 = incoming }
     }
 
-    /// The company team of spec section 11, with a person at the top or agents only, its agents on
-    /// this device's default model. Does nothing when the team already has members.
-    func createStarterTeam(withOwner: Bool = true) {
+    /// The company team of spec section 11, with you as the CEO and the agents on this device's
+    /// default model. Does nothing when the team already has members.
+    func createStarterTeam() {
         guard doc.members.isEmpty else { return }
-        let starter = WorkforceDoc.companyTeam(withOwner: withOwner, model: settings.newAgentModel)
+        let starter = WorkforceDoc.companyTeam(model: settings.newAgentModel)
         update(meta: true) { doc in
             doc.members = starter.members
             doc.coordinatorId = starter.coordinatorId

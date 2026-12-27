@@ -421,9 +421,10 @@ struct WFMemberEditor: View {
                 ForEach(WFMemberKind.allCases) { Text($0.title).tag($0) }
             }
             Picker("Reports to", selection: Binding(get: { member.managerId ?? "" }, set: { member.managerId = $0.isEmpty ? nil : $0 })) {
-                Text("No one (top of the chart)").tag("")
+                // The CEO is always a person.
+                Text(member.isAgent ? (doc.ceo.map { "\($0.displayName) (CEO)" } ?? "The CEO") : "No one (top of the chart)").tag("")
                 let below = doc.descendants(of: member.id)
-                ForEach(doc.members.filter { $0.id != member.id && !below.contains($0.id) }) { Text(WorkforceEngine.label($0)).tag($0.id) }
+                ForEach(doc.members.filter { $0.id != member.id && !below.contains($0.id) && !(member.isAgent && $0.id == doc.ceo?.id && member.managerId != $0.id) }) { Text(WorkforceEngine.label($0)).tag($0.id) }
             }
             .accessibilityIdentifier("workforce.member.manager")
             let groups = doc.groups(of: member.kind)
@@ -446,9 +447,7 @@ struct WFMemberEditor: View {
                 Button { asking = true } label: { Label("Ask \(member.displayName) something", systemImage: "bubble.left.and.text.bubble.right") }
             }
         } header: { Text("Identity") } footer: {
-            if member.hrSlug != nil, !member.isAgent {
-                Text("From the HR roster on your Mac. Name, role, department and manager follow the roster; changes made there replace edits made here.")
-            }
+            if !member.isAgent, member.id == doc.ceo?.id { Text("The CEO. This is always a person: AI agents work below.") }
         }
     }
 
@@ -503,18 +502,24 @@ struct WFMemberEditor: View {
                 HStack(alignment: .top) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(note.text).fixedSize(horizontal: false, vertical: true)
-                        Text(note.at.formatted(date: .abbreviated, time: .omitted)).font(.ll(.caption)).foregroundStyle(Theme.secondaryText)
+                        Text((note.kind == .instruction ? "Standing instruction · " : "") + note.at.formatted(date: .abbreviated, time: .omitted)).font(.ll(.caption)).foregroundStyle(Theme.secondaryText)
                     }
                     Spacer(minLength: 8)
+                    Button {
+                        member.memory[index].kind = note.kind == .instruction ? .note : .instruction
+                    } label: { Image(systemName: note.kind == .instruction ? "pin.fill" : "pin") }
+                        .buttonStyle(.borderless)
+                        .help(note.kind == .instruction ? "Keep as a plain note" : "Make it a standing instruction")
+                        .accessibilityLabel(note.kind == .instruction ? "Keep as a plain note" : "Make it a standing instruction")
                     Button { member.memory.remove(at: index) } label: { Image(systemName: "trash") }
                         .buttonStyle(.borderless)
                         .accessibilityLabel("Delete this note")
                 }
             }
             HStack {
-                TextField("Add a note", text: $newNote).accessibilityIdentifier("workforce.member.memory.new")
+                TextField("Tell \(member.displayName) something to follow from now on", text: $newNote).accessibilityIdentifier("workforce.member.memory.new")
                 Button("Add") {
-                    if member.remember(newNote) { newNote = "" }
+                    if member.remember(newNote, kind: .instruction) { newNote = "" }
                 }
                 .disabled(WFMemoryNote.clean(newNote).isEmpty)
                 .accessibilityIdentifier("workforce.member.memory.add")
@@ -526,7 +531,7 @@ struct WFMemberEditor: View {
                     } message: { Text("The notes are removed when you save. This cannot be undone.") }
             }
         } header: { Text("Memory") } footer: {
-            Text("Notes this agent saved with its remember tool, and notes you add. It reads them at the start of every task. Up to \(WFMember.memoryLimit) notes; the oldest go first.")
+            Text("Read at the start of every task. Standing instructions (pinned) are what you told this agent to do from now on: here, or in a message such as “From now on, …”. They are never dropped. The rest are notes it saved itself: up to \(WFMember.memoryLimit), the oldest go first. It also keeps a searchable diary of its tasks on this device.")
         }
     }
 

@@ -168,7 +168,19 @@ struct WFRoster: Hashable, Sendable {
 }
 
 extension WorkforceDoc {
-    /// Brings the roster into the team and returns the ids of members it removed.
+    /// Copies what each agent's Claude Code file says now into the member that mirrors it. The org chart
+    /// is the owner's: nobody is added, removed or moved here.
+    mutating func refreshProfiles(_ roster: WFRoster, now: Date = Date()) {
+        for agent in roster.agents {
+            for index in members.indices where members[index].claudeAgent == agent.id && members[index].claudeProfile != agent.profile {
+                members[index].claudeProfile = agent.profile
+                members[index].updatedAt = now
+            }
+        }
+    }
+
+    /// Brings the roster into the team and returns the ids of members it removed. Only runs when the
+    /// owner asks for it ("Read staff list" on the Human page).
     ///
     /// - The owner is the person at the top. A team that already has a person at the top keeps
     ///   that member, renamed.
