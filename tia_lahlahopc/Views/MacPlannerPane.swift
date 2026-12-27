@@ -10,6 +10,8 @@ struct MacPlannerPane: View {
     /// Opens another user list (org-chart clicks on an agent).
     var onOpenList: ((UUID) -> Void)? = nil
     var onOpenAgent: ((String) -> Void)? = nil
+    /// On the Tasks page, which has a title of its own: whether only the pinned to-dos show.
+    var pinnedOnly: Binding<Bool>? = nil
 
     @Environment(\.modelContext) private var context
 
@@ -37,7 +39,7 @@ struct MacPlannerPane: View {
     /// Keyword filter over active items (archived items are never searched).
     @State private var searchText = ""
     @FocusState private var inputFocused: Bool
-    @FocusState private var searchFocused: Bool
+    @State private var searchRequest = 0
     @Environment(\.controlActiveState) private var windowState
     /// Fills the full form from what is typed in the capture bar.
     @State private var draft: DraftEntry?
@@ -318,34 +320,19 @@ struct MacPlannerPane: View {
         return isSearching ? "\(n) \(noun) matching “\(searchText)”" : "\(n) \(noun)"
     }
 
-    /// Keyword search over every active item — titles, notes, assignee and list name.
-    private var searchBar: some View {
-        HStack(spacing: 6) {
-            Image(systemName: "magnifyingglass")
-                .foregroundStyle(Theme.secondaryText)
-                .font(.system(size: 12))
-            TextField("Search to-dos, appointments and pages", text: $searchText)
-                .textFieldStyle(.plain)
-                .font(.ll(.body))
-                .focused($searchFocused)
-                .onSubmit { }
-            if isSearching {
-                Button {
-                    searchText = ""
-                } label: {
-                    Image(systemName: "xmark.circle.fill")
-                        .foregroundStyle(Theme.secondaryText)
-                        .font(.system(size: 12))
-                }
-                .buttonStyle(.plain)
-                .help("Clear search")
-                .accessibilityLabel("Clear search")
-            }
+    /// Keyword search over every active item (titles, notes, assignee and list name), and +.
+    @ViewBuilder private var searchAndAdd: some View {
+        if !agentShowsChat || currentAgent == nil {
+            LLSearchField(prompt: "Search everything", text: $searchText, focusRequest: searchRequest)
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 8)
-        .background(.bar)
-        .overlay(alignment: .bottom) { Rectangle().fill(searchFocused ? LL.ember : .clear).frame(height: 2) }
+        Button { showingAdd = true } label: { LLIcon("plus", size: 15) }
+            .llButton()
+            .help("New item")
+            .accessibilityLabel("Add item")
+    }
+
+    private func taskCount(_ filter: SidebarItem) -> Int {
+        activeItems.filter { filter.contains($0) && $0.isMine(ownerName: ownerName) }.count
     }
 
     /// Same-list-same-title-same-day clusters among the rows on screen (multi-day courses are not
@@ -388,9 +375,16 @@ struct MacPlannerPane: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if !agentShowsChat || currentAgent == nil {
-                searchBar
-                Divider()
+            if let pinnedOnly {
+                HStack(spacing: 10) {
+                    LLSegmented(options: [(false, "All tasks (\(taskCount(.all)))"), (true, "Pinned tasks (\(taskCount(.pinned)))")], selection: pinnedOnly)
+                        .accessibilityIdentifier("tasks.filter")
+                    Spacer(minLength: 0)
+                    searchAndAdd
+                }
+                .padding(.init(top: 0, leading: 20, bottom: 8, trailing: 20))
+            } else {
+                LLPageHeader(title: isSearching ? "Search" : title, subtitle: subtitle) { searchAndAdd }
             }
             duplicateBanner
             if hasAgentView && !isSearching {
@@ -431,17 +425,7 @@ struct MacPlannerPane: View {
             AddItemView(prefill: draft.entry, defaultList: currentList) { input = "" }
                 .frame(minWidth: 460, minHeight: 520)
         }
-        .navigationTitle(isSearching ? "Search" : title)
-        .navigationSubtitle(subtitle)
-        .toolbar {
-            ToolbarItem(placement: .primaryAction) {
-                Button { showingAdd = true } label: {
-                    Image(systemName: "plus")
-                }
-                .help("New item")
-                .accessibilityLabel("Add item")
-            }
-        }
+        .background(Theme.bg)
         .task(id: selection) {
             if case .digitalStaff = selection {
                 searchText = ""
@@ -581,6 +565,8 @@ struct MacPlannerPane: View {
             if item.isResearched {
                 ResearchStatusBadge(item: item)
             }
+            // The team can do it: who works on it, or a menu to hand it over.
+            if item.kind == .task, !item.isArchived { WFGiveTask(item: item) }
             // Priority flag on to-dos: click to set Critical / High / Medium / Low.
             if item.kind == .task {
                 PriorityMenuButton(item: item, size: 11)
@@ -754,9 +740,8 @@ struct MacPlannerPane: View {
                 .accessibilityLabel("Send")
             }
         }
-        .padding(.horizontal, 16)
+        .padding(.horizontal, 20)
         .padding(.vertical, 12)
-        .background(.bar)
     }
 
     /// How what is typed would be filed, worked out on this Mac as it is typed. Not shown for goals and
@@ -799,7 +784,7 @@ struct MacPlannerPane: View {
             switch request {
             case .newEntry:
                 if showsCaptureBar { inputFocused = true } else { showingAdd = true }
-            case .search: searchFocused = true
+            case .search: searchRequest += 1
             }
         }
     }

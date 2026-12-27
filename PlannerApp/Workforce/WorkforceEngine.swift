@@ -14,10 +14,12 @@ protocol WFPlannerBridge: AnyObject {
 @MainActor
 protocol WFExternalRunner: AnyObject {
     func canRun(_ member: WFMember) -> Bool
-    /// Runs the agent to its final answer. `callTool` runs one of the offered tools.
+    /// Runs the agent to its final answer. `callTool` runs one of the offered tools, and `onStep` hears
+    /// what the program does with tools of its own, such as reading a file.
     func run(member: WFMember, system: String, input: String, tools: [WFToolSpec],
              connectors: [(connector: WFConnector, token: String)],
-             callTool: @escaping @MainActor (WFToolCall) async -> WFToolResult) async throws -> String
+             callTool: @escaping @MainActor (WFToolCall) async -> WFToolResult,
+             onStep: @escaping @MainActor (_ title: String, _ detail: String) -> Void) async throws -> String
 }
 
 /// Reaches connectors that run on this device (`WFConnector.isLocal`): on the Mac, its own programs and logins.
@@ -50,6 +52,21 @@ final class WFRunContext {
     var request = ""
     /// Started by the owner or by a schedule the owner wrote: agents may keep a skill from it.
     var mayLearn = false
+    /// The team the task is for (nil: the whole company) and the structure picked for this task alone.
+    var teamId: String?
+    var mode: WFMode?
+    var itemId: String?
+}
+
+/// Who works on a task, and how (spec section 18).
+struct WFWork {
+    var team: WFTeam
+    var mode: WFMode
+
+    init(_ doc: WorkforceDoc, teamId: String? = nil, mode: WFMode? = nil) {
+        team = doc.team(teamId)
+        self.mode = mode ?? team.mode
+    }
 }
 
 /// Runs agents: builds each one's prompt and tools, talks to its model, carries out the tool
@@ -93,10 +110,12 @@ final class WorkforceEngine {
 
     /// Starts a run in the background and returns its id straight away.
     @discardableResult
-    func start(_ member: WFMember, input: String, origin: String) -> String {
+    func start(_ member: WFMember, input: String, origin: String, team: String? = nil, mode: WFMode? = nil, item: String? = nil) -> String {
         let id = UUID().uuidString.lowercased()
+        let context = newContext(input: input, origin: origin)
+        (context.teamId, context.mode, context.itemId) = (team, mode, item)
         tasks[id] = Task { [weak self] in
-            _ = await self?.run(member, input: input, origin: origin, runID: id)
+            _ = await self?.run(member, input: input, origin: origin, context: context, runID: id)
             self?.tasks[id] = nil
         }
         return id
@@ -105,29 +124,46 @@ final class WorkforceEngine {
     func stop(_ runID: String) { tasks[runID]?.cancel() }
     func isActive(_ runID: String) -> Bool { tasks[runID] != nil }
 
-    /// The Work screen's composer. Hub and A2A start a run and return its id; Kanban adds a card.
+    private func newContext(input: String, origin: String) -> WFRunContext {
+        let new = WFRunContext()
+        new.fromOwner = WorkforceEngine.ownerOrigins.contains(origin)
+        new.mayLearn = new.fromOwner || origin == "schedule"
+        if new.fromOwner { new.request = input.components(separatedBy: WorkforceEngine.earlierMark)[0] }
+        return new
+    }
+
+    /// Gives a task to a team (nil: the whole company), in the team's structure unless another is picked for
+    /// this task. Hub and A2A start a run and return its id; Kanban adds a card.
     @discardableResult
-    func submit(_ text: String, to memberID: String? = nil) -> String? {
+    func submit(_ text: String, to memberID: String? = nil, team teamID: String? = nil, mode: WFMode? = nil, item: String? = nil) -> String? {
         let task = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !task.isEmpty else { return nil }
         let doc = store.doc
-        switch doc.mode {
+        let work = WFWork(doc, teamId: teamID, mode: mode), team = work.team
+        let lead = doc.member(team.leadId)
+        var chosen = doc.member(memberID).flatMap { team.memberIds.contains($0.id) ? $0 : nil }
+        // A team of people alone works from the board.
+        let peopleOnly = !team.isEveryone && lead == nil
+        if peopleOnly, chosen == nil { chosen = doc.firstPerson(of: team) }
+        switch peopleOnly ? .kanban : work.mode {
         case .kanban:
             var card = WFCard()
             let lines = task.split(separator: "\n", maxSplits: 1, omittingEmptySubsequences: true).map(String.init)
             card.title = String((lines.first ?? task).prefix(120))
             card.detail = lines.count > 1 || task.count > 120 ? task : ""
-            card.assigneeId = doc.member(memberID)?.id
+            card.assigneeId = chosen?.id
+            card.teamId = team.storedID
+            card.itemId = item
             card.status = card.assigneeId == nil ? .triage : .todo
             card.createdAt = now()
             store.save(card)
             return nil
         case .hub:
-            guard let coordinator = doc.coordinator else { return nil }
-            return start(coordinator, input: task, origin: "task")
+            guard let lead else { return nil }
+            return start(lead, input: task, origin: "task", team: team.storedID, mode: mode, item: item)
         case .a2a:
-            guard let target = doc.member(memberID).flatMap({ $0.isAgent && $0.enabled ? $0 : nil }) ?? doc.coordinator else { return nil }
-            return start(target, input: task, origin: "task")
+            guard let target = chosen.flatMap({ $0.isAgent && $0.enabled ? $0 : nil }) ?? lead else { return nil }
+            return start(target, input: task, origin: "task", team: team.storedID, mode: mode, item: item)
         }
     }
 
@@ -175,12 +211,15 @@ final class WorkforceEngine {
     }
 
     /// `request` is the CEO's whole request, for an agent that is handed a part of it.
-    func systemPrompt(for member: WFMember, doc: WorkforceDoc, request: String = "") -> String {
+    func systemPrompt(for member: WFMember, doc: WorkforceDoc, request: String = "", work: WFWork? = nil) -> String {
+        let work = work ?? WFWork(doc)
         var parts: [String] = []
         var first = "You are \(member.displayName)"
         if !member.role.isEmpty { first += ", \(member.role)" }
         if !doc.companyName.isEmpty { first += " at \(doc.companyName)" }
         parts.append(first + ".")
+        let duties = member.responsibilities.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !duties.isEmpty { parts.append("## Your responsibilities\n\(duties)") }
         if !doc.mission.isEmpty { parts.append("Company mission: \(doc.mission)") }
         let vision = doc.vision.trimmingCharacters(in: .whitespacesAndNewlines)
         if !vision.isEmpty { parts.append("Company vision: \(vision)") }
@@ -192,8 +231,18 @@ final class WorkforceEngine {
         // Its own instructions first; else the Claude Code agent file (Mac), else the copy of it in the team file.
         let instructions = own.isEmpty ? (linkedPrompt?(member) ?? member.mirroredPrompt) : own
         if !instructions.isEmpty { parts.append(instructions) }
-        for skill in member.skillIds.compactMap({ id in doc.skills.first { $0.id == id && !$0.isLearned } }) {
-            parts.append("## Skill: \(skill.name)\n\(skill.instructions)")
+        let given = member.skillIds.compactMap { id in doc.skills.first { $0.id == id && !$0.isLearned } }
+        // With many skills, the ones brought in from the library or a folder are listed by name and opened when
+        // needed; the ones written here stay whole.
+        let listed = given.count > WFSkill.inPromptLimit ? given.filter { !$0.source.isEmpty } : []
+        for skill in given where !listed.contains(skill) { parts.append("## Skill: \(skill.name)\n\(skill.instructions)") }
+        if !listed.isEmpty {
+            parts.append("## Your skills\nWays of working you can use. When one fits the task, open it with skill_read before you start.\n"
+                + listed.map { "- \($0.name)\($0.description.isEmpty ? "" : ": \($0.description.prefix(200))")" }.joined(separator: "\n"))
+        }
+        if !member.knowledge.isEmpty {
+            parts.append("## Your knowledge base\nWhat \(doc.ceoName) gave you to read. Open one with knowledge_read, or look through all of them with knowledge_search, when the task touches it.\n"
+                + member.knowledge.map { "- \($0.title)" }.joined(separator: "\n"))
         }
         let learned = doc.learnedSkills(of: member)
         if !learned.isEmpty {
@@ -224,11 +273,16 @@ final class WorkforceEngine {
         if !reports.isEmpty {
             team += "\nYour direct reports: " + reports.map(WorkforceEngine.label).joined(separator: ", ")
         }
+        if !work.team.isEveryone {
+            let others = doc.members(of: work.team).filter(\.enabled)
+            team += "\nThis task is for the \(work.team.name) team: \(others.map(WorkforceEngine.label).joined(separator: ", "))."
+            if let lead = doc.member(work.team.leadId) { team += " \(lead.displayName) leads it." }
+        }
         if doc.ceo != nil {
             team += "\nThe CEO is a person\(doc.ceoName == "the CEO" ? "" : ", \(doc.ceoName)"). Only they decide who is on the team and who reports to whom. You may suggest a change to the org chart; never present one as made."
         }
         parts.append(team)
-        parts.append(collaborationText(mode: doc.mode, hasReports: !reports.isEmpty))
+        parts.append(collaborationText(mode: work.mode, hasReports: !reachable(from: member, doc: doc, work: work).isEmpty, team: work.team))
         parts.append(WorkforceEngine.rememberHint)
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_GB")
@@ -245,7 +299,16 @@ final class WorkforceEngine {
         return member.role.isEmpty ? name : "\(name) (\(member.role))"
     }
 
-    func collaborationText(mode: WFMode, hasReports: Bool) -> String {
+    func collaborationText(mode: WFMode, hasReports: Bool, team: WFTeam = WFTeam()) -> String {
+        if !team.isEveryone {
+            switch mode {
+            case .hub where hasReports:
+                return "Work as the hub. Split the work, hand each part to the right member of the team with delegate_task, then combine their answers into one result. Do small things yourself."
+            case .a2a:
+                return "You can talk to the members of this team directly with send_message. Ask the member best placed to help, and answer messages you receive. Reply with the final result."
+            default: break
+            }
+        }
         switch mode {
         case .hub:
             return hasReports
@@ -261,27 +324,31 @@ final class WorkforceEngine {
     // MARK: Tools
 
     /// The members this one may hand work to in the current mode.
-    func reachable(from member: WFMember, doc: WorkforceDoc) -> [WFMember] {
-        switch doc.mode {
-        case .hub: return doc.reports(of: member.id).filter(\.enabled)
-        case .a2a: return doc.members.filter { $0.enabled && $0.id != member.id }
+    func reachable(from member: WFMember, doc: WorkforceDoc, work: WFWork? = nil) -> [WFMember] {
+        let work = work ?? WFWork(doc)
+        let team = doc.members(of: work.team).filter { $0.enabled && $0.id != member.id }
+        switch work.mode {
+        case .hub: return !work.team.isEveryone && member.id == work.team.leadId ? team : team.filter { $0.managerId == member.id }
+        case .a2a: return team
         case .kanban: return []
         }
     }
 
-    func builtinTools(for member: WFMember, doc: WorkforceDoc) -> [WFToolSpec] {
+    func builtinTools(for member: WFMember, doc: WorkforceDoc, work: WFWork? = nil) -> [WFToolSpec] {
         var tools: [WFToolSpec] = []
-        let reach = reachable(from: member, doc: doc)
+        let work = work ?? WFWork(doc)
+        let reach = reachable(from: member, doc: doc, work: work)
+        let leads = !work.team.isEveryone && member.id == work.team.leadId
         let names = reach.map(WorkforceEngine.label).joined(separator: ", ")
-        if doc.mode == .hub, !reach.isEmpty {
+        if work.mode == .hub, !reach.isEmpty {
             tools.append(WFToolSpec(
                 name: "delegate_task",
-                description: "Hand a piece of work to one of your direct reports and get their answer back. Your direct reports: \(names). Give the whole task in `task`: they see nothing else of this conversation.",
-                schema: WFToolSpec.object(["to": WFToolSpec.string("A direct report's name or id."),
+                description: "Hand a piece of work to one of \(leads ? "the members of your team" : "your direct reports") and get their answer back. \(leads ? "The team" : "Your direct reports"): \(names). Give the whole task in `task`: they see nothing else of this conversation.",
+                schema: WFToolSpec.object(["to": WFToolSpec.string("\(leads ? "A member" : "A direct report")'s name or id."),
                                            "task": WFToolSpec.string("What to do, with everything they need to know.")],
                                           required: ["to", "task"])))
         }
-        if doc.mode == .a2a {
+        if work.mode == .a2a {
             tools.append(WFToolSpec(
                 name: "send_message",
                 description: "Send a message to another team member and get their reply. You can reach: \(names.isEmpty ? "no one yet" : names). They see only this message, so include the context they need.",
@@ -289,7 +356,7 @@ final class WorkforceEngine {
                                            "message": WFToolSpec.string("The message, with the context they need.")],
                                           required: ["to", "message"])))
         }
-        if doc.mode == .kanban || member.builtinTools.contains("board") {
+        if work.mode == .kanban || member.builtinTools.contains("board") {
             tools.append(WFToolSpec(
                 name: "board_list",
                 description: "List the cards on the team board: short id, title, status, assignee and the last comment.",
@@ -347,7 +414,7 @@ final class WorkforceEngine {
             schema: WFToolSpec.object(["query": WFToolSpec.string("The words to look for, such as a name or a topic.")], required: ["query"])),
         WFToolSpec(
             name: "skill_read",
-            description: "Open one of the skills you learned and get its steps.",
+            description: "Open one of your skills, given or learned, and get its steps.",
             schema: WFToolSpec.object(["name": WFToolSpec.string("The skill's name.")], required: ["name"])),
         WFToolSpec(
             name: "skill_save",
@@ -356,6 +423,17 @@ final class WorkforceEngine {
                                        "description": WFToolSpec.string("One line: when to use it."),
                                        "steps": WFToolSpec.string("The steps in order, what the CEO wants the result to look like, and the pitfalls with their reasons. At most \(WFSkill.learnedLength) characters. No dates, names of single customers or secrets.")],
                                       required: ["name", "description", "steps"])),
+    ]
+
+    static let knowledgeTools = [
+        WFToolSpec(
+            name: "knowledge_read",
+            description: "Open one entry of your knowledge base and get its text.",
+            schema: WFToolSpec.object(["title": WFToolSpec.string("The entry's title.")], required: ["title"])),
+        WFToolSpec(
+            name: "knowledge_search",
+            description: "Look through your whole knowledge base by words. Returns the best passages with the title of each.",
+            schema: WFToolSpec.object(["query": WFToolSpec.string("The words to look for.")], required: ["query"])),
     ]
 
     /// Runs the owner started with their own words. Only these can give an agent a standing instruction.
@@ -419,13 +497,7 @@ final class WorkforceEngine {
     @discardableResult
     func run(_ member: WFMember, input: String, origin: String, depth: Int = 0, parent: WFRun? = nil,
              context: WFRunContext? = nil, runID: String? = nil) async -> WFRun {
-        let context = context ?? {
-            let new = WFRunContext()
-            new.fromOwner = WorkforceEngine.ownerOrigins.contains(origin)
-            new.mayLearn = new.fromOwner || origin == "schedule"
-            if new.fromOwner { new.request = input.components(separatedBy: WorkforceEngine.earlierMark)[0] }
-            return new
-        }()
+        let context = context ?? newContext(input: input, origin: origin)
         let reviewing = origin == WorkforceEngine.reviewOrigin
         var run = WFRun()
         if let runID { run.id = runID }
@@ -435,6 +507,8 @@ final class WorkforceEngine {
         run.origin = origin
         run.input = input
         run.startedAt = now()
+        run.teamId = context.teamId
+        run.itemId = depth == 0 ? context.itemId : nil
         store.record(run)
 
         func note(_ kind: WFRunStep.Kind, _ title: String, _ detail: String) {
@@ -467,9 +541,10 @@ final class WorkforceEngine {
             let doc = store.doc
             let runner = member.runnerKind
             let external = externalRunners[runner].flatMap { $0.canRun(member) ? $0 : nil }
-            let system = systemPrompt(for: member, doc: doc, request: depth > 0 ? context.request : "")
+            let work = WFWork(doc, teamId: context.teamId, mode: context.mode)
+            let system = systemPrompt(for: member, doc: doc, request: depth > 0 ? context.request : "", work: work)
             // A review only touches the agent's own memory and skills: no team, no board, no connectors.
-            var tools = (reviewing ? [] : builtinTools(for: member, doc: doc)) + WorkforceEngine.memoryTools
+            var tools = (reviewing ? [] : builtinTools(for: member, doc: doc, work: work)) + WorkforceEngine.memoryTools + (member.knowledge.isEmpty ? [] : WorkforceEngine.knowledgeTools)
             let connectorIds = reviewing ? [] : member.connectorIds
 
             func callBuiltin(_ call: WFToolCall) async -> WFToolResult {
@@ -491,7 +566,9 @@ final class WorkforceEngine {
                     }
                 }
                 run.output = try await WorkforceEngine.$isReviewing.withValue(reviewing) {
-                    try await external.run(member: member, system: system, input: input, tools: tools, connectors: connectors, callTool: callBuiltin)
+                    try await external.run(member: member, system: system, input: input, tools: tools, connectors: connectors, callTool: callBuiltin) { title, detail in
+                        note(.tool, title, detail)
+                    }
                 }
             } else {
                 guard let provider = WFProvider(rawValue: member.model.provider) else {
@@ -698,16 +775,19 @@ final class WorkforceEngine {
             (call.input[key].stringValue ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         }
         let doc = store.doc
+        let work = WFWork(doc, teamId: context.teamId, mode: context.mode)
+        /// Whom a card of this team can go to.
+        let everyone = doc.members(of: work.team).filter(\.enabled)
 
         switch call.name {
         case "delegate_task", "send_message":
             let isDelegate = call.name == "delegate_task"
-            guard (isDelegate && doc.mode == .hub) || (!isDelegate && doc.mode == .a2a) else {
-                return fail("\(call.name) is not available in \(doc.mode.title) mode.")
+            guard (isDelegate && work.mode == .hub) || (!isDelegate && work.mode == .a2a) else {
+                return fail("\(call.name) is not available in \(work.mode.title) mode.")
             }
             let body = argument(isDelegate ? "task" : "message")
             guard !body.isEmpty else { return fail("Say what you want done.") }
-            let reach = reachable(from: member, doc: doc)
+            let reach = reachable(from: member, doc: doc, work: work)
             guard let target = doc.resolve(argument("to"), among: reach) else {
                 let names = reach.map(\.displayName).joined(separator: ", ")
                 return fail("No member called \"\(argument("to"))\". You can reach: \(names.isEmpty ? "no one" : names).")
@@ -718,6 +798,7 @@ final class WorkforceEngine {
                 card.detail = body
                 card.status = .todo
                 card.assigneeId = target.id
+                card.teamId = work.team.storedID
                 card.createdBy = member.id
                 card.createdAt = now()
                 store.save(card)
@@ -737,7 +818,7 @@ final class WorkforceEngine {
 
         case "board_list":
             let wanted = WFCardStatus(rawValue: argument("status").lowercased())
-            let rows = doc.cards.filter { wanted == nil || $0.status == wanted }
+            let rows = doc.cards.filter { (wanted == nil || $0.status == wanted) && (work.team.isEveryone || $0.teamId == work.team.id) }
                 .sorted { $0.updatedAt > $1.updatedAt }.prefix(100)
                 .map { card -> JSONValue in
                     ["id": .string(card.id8), "title": .string(card.title), "status": .string(card.status.rawValue),
@@ -752,11 +833,11 @@ final class WorkforceEngine {
             var card = WFCard()
             card.title = String(title.prefix(200))
             card.detail = argument("detail")
+            card.teamId = work.team.storedID
             card.createdBy = member.id
             card.createdAt = now()
             let assignee = argument("assignee")
             if !assignee.isEmpty {
-                let everyone = doc.members.filter(\.enabled)
                 guard let target = doc.resolve(assignee, among: everyone) else {
                     return fail("No member called \"\(assignee)\". You can reach: \(everyone.map(\.displayName).joined(separator: ", ")).")
                 }
@@ -767,7 +848,7 @@ final class WorkforceEngine {
             return ok("Added card \(card.id8).")
 
         case "board_update":
-            guard var card = doc.card(matching: argument("card")) else {
+            guard var card = doc.card(matching: argument("card")), work.team.isEveryone || card.teamId == work.team.id else {
                 return fail("No card with the id \"\(argument("card"))\". Use board_list to see the cards.")
             }
             var changes: [String] = []
@@ -792,7 +873,6 @@ final class WorkforceEngine {
             }
             let assignee = argument("assignee")
             if !assignee.isEmpty {
-                let everyone = doc.members.filter(\.enabled)
                 guard let target = doc.resolve(assignee, among: everyone) else {
                     return fail("No member called \"\(assignee)\". You can reach: \(everyone.map(\.displayName).joined(separator: ", ")).")
                 }
@@ -848,11 +928,22 @@ final class WorkforceEngine {
             }
 
         case "skill_read":
-            let mine = doc.learnedSkills(of: member)
+            let mine = member.skillIds.compactMap { id in doc.skills.first { $0.id == id } }
             guard let skill = mine.first(where: { $0.name.lowercased() == argument("name").lowercased() }) else {
-                return fail(mine.isEmpty ? "You have no learned skills yet." : "No skill with that name. You have: \(mine.map(\.name).joined(separator: ", ")).")
+                return fail(mine.isEmpty ? "You have no skills yet." : "No skill with that name. You have: \(mine.map(\.name).joined(separator: ", ")).")
             }
             return ok(skill.instructions)
+
+        case "knowledge_read":
+            let wanted = argument("title").lowercased()
+            guard let entry = member.knowledge.first(where: { $0.title.lowercased() == wanted || $0.id == wanted }) ?? member.knowledge.first(where: { $0.title.lowercased().contains(wanted) && !wanted.isEmpty }) else {
+                return fail("No entry with that title. You have: \(member.knowledge.map(\.title).joined(separator: ", ")).")
+            }
+            return ok(entry.text)
+
+        case "knowledge_search":
+            let found = WFKnowledge.search(argument("query"), in: member.knowledge)
+            return ok(found.isEmpty ? "Nothing in your knowledge base matches." : found.map { "## \($0.title)\n\($0.passage)" }.joined(separator: "\n\n"))
 
         case "skill_save":
             guard context.mayLearn else { return fail("A skill can only be saved in work the CEO or a schedule started.") }
@@ -1001,6 +1092,15 @@ final class WorkforceEngine {
         return text
     }
 
+    /// A card of a team is worked on by that team, on the board. One for the whole company keeps the company's structure.
+    private func cardContext(_ card: WFCard) -> WFRunContext {
+        let context = WFRunContext()
+        context.teamId = store.doc.team(card.teamId).storedID
+        context.mode = context.teamId == nil ? nil : .kanban
+        context.itemId = card.itemId
+        return context
+    }
+
     func dispatchBoard() -> [Task<Void, Never>] {
         var started: [Task<Void, Never>] = []
         let doc = store.doc
@@ -1019,12 +1119,14 @@ final class WorkforceEngine {
         if !triaging, let card = store.doc.cards.filter({ $0.status == .triage }).min(by: { $0.createdAt < $1.createdAt }) {
             if card.assigneeId != nil {
                 store.changeCard(card.id) { $0.status = .todo }
-            } else if let coordinator = store.doc.coordinator {
+            } else if doc.team(card.teamId).leadId == nil, let person = doc.firstPerson(of: doc.team(card.teamId)), !doc.team(card.teamId).isEveryone {
+                store.changeCard(card.id) { ($0.assigneeId, $0.status) = (person.id, .todo) }
+            } else if let coordinator = doc.member(doc.team(card.teamId).leadId) {
                 triaging = true
                 started.append(Task { [weak self] in
                     guard let self else { return }
                     let input = "Triage this card. Either assign it to the right team member with board_update, or split it into smaller cards with board_add and say so in a comment.\n\n" + WorkforceEngine.cardText(card, doc: self.store.doc)
-                    _ = await self.run(coordinator, input: input, origin: "card")
+                    _ = await self.run(coordinator, input: input, origin: "card", context: self.cardContext(card))
                     self.store.changeCard(card.id) { card in
                         guard card.status == .triage else { return }
                         if card.assigneeId != nil {
@@ -1054,7 +1156,7 @@ final class WorkforceEngine {
             started.append(Task { [weak self] in
                 guard let self else { return }
                 let current = self.store.doc.cards.first { $0.id == card.id } ?? card
-                let run = await self.run(assignee, input: WorkforceEngine.cardText(current, doc: self.store.doc), origin: "card")
+                let run = await self.run(assignee, input: WorkforceEngine.cardText(current, doc: self.store.doc), origin: "card", context: self.cardContext(current))
                 self.store.changeCard(card.id) { card in
                     guard card.status == .running else { return }
                     card.runningOn = ""

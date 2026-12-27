@@ -16,7 +16,23 @@ struct ArchiveView: View {
     private var archived: [PlannerItem]
 
     var body: some View {
-        NavigationStack {
+        #if os(macOS)
+        content.llPage("Archive", subtitle: archived.isEmpty ? "" : "\(archived.count) item\(archived.count == 1 ? "" : "s")") {
+            if !archived.isEmpty { Button("Clear") { confirmingClear = true }.llButton() }
+        }
+        .confirmationDialog("Delete everything in the archive?", isPresented: $confirmingClear, titleVisibility: .visible) {
+            Button("Delete \(archived.count) item\(archived.count == 1 ? "" : "s")", role: .destructive) { clearAll() }
+        } message: { Text("They are removed on all your Apple devices. This cannot be undone.") }
+        #else
+        NavigationStack { content }
+        #endif
+    }
+
+    #if os(macOS)
+    @State private var confirmingClear = false
+    #endif
+
+    private var content: some View {
             Group {
                 if archived.isEmpty {
                     ContentUnavailableView(
@@ -40,13 +56,12 @@ struct ArchiveView: View {
                     .background(Theme.bg)
                 }
             }
-            .navigationTitle("Archive")
             #if os(iOS)
+            .navigationTitle("Archive")
             // On the iPhone and iPad this page opens as a sheet from the More menu.
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } }
             }
-            #endif
             .toolbar {
                 if !archived.isEmpty {
                     ToolbarItem(placement: .primaryAction) {
@@ -56,7 +71,7 @@ struct ArchiveView: View {
                     }
                 }
             }
-        }
+            #endif
     }
 
     private func delete(at offsets: IndexSet) {

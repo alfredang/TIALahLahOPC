@@ -5,6 +5,8 @@ struct WFMCPTool: Hashable, Sendable {
     var name: String
     var description: String
     var schema: JSONValue
+    /// The server says it changes nothing. Unknown counts as a change.
+    var readOnly = false
 }
 
 /// A client for one remote MCP server over Streamable HTTP: JSON-RPC posted to the connector's
@@ -126,7 +128,8 @@ final class WFMCPClient {
             for tool in result["tools"].arrayValue ?? [] {
                 guard let name = tool["name"].stringValue else { continue }
                 let schema = tool["inputSchema"].objectValue == nil ? WFToolSpec.object([:]) : tool["inputSchema"]
-                tools.append(WFMCPTool(name: name, description: tool["description"].stringValue ?? "", schema: schema))
+                tools.append(WFMCPTool(name: name, description: tool["description"].stringValue ?? "", schema: schema,
+                                         readOnly: tool["annotations"]["readOnlyHint"].boolValue == true))
             }
             cursor = result["nextCursor"].stringValue
         } while cursor != nil && tools.count < 200

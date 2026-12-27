@@ -25,6 +25,10 @@ struct WFRun: Hashable, Sendable, Codable, Identifiable {
     var steps: [WFRunStep] = []
     var startedAt = Date()
     var endedAt: Date?
+    /// The team it was for; nil is the whole company.
+    var teamId: String?
+    /// The to-do it was started from, if any.
+    var itemId: String?
 
     var id8: String { String(id.prefix(8)) }
 }
@@ -111,6 +115,7 @@ struct WFSyncState: Equatable {
             out.doc.coordinatorId = remote.doc.coordinatorId
             out.doc.reviewBeforeDone = remote.doc.reviewBeforeDone
             out.doc.groups = remote.doc.groups
+            out.doc.teams = remote.doc.teams
             out.doc.extra = remote.doc.extra
         }
         out.deleted = local.deleted.merging(remote.deleted) { max($0, $1) }
@@ -224,7 +229,11 @@ final class WorkforceStore {
     @ObservationIgnored private var saveRunsTask: Task<Void, Never>?
     @ObservationIgnored private var pushTask: Task<Void, Never>?
 
+    #if os(macOS)
+    static let runLimit = 500
+    #else
     static let runLimit = 200
+    #endif
     private static let settingsKey = "workforce.settings"
 
     init(directory: URL, secrets: WFSecretStore, defaults: UserDefaults = .standard, cloud: WFCloud? = nil) {

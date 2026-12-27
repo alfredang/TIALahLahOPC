@@ -22,7 +22,7 @@ struct WFChannelsView: View {
             WFPageHeader("WhatsApp")
             whatsApp
         }
-        .navigationTitle("Channels")
+        .llPage("Channels")
         .sheet(item: $connecting) { TelegramConnector(member: $0) }
         .confirmationDialog("Disconnect \(disconnecting?.displayName ?? "this agent") from Telegram?", isPresented: Binding(get: { disconnecting != nil }, set: { if !$0 { disconnecting = nil } }), titleVisibility: .visible, presenting: disconnecting) { member in
             Button("Disconnect", role: .destructive) { channels.disconnect(member.id) }

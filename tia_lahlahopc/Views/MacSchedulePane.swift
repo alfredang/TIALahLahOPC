@@ -378,15 +378,18 @@ struct MacSchedulePane: View {
                                        description: Text("Digital Workforce LaunchAgents, Hermes cron and OpenClaw cron jobs show up here."))
             }
         }
-        .navigationTitle("Scheduled jobs")
-        .navigationSubtitle(subtitle)
-        .toolbar {
-            ToolbarItem {
+        .scrollContentBackground(.hidden)
+        .safeAreaInset(edge: .top, spacing: 0) {
+            HStack(spacing: 10) {
+                Text(subtitle).font(.ll(size: 13)).foregroundStyle(LL.muted)
+                Spacer(minLength: 0)
                 Button { Task { await reload() } } label: {
-                    if loading { ProgressView().controlSize(.small) } else { Image(systemName: "arrow.clockwise") }
+                    if loading { ProgressView().controlSize(.small) } else { LLIcon("rotate-cw", size: 14) }
                 }
-                .help("Refresh")
+                .llButton().help("Refresh").accessibilityLabel("Refresh")
             }
+            .padding(.init(top: 10, leading: 20, bottom: 6, trailing: 20))
+            .background(Theme.bg)
         }
         .task { await reload() }
         .onReceive(refreshTimer) { _ in Task { await reload() } }

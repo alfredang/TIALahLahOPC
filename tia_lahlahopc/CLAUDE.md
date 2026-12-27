@@ -67,11 +67,11 @@ the workspace `memory/` folder.
   (`PRODUCT_MODULE_NAME` stays `Planner`).
 - Look: LahLah family tokens in `Views/LahLahStyle.swift` (`LL`, matching LahLah Video's
   `tokens.css`); accent is ember.
-  Type is Inter (`tia_lahlahopc/Fonts`, OFL) through `Font.ll` in `PlannerApp/Theme/AppFont.swift`;
+  Type is the system font in LahLah OPC's sizes, through `Font.ll` in `PlannerApp/Theme/AppFont.swift`;
   use it, not `.font(.caption)`, in views the Mac compiles (it is the system font on iPhone).
   Buttons and switches: `llButton()`, `LLSegmented`. Icons: `swift scripts/icon/make_icon.swift`.
 - Bundle id `com.tertiaryinfotech.plannerapp` (same as iOS), team `GU9WTSTX9M`, macOS 14+.
-- Mac overrides `CURRENT_PROJECT_VERSION` (currently "82") and `MARKETING_VERSION` ("4.7")
+- Mac overrides `CURRENT_PROJECT_VERSION` (currently "86") and `MARKETING_VERSION` ("4.10")
   separately from the iOS base values.
 - SwiftTerm is pinned `exactVersion: 1.11.2` — 1.12+ needs the Xcode Metal toolchain. Don't bump.
 
@@ -232,6 +232,31 @@ the workspace `memory/` folder.
   Sentinel QCD, Forge CTO, Ledger CFO, Helm PMO, Vesta CHRO): `AgentProfile.fullName` from
   `AgentRoster.roleCodes`, display only. Lists stay named "Atlas" etc., because lists are matched to agents by
   `displayName`; don't rename them.
+
+## 4.8 to 4.10: independent of Hermes Agent, with its own jobs, teams and executions
+
+- **Scheduled jobs** (`Services/MacJobs.swift`, Schedules ▸ Scheduled jobs). Files in `~/Library/Application Support/Planner/Jobs/`:
+  `jobs.json`, `records.json`, and per job `<id>.md` (instructions), `.last.md`, `.notes.md`. A job has an agent (`memberId`) or a
+  `command`, a `cron`, a `folder`, `allow` rules or `fullAccess`, `minutes` (its time limit) and `lateMinutes`. An answer of
+  `[SILENT]` tells nobody. A member the job hands work to gets the job's folder and rules, and a tool call may take as long as
+  the job (`MacJobAccess.toolSeconds`, never under 15 minutes).
+- **Tasks** (`Views/WFTasksView.swift`): To-do, Live team, Board, Execution, History. "Assign to" in the composer
+  (`PlannerApp/Workforce/WorkforceComposer.swift`) takes a team, one agent or one person. Execution and History show who got
+  each task with start, end and duration; `Services/ExecutionLog.swift` writes each run as a text file.
+- **Teams** (`Views/WFTeamsView.swift`, `PlannerApp/Workforce/WorkforceTeams.swift`): spec section 18.
+- **Members**: `responsibilities` for people and agents; `knowledge` for agents, with `knowledge_read` and `knowledge_search`
+  (spec section 19).
+- **Skill library** (`Services/SkillLibrary.swift`): reads `~/Library/Application Support/Planner/Skills/**/SKILL.md`. That
+  folder is the owner's private copy; nothing from it belongs in this repo.
+- **Connectors** run in the app (`Services/MacConnectors.swift`, `GoogleWorkspace.swift`, `GitHubTools.swift`); a connector URL
+  is `mac://…`.
+- **Quit with a sheet open**: AppKit refuses to end the app while a SwiftUI sheet is up, so `PlannerMacAppDelegate.quit` takes
+  the Quit event, asks to terminate, and leaves after two seconds if that was refused. Test: `-debugConsentSheet YES`, then
+  `NSRunningApplication.terminate()` on that process (an AppleScript `quit` by bundle id can reach the installed app instead).
+- **Install**: never copy a new build over the old app (leftover files break the seal). Move the old app away, `ditto` the new
+  one, then `codesign --verify --deep --strict` and `spctl -a -vv`.
+- **Checks**: `scripts/test-workforce.swift` (493 checks) compiles with the `PlannerApp/Workforce` engine files and runs without
+  the app; the list of files is at the top of the script.
 
 ## Build / run / test
 

@@ -180,9 +180,9 @@ final class MacConnectors: WFLocalConnectors {
     static let shared = MacConnectors()
 
     /// A server with more tools than this is offered as a search and a call: every tool's
-    /// description goes to the model each time, and REA alone has over 200.
-    static let listLimit = 60
-    static let google = "google_workspace"
+    /// description goes to the model each time. REA alone has over 200, GitHub 47.
+    static let listLimit = 45
+    static let google = "google_workspace", github = "github"
     // The key is from before; its value says what the owner took away from which agent.
     private static let seenKey = "hermes.connectorsSeen", programsKey = "mac.programs"
 
@@ -243,7 +243,7 @@ final class MacConnectors: WFLocalConnectors {
         guard !Workforce.isDemo else { return }
         var seen = Set(UserDefaults.standard.stringArray(forKey: Self.seenKey) ?? [])
         let before = seen, store = Workforce.shared.store
-        var found = [Self.connector(Self.google, "Google Workspace")] + programs.map { Self.connector($0.id, $0.title) }
+        var found = [Self.connector(Self.google, "Google Workspace"), Self.connector(Self.github, "GitHub")] + programs.map { Self.connector($0.id, $0.title) }
         // One that is already in the team keeps its own id; so does one that was there and was deleted.
         found = found.map { made in
             var made = made
@@ -300,7 +300,7 @@ final class MacConnectors: WFLocalConnectors {
 
     private func source(_ name: String) -> MacToolSource? {
         if let known = sources[name] { return known }
-        let made: MacToolSource? = name == Self.google ? GoogleTools() : programs.first { $0.id == name }.map(ProgramTools.init)
+        let made: MacToolSource? = name == Self.google ? GoogleTools() : name == Self.github ? GitHubTools() : programs.first { $0.id == name }.map(ProgramTools.init)
         sources[name] = made
         return made
     }
@@ -319,12 +319,43 @@ final class MacConnectors: WFLocalConnectors {
         return found
     }
 
+    struct Check: Equatable, Identifiable {
+        var id: String { service }
+        var service: String
+        var works: Bool
+        var text: String
+    }
+
+    /// Reads one thing from each service, to show which ones answer.
+    static let googleReads: [(service: String, tool: String, arguments: JSONValue)] = [
+        ("Gmail", "google_gmail_search", ["max_results": 1]), ("Calendar", "google_calendar_agenda", ["max_results": 1]),
+        ("Drive", "google_drive_search", ["max_results": 1]), ("Contacts", "google_contacts_search", ["max_results": 1]),
+    ]
+
+    func checkGoogle() async -> [Check] {
+        guard GoogleAccount.shared.isSignedIn, let source = source(Self.google) else { return [] }
+        inFlight[Self.google, default: 0] += 1
+        defer { inFlight[Self.google, default: 1] -= 1; rest(Self.google) }
+        var checks: [Check] = []
+        for read in Self.googleReads {
+            do {
+                let tool = MacTool(name: read.tool, description: "", schema: [:], readOnly: true)
+                guard case .done(let text, let isError) = try await source.call(tool, read.arguments, approved: false) else { continue }
+                let problem = isError ? (try? JSONValue.parse(text))?["error"]["message"].stringValue ?? String(text.prefix(300)) : ""
+                checks.append(Check(service: read.service, works: !isError, text: isError ? problem : "Connected"))
+            } catch { checks.append(Check(service: read.service, works: false, text: WorkforceEngine.text(of: error))) }
+        }
+        return checks
+    }
+
     func open(_ connector: WFConnector, for member: String, onCall: @escaping @MainActor (WFToolCall, WFToolResult) -> Void = { _, _ in }) async throws -> (url: String, token: String) {
         let tools = try await tools(connector)
         var token = ""
+        // The calls arrive over HTTP, outside the job's own task.
+        let unattended = MacJobs.access != nil
         let session = WFToolBridge.Session(tools: Self.specs(connector.name, tools)) { [weak self] call in
             guard let self else { return WFToolResult(call: call, text: "TIA LahLah OPC is closing.", isError: true) }
-            let result = await self.run(call, connector: connector, tools: tools, agent: member, session: token)
+            let result = await self.run(call, connector: connector, tools: tools, agent: member, session: token, unattended: unattended)
             onCall(call, result)
             return result
         }
@@ -362,7 +393,7 @@ final class MacConnectors: WFLocalConnectors {
         }
         // The same memory as in the agent's other work.
         let engine = Workforce.shared.engine, id = member.id
-        let memory = WFToolBridge.Session(tools: WorkforceEngine.memoryTools) { call in
+        let memory = WFToolBridge.Session(tools: WorkforceEngine.memoryTools + (member.knowledge.isEmpty ? [] : WorkforceEngine.knowledgeTools)) { call in
             guard let member = store.doc.member(id) else { return WFToolResult(call: call, text: "This agent is gone.", isError: true) }
             return await engine.memoryCall(call, member: member)
         }
@@ -404,7 +435,7 @@ final class MacConnectors: WFLocalConnectors {
         return tools.map { ($0, score($0)) }.filter { $0.1 > 0 }.sorted { $0.1 > $1.1 }.map(\.0)
     }
 
-    private func run(_ call: WFToolCall, connector: WFConnector, tools: [MacTool], agent: String, session: String) async -> WFToolResult {
+    private func run(_ call: WFToolCall, connector: WFConnector, tools: [MacTool], agent: String, session: String, unattended: Bool) async -> WFToolResult {
         func failed(_ text: String) -> WFToolResult { WFToolResult(call: call, text: text, isError: true) }
         let place = Self.name(connector)
         var name = call.name, arguments = call.input
@@ -422,8 +453,10 @@ final class MacConnectors: WFLocalConnectors {
         inFlight[place, default: 0] += 1
         defer { inFlight[place, default: 1] -= 1; rest(place) }
         do {
-            let key = "\(place)|\(tool.name)"
-            var answer = try await source.call(tool, arguments, approved: allowed.contains(key))
+            let key = "\(place)|\(tool.name)", alone = "This is a job on the timetable, so nobody can allow it. Nothing was done. Do not try this again; say in your report what you wanted to do."
+            if unattended, !tool.readOnly { return failed(alone) }
+            var answer = try await source.call(tool, arguments, approved: !unattended && allowed.contains(key))
+            if case .ask = answer, unattended { return failed(alone) }
             if case .ask(let question, let canRemember) = answer {
                 let ask = OwnerAsk(agent: agent, connector: connector.name, message: question, details: Self.details(arguments), canRemember: canRemember)
                 switch await OwnerAsks.shared.put(ask, from: session) {

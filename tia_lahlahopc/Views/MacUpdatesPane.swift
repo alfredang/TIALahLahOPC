@@ -85,14 +85,10 @@ struct MacUpdatesPane: View {
                         : "Everything else the agents publish: project checks, scans, watchers and monitors."))
             }
         }
-        .searchable(text: $search, prompt: feed == .updates ? "Search updates" : "Search logs")
-        .navigationTitle(feed == .updates ? "Updates" : "Logs")
-        .navigationSubtitle("\(feedReports.count) report\(feedReports.count == 1 ? "" : "s")")
-        .toolbar {
-            ToolbarItem {
-                Button { browser.reloadReports() } label: { Image(systemName: "arrow.clockwise") }
-                    .help("Refresh")
-            }
+        .scrollContentBackground(.hidden)
+        .llPage(feed == .updates ? "Updates" : "Logs", subtitle: "\(feedReports.count) report\(feedReports.count == 1 ? "" : "s")") {
+            LLSearchField(prompt: feed == .updates ? "Search updates" : "Search logs", text: $search)
+            Button { browser.reloadReports() } label: { LLIcon("rotate-cw", size: 14) }.llButton().help("Refresh").accessibilityLabel("Refresh")
         }
         .onAppear { browser.reloadReports() }
     }

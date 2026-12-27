@@ -20,9 +20,7 @@ struct WFCompanyView: View {
             .listRowBackground(Theme.card)
             WFHandbookSection().listRowBackground(Theme.card)
         }
-        .scrollContentBackground(.hidden)
-        .background(Theme.bg)
-        .formStyle(.grouped)
+        .formStyle(.ll)
     }
 }
 
@@ -76,6 +74,9 @@ struct WFConnectorsView: View {
     @State private var editing: WFConnector?
     @State private var program: MacProgram?
     @State private var settingUpGoogle = false
+    @State private var settingUpGitHub = false
+    @State private var checks: [MacConnectors.Check] = []
+    @State private var gitHub: (works: Bool, text: String)?
     @State private var deleting: WFConnector?
     @State private var testing: Set<String> = []
     @State private var results: [String: (works: Bool, text: String)] = [:]
@@ -87,12 +88,13 @@ struct WFConnectorsView: View {
         WFPage(intro: "A connector gives your agents tools, such as your email and calendar, a search engine or a program. Before a tool on this Mac sends, changes or deletes something, you are asked here, or in the Telegram or WhatsApp chat the task came from.",
                add: "Add connector", id: "workforce.addConnector", action: { editing = WFConnector() }) {
             googleCard(connectors.first { $0.isLocal && MacConnectors.name($0) == MacConnectors.google })
+            gitHubCard(connectors.first { $0.isLocal && MacConnectors.name($0) == MacConnectors.github })
             HStack {
                 WFPageHeader("Programs on this Mac")
                 Spacer()
                 Button("Add program") { program = MacProgram(id: "", title: "", command: []) }.llButton().accessibilityIdentifier("workforce.addProgram")
             }
-            let programs = connectors.filter { $0.isLocal && MacConnectors.name($0) != MacConnectors.google }
+            let programs = connectors.filter { $0.isLocal && ![MacConnectors.google, MacConnectors.github].contains(MacConnectors.name($0)) }
             if programs.isEmpty { WFPageCard { Text("None yet. A program is an MCP server you start with a command, such as npx or uvx.").foregroundStyle(LL.muted) } }
             ForEach(programs) { card($0) }
             WFPageHeader("Remote servers")
@@ -105,6 +107,9 @@ struct WFConnectorsView: View {
         .sheet(item: $editing) { WFConnectorEditor(connector: $0) }
         .sheet(item: $program) { MacProgramEditor(program: $0) }
         .sheet(isPresented: $settingUpGoogle) { GoogleClientEditor() }
+        .sheet(isPresented: $settingUpGitHub, onDismiss: { Task { await checkGitHub() } }) { GitHubTokenEditor() }
+        .task(id: google.isSignedIn) { await checkGoogle() }
+        .task { await checkGitHub() }
         .confirmationDialog("Delete \(deleting?.name ?? "this connector")?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), titleVisibility: .visible) {
             Button("Delete connector", role: .destructive) {
                 if let deleting {
@@ -126,6 +131,14 @@ struct WFConnectorsView: View {
             }
             Text("Gmail, Calendar, Drive, Docs, Sheets and Contacts, with your own Google sign-in. The sign-in stays in this Mac's Keychain; agents never see it.")
                 .font(.ll(.callout)).foregroundStyle(LL.muted).fixedSize(horizontal: false, vertical: true)
+            if google.isSignedIn {
+                HStack(spacing: 14) {
+                    if checks.isEmpty { Text("Checking Gmail, Calendar and Drive…").foregroundStyle(LL.muted) }
+                    ForEach(checks) { state($0.service, works: $0.works) }
+                }
+                .font(.ll(.callout)).accessibilityIdentifier("workforce.google.services")
+                ForEach(checks.filter { !$0.works }) { Text("\($0.service): \($0.text)").font(.ll(.footnote)).foregroundStyle(LL.danger).fixedSize(horizontal: false, vertical: true) }
+            }
             if let connector { users(connector) }
             if let problem = google.problem { Text(problem).font(.ll(.footnote)).foregroundStyle(LL.danger).fixedSize(horizontal: false, vertical: true) }
             if let connector { result(connector) }
@@ -143,6 +156,46 @@ struct WFConnectorsView: View {
                     Button("Sign in with Google") { if google.hasClient { Task { await google.signIn() } } else { settingUpGoogle = true } }.llButton(prominent: true)
                     if google.hasClient { Button("Change app details") { settingUpGoogle = true }.llButton() }
                 }
+            }
+        }
+    }
+
+    private func state(_ name: String, works: Bool) -> some View {
+        HStack(spacing: 5) {
+            Circle().fill(works ? LL.ok : LL.danger).frame(width: 7, height: 7)
+            Text(works ? name : "\(name) does not answer").foregroundStyle(LL.ink)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(name) \(works ? "connected" : "does not answer")")
+    }
+
+    private func checkGoogle() async {
+        checks = []
+        guard google.isSignedIn else { return }
+        checks = Workforce.isDemo ? MacConnectors.googleReads.map { MacConnectors.Check(service: $0.service, works: true, text: "") } : await mac.checkGoogle()
+    }
+
+    private func checkGitHub() async {
+        if Workforce.isDemo { gitHub = (true, "Signed in as sam-lee, with the GitHub app on this Mac."); return }
+        gitHub = nil
+        gitHub = await GitHubTools.check()
+    }
+
+    private func gitHubCard(_ connector: WFConnector?) -> some View {
+        WFPageCard {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text("GitHub").font(.ll(.body, .semibold))
+                WFTag(gitHub.map { $0.works ? "Signed in" : "Not signed in" } ?? "Checking…")
+                Spacer()
+                if let connector { enabled(connector) }
+            }
+            Text("Repositories, issues, pull requests and code search. Agents read at once; a change on GitHub waits for your yes.")
+                .font(.ll(.callout)).foregroundStyle(LL.muted).fixedSize(horizontal: false, vertical: true)
+            if let gitHub { Text(gitHub.text).font(.ll(.callout)).foregroundStyle(gitHub.works ? LL.ink : LL.danger).fixedSize(horizontal: false, vertical: true) }
+            if let connector { users(connector); result(connector) }
+            HStack(spacing: 8) {
+                if let connector { test(button: connector) } else { Button("Give to agents") { mac.link(restore: true) }.llButton() }
+                Button("Use a token") { settingUpGitHub = true }.llButton()
             }
         }
     }
@@ -244,6 +297,28 @@ private struct MacProgramEditor: View {
     }
 }
 
+/// Another GitHub sign-in than the one of the command line app.
+private struct GitHubTokenEditor: View {
+    @Environment(\.dismiss) private var dismiss
+    @State private var token = ""
+
+    var body: some View {
+        WFSheet(title: "GitHub token", canSave: true, save: {
+            Workforce.shared.store.secrets.setSecret(token.trimmingCharacters(in: .whitespacesAndNewlines), for: GitHubTools.tokenKey)
+            MacConnectors.shared.forget(MacConnectors.github)
+            dismiss()
+        }) {
+            Section {
+                SecureField("Personal access token", text: $token)
+            } footer: {
+                Text("Leave it empty to use the sign-in of the GitHub command line app (gh auth login). A token of your own can be limited to a few repositories. It stays in this Mac's Keychain. [Make a token](https://github.com/settings/personal-access-tokens)")
+                    .font(.ll(.footnote)).foregroundStyle(LL.muted)
+            }
+        }
+        .onAppear { token = Workforce.shared.store.secrets.secret(GitHubTools.tokenKey) }
+    }
+}
+
 /// Google asks every app for its own identity: an OAuth client of the type "Desktop app".
 private struct GoogleClientEditor: View {
     @Environment(\.dismiss) private var dismiss
@@ -272,6 +347,7 @@ struct WFSheet<Content: View>: View {
     var title: String
     var saveTitle = "Save"
     var canSave: Bool
+    var height: CGFloat = 420
     var save: () -> Void
     @ViewBuilder var content: Content
     @Environment(\.dismiss) private var dismiss
@@ -288,7 +364,7 @@ struct WFSheet<Content: View>: View {
             }
             .padding(20)
         }
-        .frame(width: 520, height: 420)
+        .frame(width: 520, height: height)
         .background(Theme.bg)
     }
 }
@@ -298,10 +374,16 @@ struct WFSkillsView: View {
     @Environment(Workforce.self) private var workforce
     @State private var editing: WFSkill?
     @State private var deleting: WFSkill?
+    @State private var browsing = false
 
     var body: some View {
         let doc = workforce.store.doc
         WFPage(intro: "A skill is a set of instructions for a kind of task. Write one once and give it to any number of agents. Agents also write their own, when they work out a way of doing something that will be needed again.", add: "Add skill", id: "workforce.addSkill", action: { editing = WFSkill() }) {
+            HStack(spacing: 8) {
+                Button("Add from library…") { browsing = true }.llButton().accessibilityIdentifier("workforce.skillLibrary")
+                Button("Import a skill folder…") { SkillLibrary.importFolder(into: workforce.store) }.llButton()
+                Text("\(SkillLibrary.entries().count) in the library on this Mac").font(.ll(.footnote)).foregroundStyle(LL.muted)
+            }
             if doc.skills.isEmpty { WFPageCard { Text("No skills yet. A good first one is your house style for writing.").foregroundStyle(LL.muted) } }
             ForEach(doc.skills) { skill in
                 let count = doc.members.filter { $0.skillIds.contains(skill.id) }.count
@@ -310,6 +392,7 @@ struct WFSkillsView: View {
                         Text(skill.name.isEmpty ? "Skill" : skill.name).font(.ll(.body, .semibold))
                         WFTag("\(count) agent\(count == 1 ? "" : "s")")
                         if skill.isLearned { WFTag("Learned by \(doc.member(skill.learnedBy)?.displayName ?? "an agent")") }
+                        if !skill.source.isEmpty { WFTag(skill.source == "library" ? "Library" : "Imported") }
                         Spacer()
                     }
                     if !skill.description.isEmpty { Text(skill.description).font(.ll(.callout)).foregroundStyle(LL.muted) }
@@ -329,6 +412,7 @@ struct WFSkillsView: View {
                 }
             }
         }
+        .sheet(isPresented: $browsing) { SkillLibraryView().environment(workforce) }
         .sheet(item: $editing) { WFSkillEditor(skill: $0) }
         .confirmationDialog("Delete \(deleting?.name ?? "this skill")?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), titleVisibility: .visible) {
             Button("Delete skill", role: .destructive) {
@@ -358,7 +442,7 @@ struct WFPage<Content: View>: View {
                 .padding(.bottom, 4)
                 content
             }
-            .padding(18)
+            .padding(.init(top: 0, leading: 20, bottom: 16, trailing: 20))
         }
         .background(Theme.bg)
     }
@@ -377,7 +461,7 @@ struct WFPageCard<Content: View>: View {
 struct WFPageHeader: View {
     var text: String
     init(_ text: String) { self.text = text }
-    var body: some View { Text(text).font(.ll(size: 15, weight: .semibold)).foregroundStyle(LL.ink).padding(.top, 8).accessibilityAddTraits(.isHeader) }
+    var body: some View { Text(text).font(.ll(size: 13, weight: .semibold)).foregroundStyle(LL.ink).padding(.top, 8).accessibilityAddTraits(.isHeader) }
 }
 
 struct WFTag: View {

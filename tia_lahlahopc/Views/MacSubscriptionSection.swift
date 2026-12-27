@@ -29,8 +29,10 @@ struct MacSubscriptionSection: View {
                 }
                 .accessibilityElement(children: .combine)
             }
-            Picker("New agents are powered by", selection: $store.settings.defaultRunner) {
-                ForEach(WFRunnerKind.allCases) { Text($0.title).tag($0) }
+            LLRow("New agents are powered by") {
+                Picker("New agents are powered by", selection: $store.settings.defaultRunner) {
+                    ForEach(WFRunnerKind.allCases) { Text($0.title).tag($0) }
+                }
             }
             .onChange(of: runner) { note = "" }
             .accessibilityIdentifier("workforce.settings.defaultRunner")

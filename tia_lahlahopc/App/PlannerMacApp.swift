@@ -10,6 +10,7 @@ struct PlannerMacApp: App {
     /// Mirrors the terminal panel visibility used by `MacRootView`, so the View-menu
     /// command below and the toolbar button stay in sync via UserDefaults.
     @AppStorage("hermesPanelVisible") private var hermesVisible = true
+    @AppStorage("sidebarVisible") private var showsSidebar = true
     /// Settings ▸ Run in background: the menu bar item, and staying on with the window closed.
     @AppStorage(MacCommands.keepRunningKey) private var keepsRunning = true
 
@@ -160,7 +161,10 @@ struct PlannerMacApp: App {
         .handlesExternalEvents(matching: ["*"])
         .defaultSize(width: 1080, height: 700)
         .commands {
-            SidebarCommands()   // View > Toggle Sidebar
+            CommandGroup(replacing: .sidebar) {
+                Button(showsSidebar ? "Hide Sidebar" : "Show Sidebar") { withAnimation(.easeInOut(duration: 0.18)) { showsSidebar.toggle() } }
+                    .keyboardShortcut("s", modifiers: [.command, .control])
+            }
             CommandGroup(replacing: .newItem) {
                 Button("New Entry") { MacCommands.shared.planner = .newEntry }
                     .keyboardShortcut("n")
@@ -169,6 +173,8 @@ struct PlannerMacApp: App {
             CommandGroup(after: .textEditing) {
                 Button("Search Planner") { MacCommands.shared.planner = .search }
                     .keyboardShortcut("f")
+                Button("Open the Calendar") { MacCommands.shared.page = .calendar }
+                    .keyboardShortcut("k", modifiers: [.command, .shift])
             }
             CommandGroup(after: .sidebar) {
                 Button(hermesVisible ? "Collapse AI Assistant" : "Open AI Assistant") {
@@ -211,9 +217,28 @@ final class PlannerMacAppDelegate: NSObject, NSApplicationDelegate {
     /// Closing the window must not quit Planner — reminders, the agent bridge and the
     /// background jobs keep running; the Dock icon and the menu bar item reopen the window.
     /// Settings ▸ Run in background can switch that off.
+    @objc func quit(_ event: NSAppleEventDescriptor, reply: NSAppleEventDescriptor) {
+        MainActor.assumeIsolated {
+            for window in NSApp.windows { for sheet in window.sheets { window.endSheet(sheet) } }
+            if let modal = NSApp.modalWindow { NSApp.stopModal(); modal.orderOut(nil) }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { NSApp.terminate(nil) }
+            // AppKit still says no while a SwiftUI sheet is up. Everything is saved as it changes, so leave anyway.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                NotificationCenter.default.post(name: NSApplication.willTerminateNotification, object: NSApp)
+                exit(0)
+            }
+        }
+    }
+
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { !MacCommands.keepsRunning }
 
     func applicationWillFinishLaunching(_ notification: Notification) {
+        // An open sheet must not stop Quit, a restart or a shutdown: macOS answers "cancelled" for the app then.
+        // Set once the app is up, after AppKit has put its own handler in place.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+            NSAppleEventManager.shared().setEventHandler(self, andSelector: #selector(self.quit(_:reply:)),
+                                                         forEventClass: AEEventClass(kCoreEventClass), andEventID: AEEventID(kAEQuitApplication))
+        }
         MainActor.assumeIsolated { AppearanceController.shared.apply() }
         // Before the terminal panel starts Hermes, so its `-s planner-app` skill exists.
         HermesBridge.prepareWorkspace()

@@ -52,17 +52,14 @@ struct MacSettingsPane: View {
             WFModelSections()
 
             Section("Appearance") {
-                Picker("Theme", selection: $appearanceModeRaw) {
-                    ForEach(AppearanceMode.allCases) { mode in
-                        Text(mode.title).tag(mode.rawValue)
+                LLRow("Theme") { LLSegmented(options: AppearanceMode.allCases.map { ($0.rawValue, $0.title) }, selection: $appearanceModeRaw) }
+                .onChange(of: appearanceModeRaw) { AppearanceController.shared.defaultDidChange() }
+                LLRow("Week starts on") {
+                    Picker("Week starts on", selection: $weekStartRaw) {
+                        ForEach(WeekStart.allCases) { Text($0.title).tag($0.rawValue) }
                     }
                 }
-                .pickerStyle(.segmented)
-                .onChange(of: appearanceModeRaw) { AppearanceController.shared.defaultDidChange() }
-                Picker("Week starts on", selection: $weekStartRaw) {
-                    ForEach(WeekStart.allCases) { Text($0.title).tag($0.rawValue) }
-                }
-                note("LahLah OPC starts in this theme; System follows the Mac's appearance. The sun/moon button in the toolbar (⇧⌘D) flips Light ↔ Dark for the current session.")
+                note("LahLah OPC starts in this theme; System follows the Mac's appearance. View ▸ Toggle Light / Dark Mode (⇧⌘D) switches until you quit.")
             }
 
             agentsSection
@@ -82,8 +79,8 @@ struct MacSettingsPane: View {
             startupSection
 
             Section("Me") {
-                TextField("My name", text: $ownerName)
-                Text("Used by the smart views (To-Do, Pinned, Today): they show only your own work — items assigned to this name, plus anything unassigned. Items assigned to someone else appear in their list instead.")
+                LLField("My name") { TextField("My name", text: $ownerName, prompt: Text("Your name")) }
+                Text("Used by the smart views (All tasks, Pinned tasks, Today): they show only your own work — items assigned to this name, plus anything unassigned. Items assigned to someone else appear in their list instead.")
                     .font(.ll(.caption))
                     .foregroundStyle(Theme.secondaryText)
             }
@@ -115,12 +112,13 @@ struct MacSettingsPane: View {
 
             Section("Agent terminal panel") {
                 Toggle("Keep the AI assistant open (off collapses it to a rail at the edge)", isOn: $hermesVisible)
-                Picker("Agent in front at launch", selection: $terminalAgentRaw) {
-                    ForEach(TerminalAgent.allCases) { agent in
-                        Text(agent.title).tag(agent.rawValue)
+                LLRow("Agent in front at launch") {
+                    Picker("Agent in front at launch", selection: $terminalAgentRaw) {
+                        ForEach(TerminalAgent.allCases) { agent in
+                            Text(agent.title).tag(agent.rawValue)
+                        }
                     }
                 }
-                .pickerStyle(.inline)
                 // A choice saved when the panel also offered other agents becomes Claude Code.
                 .onAppear { terminalAgentRaw = TerminalAgent.saved(terminalAgentRaw).rawValue }
                 Text("The agent CLI must be on your PATH (e.g. ~/.local/bin). Only one agent runs at a time: the one in front starts at launch, and selecting another tab stops it and resumes the chosen agent. Each tab has New Session and History buttons. Claude Code runs the latest Sonnet, Codex the latest Terra. Pages open in their own window. Shortcut: ⌥⌘T toggles the panel; drag its divider to resize.")
@@ -137,12 +135,8 @@ struct MacSettingsPane: View {
 
             aboutSection
         }
-        .formStyle(.grouped)
-        .scrollContentBackground(.hidden)
-        .frame(maxWidth: 720)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.bg)
-        .navigationTitle("Settings")
+        .formStyle(.ll)
+        .llPage("Settings")
         .task { power = await PowerSettings.status() }
     }
 
@@ -190,7 +184,7 @@ struct MacSettingsPane: View {
             Toggle("Keep agents' instructions in step with their Claude Code files", isOn: $store.settings.mirrorsRoster)
                 .onChange(of: store.settings.mirrorsRoster) { if store.settings.mirrorsRoster { WorkforceMacSupport.shared.refreshInstructions() } }
             note("For agents that came from ~/.claude/agents, so your iPhone and iPad have their instructions too. It never adds, moves or removes anyone: only you change the org chart.")
-            WFCoordinatorPicker()
+            LLRow("Coordinator") { WFCoordinatorPicker() }
             note("The coordinator gets new work in Hub & Spoke and sorts new cards in Kanban.")
             WFReviewToggle()
             WFConsentRow { showingConsent = true }
@@ -203,7 +197,7 @@ struct MacSettingsPane: View {
         @Bindable var store = workforce.store
         return Section("Incoming webhooks") {
             Toggle("Let programs on this Mac give agents work", isOn: $store.settings.webhookListenerOn)
-            TextField("Port", value: $store.settings.webhookPort, format: .number.grouping(.never))
+            LLField("Port") { TextField("Port", value: $store.settings.webhookPort, format: .number.grouping(.never)).frame(width: 120) }
             switch WorkforceMacSupport.shared.listener {
             case .off: EmptyView()
             case .starting: note("Starting…")
@@ -222,8 +216,10 @@ struct MacSettingsPane: View {
 
     private var alertSection: some View {
         Section("Reminders") {
-            Picker("Before my appointments", selection: $alertLead) {
-                ForEach(TodayAlerts.Lead.allCases) { Text($0.title).tag($0.rawValue) }
+            LLRow("Before my appointments") {
+                Picker("Before my appointments", selection: $alertLead) {
+                    ForEach(TodayAlerts.Lead.allCases) { Text($0.title).tag($0.rawValue) }
+                }
             }
             .onChange(of: alertLead) {
                 Task {
@@ -334,17 +330,16 @@ struct MacSettingsPane: View {
                 .onChange(of: remindersEnabled) {
                     reminders.enabledDidChange(justEnabled: remindersEnabled)
                 }
-            TextField("WhatsApp number", text: $reminderPhone, prompt: Text("Country code + number, e.g. 6591234567"))
-            DatePicker("Today's appointments at", selection: timeBinding($todayMinutes, slot: .today),
-                       displayedComponents: .hourAndMinute)
-            DatePicker("Tomorrow's appointments at", selection: timeBinding($tomorrowMinutes, slot: .tomorrow),
-                       displayedComponents: .hourAndMinute)
+            LLField("WhatsApp number") { TextField("WhatsApp number", text: $reminderPhone, prompt: Text("Country code + number, e.g. 6591234567")) }
+            LLRow("Today's appointments at") { DatePicker("Today's appointments at", selection: timeBinding($todayMinutes, slot: .today), displayedComponents: .hourAndMinute) }
+            LLRow("Tomorrow's appointments at") { DatePicker("Tomorrow's appointments at", selection: timeBinding($tomorrowMinutes, slot: .tomorrow), displayedComponents: .hourAndMinute) }
             Toggle("Alert me about critical and overdue items", isOn: $followUpEnabled)
                 .onChange(of: followUpEnabled) { reminders.enabledDidChange() }
-            DatePicker("First alert each day at", selection: minutesBinding($followUpMinutes),
-                       displayedComponents: .hourAndMinute)
-            Picker("Send via", selection: $deliveryRaw) {
-                ForEach(WhatsAppDelivery.allCases) { Text($0.title).tag($0.rawValue) }
+            LLRow("First alert each day at") { DatePicker("First alert each day at", selection: minutesBinding($followUpMinutes), displayedComponents: .hourAndMinute) }
+            LLRow("Send via") {
+                Picker("Send via", selection: $deliveryRaw) {
+                    ForEach(WhatsAppDelivery.allCases) { Text($0.title).tag($0.rawValue) }
+                }
             }
             Toggle("Skip days with no appointments", isOn: $skipEmptyDays)
             HStack {

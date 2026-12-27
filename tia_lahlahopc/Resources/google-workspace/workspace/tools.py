@@ -123,7 +123,7 @@ def _h_search(args: dict) -> dict:
 def _h_gmail_search(args: dict) -> dict:
     query = _text(args, "query")
     limit = client.clamp(args.get("max_results"), 1, 50, 10)
-    return services.gmail_list(query, max_results=limit,
+    return services.gmail_list(query, max_results=limit, page_token=_text(args, "page_token"),
                                include_spam_trash=_flag(args, "include_spam_trash"))
 
 
@@ -165,6 +165,7 @@ def _h_calendar_agenda(args: dict) -> dict:
     return services.calendar_agenda(
         days=client.clamp(args.get("days"), 1, 90, 7),
         max_results=client.clamp(args.get("max_results"), 1, 100, 20),
+        calendar_id=_text(args, "calendar") or "primary",
         time_min=_text(args, "time_min"),
     )
 
@@ -194,7 +195,8 @@ def _h_gmail_modify(args: dict) -> dict:
 
 def _h_calendar_check_availability(args: dict) -> dict:
     return services.calendar_availability(
-        _required(args, "start"), _required(args, "end"), _text(args, "timezone")
+        _required(args, "start"), _required(args, "end"), _text(args, "timezone"),
+        _text(args, "calendar") or "primary",
     )
 
 
@@ -317,6 +319,8 @@ def _h_organize_drive(args: dict) -> dict:
 # ── Schemas ──────────────────────────────────────────────────────────────────
 
 _STR = {"type": "string"}
+_CALENDAR = {"type": "string",
+             "description": "Another calendar this account can see, by its id, usually an email address. Default: the primary calendar."}
 
 
 def _schema(properties: dict, required: list[str] | None = None) -> dict:
@@ -351,6 +355,7 @@ SCHEMAS: list[dict] = [
             "query": {"type": "string", "description": "Gmail search query. Empty lists the inbox."},
             "max_results": {"type": "integer", "description": "1-50. Default 10."},
             "include_spam_trash": {"type": "boolean", "description": "Include Spam and Trash."},
+            "page_token": {"type": "string", "description": "nextPageToken of the last answer, for the next page."},
         }),
     },
     {
@@ -360,8 +365,8 @@ SCHEMAS: list[dict] = [
             "`thread` is true. Read-only."
         ),
         "parameters": _schema({
-            "message_id": {"type": "string", "description": "Message id, or thread id with thread=true."},
-            "thread": {"type": "boolean", "description": "Treat message_id as a thread id."},
+            "message_id": {"type": "string", "description": "Message id; with thread=true, a thread id or the id of any message in it."},
+            "thread": {"type": "boolean", "description": "Read the whole thread instead of one message."},
         }, ["message_id"]),
     },
     {
@@ -419,11 +424,12 @@ SCHEMAS: list[dict] = [
     {
         "name": "google_calendar_agenda",
         "description": (
-            "List upcoming events from the primary calendar in chronological order. Read-only. "
+            "List upcoming events from one calendar (the primary one by default) in chronological order. Read-only. "
             "Use it for 'what's my day/week look like'."
         ),
         "parameters": _schema({
             "days": {"type": "integer", "description": "How many days ahead, 1-90. Default 7."},
+            "calendar": _CALENDAR,
             "max_results": {"type": "integer", "description": "1-100. Default 20."},
             "time_min": {"type": "string", "description": "ISO start. Defaults to now."},
         }),
@@ -431,12 +437,13 @@ SCHEMAS: list[dict] = [
     {
         "name": "google_calendar_check_availability",
         "description": (
-            "Check whether a time window is free on the primary calendar and list the events that "
+            "Check whether a time window is free on one calendar (the primary one by default) and list the events that "
             "overlap it. Read-only. Use it before proposing or booking a time, or to explain a clash."
         ),
         "parameters": _schema({
             "start": {"type": "string", "description": "ISO 8601 start, e.g. 2026-11-12T15:00:00+01:00."},
             "end": {"type": "string", "description": "ISO 8601 end, after the start."},
+            "calendar": _CALENDAR,
             "timezone": {
                 "type": "string",
                 "description": "IANA zone for values without an offset, e.g. Europe/Amsterdam.",
@@ -646,6 +653,7 @@ SCHEMAS: list[dict] = [
         "parameters": _schema({
             "query": {"type": "string", "description": "Words to look for. Leave empty to list upcoming events."},
             "days": {"type": "integer", "description": "How many days ahead to search, 1-365. Default 30."},
+            "calendar": _CALENDAR,
             "max_results": {"type": "integer", "description": "1-50. Default 10."},
         }),
     },
@@ -832,6 +840,7 @@ def _h_calendar_search(args: dict) -> dict:
         _text(args, "query"),
         days=client.clamp(args.get("days"), 1, 365, 30),
         max_results=client.clamp(args.get("max_results"), 1, 50, 10),
+        calendar_id=_text(args, "calendar") or "primary",
     )
 
 

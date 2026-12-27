@@ -43,6 +43,15 @@ _CONDITIONAL: dict[str, tuple[str, str]] = {
 }
 
 
+# These change only the owner's own mailbox, so they do not ask. A job nobody watches may not do them.
+_QUIET_WRITES = {"google_gmail_draft", "google_gmail_update_draft", "google_gmail_modify"}
+
+
+def only_reads(tool_name: str) -> bool:
+    """Whether the tool changes nothing, as long as `pre_tool_call` has no question about the call."""
+    return tool_name not in _ALWAYS_APPROVE and tool_name not in _QUIET_WRITES
+
+
 def _truthy(value: Any) -> bool:
     if isinstance(value, str):
         return value.strip().lower() in {"1", "true", "yes", "on"}

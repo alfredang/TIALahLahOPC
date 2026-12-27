@@ -1,11 +1,13 @@
 import SwiftUI
 
-/// History, a view of the Work screen: every task on this Mac with its flow through the team, the
+/// History, a view of the Tasks page: every task on this Mac with its flow through the team, the
 /// answer, and each step in detail.
 struct WFHistoryView: View {
     @Environment(Workforce.self) private var workforce
     /// Shows a task on the live team.
     var show: (String) -> Void
+    /// Shows the log of a task.
+    var showLog: (String) -> Void
     /// Opened and closed by hand; the newest task starts open.
     @State private var toggled: Set<String> = []
     @State private var confirmingClear = false
@@ -43,7 +45,7 @@ struct WFHistoryView: View {
                     Text(workforce.store.doc.member(run.memberId)?.displayName ?? run.memberName).font(.ll(.callout, .bold)).fixedSize()
                     Text(WFLiveTeamView.short(run.input, 160)).font(.ll(.callout)).foregroundStyle(LL.muted).lineLimit(1)
                     Spacer(minLength: 8)
-                    Text("\(WFRun.title(ofOrigin: run.origin)) · \(run.startedAt.formatted(date: .abbreviated, time: .shortened))").font(.ll(.caption)).foregroundStyle(LL.faint).fixedSize()
+                    Text("\(WFExecutionView.given(run, in: workforce.store.doc)) · \(WFExecutionView.times(run))").font(.ll(.caption)).foregroundStyle(LL.faint).fixedSize()
                 }
                 .contentShape(Rectangle())
             }
@@ -59,6 +61,7 @@ struct WFHistoryView: View {
                 }
                 HStack(spacing: 14) {
                     Button { show(run.id) } label: { Label("Show on the live team", systemImage: "play.fill") }.llButton()
+                    Button { showLog(run.id) } label: { Label("Show its log", systemImage: "list.bullet.rectangle") }.llButton()
                     if run.status == .running, workforce.engine.isActive(run.id) {
                         Button { workforce.engine.stop(run.id) } label: { Label("Stop", systemImage: "stop.fill") }.llButton()
                     }

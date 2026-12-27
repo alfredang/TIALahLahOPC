@@ -51,6 +51,17 @@ struct WorkforceHomeView: View {
     }
 
     var body: some View {
+        #if os(macOS)
+        Group {
+            switch area {
+            case .chart: WFOrgBuilderView().llPage("Org chart")
+            case .connectors: WFConnectorsView().llPage("Connectors")
+            case .skills: WFSkillsView().llPage("Skills")
+            default: WFCompanyView().llPage("Company")
+            }
+        }
+        .environment(workforce)
+        #else
         NavigationStack {
             VStack(spacing: 0) {
                 if fixed == nil {
@@ -65,41 +76,23 @@ struct WorkforceHomeView: View {
                     Divider()
                 }
                 switch area {
-                case .home:
-                    #if os(iOS)
-                    WFHomeView(showTeam: { area = .team })
-                    #else
-                    WFWorkView()
-                    #endif
+                case .home: WFHomeView(showTeam: { area = .team })
                 case .work: WFWorkView()
                 case .team: WFTeamView()
-                case .chart:
-                    #if os(macOS)
-                    WFOrgBuilderView()
-                    #else
-                    WFOrgChartView()
-                    #endif
+                case .chart: WFOrgChartView()
                 case .runs: WFRunsView()
-                case .setup: WFSetupView()
-                #if os(macOS)
-                case .company: WFCompanyView()
-                case .connectors: WFConnectorsView()
-                case .skills: WFSkillsView()
-                #else
-                case .company, .connectors, .skills: WFSetupView()
-                #endif
+                case .setup, .company, .connectors, .skills: WFSetupView()
                 }
             }
             .background(Theme.bg)
             .navigationTitle(fixed?.title ?? "Workforce")
             .navigationDestination(for: WFRunLink.self) { WFRunDetailView(runID: $0.id) }
-            #if os(iOS)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) { AppMoreMenu() }
             }
-            #endif
         }
         .environment(workforce)
+        #endif
     }
 }
 
@@ -208,141 +201,30 @@ struct WFConsentSheet: View {
 
 // MARK: Work
 
+/// The Work area of the iPhone and iPad: give a task, the board when it is used, and the latest runs.
+/// The Mac has `WFTasksView`.
 struct WFWorkView: View {
     @Environment(Workforce.self) private var workforce
-    @State private var task = ""
-    @State private var target = ""
-    @State private var showingConsent = false
-    /// The notice opened from the board, which sends nothing by itself.
-    @State private var reviewingConsent = false
-    @State private var editingCard: WFCard?
     @State private var openRun: WFRunLink?
-    @FocusState private var composing: Bool
-    #if os(macOS)
-    enum Look: String { case live, board, history }
-    /// The view last picked. Kanban opens on its board, the other modes on the live team.
-    @AppStorage("workforce.look") private var look = Look.live
-    @AppStorage("workforce.look.kanban") private var kanbanLook = Look.board
-    /// A task picked in History, to show on the live team.
-    @State private var shown: String?
-
-    private var view: Binding<Look> {
-        Binding(get: { doc.mode == .kanban ? kanbanLook : look == .board ? .live : look }, set: { picked in
-            shown = nil
-            if doc.mode == .kanban { kanbanLook = picked } else { look = picked }
-        })
-    }
-    #endif
-
-    private var doc: WorkforceDoc { workforce.store.doc }
-    private var agents: [WFMember] { doc.members.filter { $0.isAgent && $0.enabled } }
 
     var body: some View {
+        let doc = workforce.store.doc
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 if doc.members.isEmpty {
                     WFEmptyTeam()
                 } else {
-                    modePicker
-                    composer
-                    #if os(macOS)
-                    LLSegmented(options: [(.live, "Live team")] + (doc.mode == .kanban ? [(.board, "Board")] : []) + [(.history, "History")], selection: view)
-                        .accessibilityIdentifier("workforce.look")
-                    switch view.wrappedValue {
-                    case .live: WFLiveTeamView(show: shown).id(shown)
-                    case .board: board
-                    case .history: WFHistoryView { id in view.wrappedValue = .live; shown = id }
+                    WFComposer { run in if let run { openRun = WFRunLink(id: run) } }
+                    if !doc.cards.isEmpty || doc.allTeams.contains(where: { $0.mode == .kanban }) {
+                        WFHeader("Board")
+                        WFBoardView()
                     }
-                    #else
-                    runsOrBoard
-                    #endif
+                    latestRuns
                 }
             }
             .padding(18)
         }
-        .sheet(isPresented: $showingConsent) { WFConsentSheet(onAgree: send) }
-        .background { Color.clear.sheet(isPresented: $reviewingConsent) { WFConsentSheet() } }
-        .sheet(item: $editingCard) { WFCardEditor(card: $0) }
         .navigationDestination(item: $openRun) { WFRunDetailView(runID: $0.id) }
-    }
-
-    @ViewBuilder
-    private var runsOrBoard: some View {
-        if doc.mode == .kanban { board } else { latestRuns }
-    }
-
-    private var modePicker: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            WFHeader("How the team works")
-            Picker("Mode", selection: Binding(get: { doc.mode }, set: { mode in workforce.store.setMeta { $0.mode = mode } })) {
-                ForEach(WFMode.allCases) { Text($0.title).tag($0) }
-            }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .accessibilityIdentifier("workforce.mode")
-            Text(doc.mode.blurb)
-                .font(.ll(.footnote))
-                .foregroundStyle(Theme.secondaryText)
-        }
-    }
-
-    private var composer: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            TextField("What should the team do?", text: $task, axis: .vertical)
-                .lineLimit(2...8)
-                .textFieldStyle(.plain)
-                .focused($composing)
-                .accessibilityIdentifier("workforce.composer")
-            HStack(spacing: 10) {
-                switch doc.mode {
-                case .hub:
-                    Label(doc.coordinator.map { "Goes to \($0.displayName)" } ?? "Add an AI agent first", systemImage: "arrow.turn.down.right")
-                        .font(.ll(.footnote))
-                        .foregroundStyle(Theme.secondaryText)
-                case .a2a:
-                    Picker("To", selection: $target) {
-                        Text(doc.coordinator.map { "\($0.displayName) (coordinator)" } ?? "Coordinator").tag("")
-                        ForEach(agents.filter { $0.id != doc.coordinator?.id }) { Text($0.displayName).tag($0.id) }
-                    }
-                    .fixedSize()
-                case .kanban:
-                    Picker("Assign to", selection: $target) {
-                        Text("Triage (coordinator decides)").tag("")
-                        ForEach(doc.members.filter(\.enabled)) { Text($0.displayName).tag($0.id) }
-                    }
-                    .fixedSize()
-                }
-                Spacer(minLength: 0)
-                Button(action: send) {
-                    Label(doc.mode == .kanban ? "Add card" : "Send", systemImage: doc.mode == .kanban ? "plus" : "paperplane.fill")
-                }
-                .llButton(prominent: true)
-                .keyboardShortcut(.return, modifiers: .command)
-                .help("Send (⌘Return)")
-                .disabled(task.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || (doc.mode != .kanban && doc.coordinator == nil))
-                .accessibilityIdentifier("workforce.send")
-            }
-        }
-        .cardSurface()
-    }
-
-    private func send() {
-        let text = task.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty else { return }
-        // A card can wait on the board; a run needs the notice agreed first.
-        if doc.mode != .kanban, !workforce.store.settings.consented {
-            showingConsent = true
-            return
-        }
-        let runID = workforce.engine.submit(text, to: target.isEmpty ? nil : target)
-        task = ""
-        composing = false
-        #if os(macOS)
-        // The live view shows the new task where you are.
-        if runID != nil { view.wrappedValue = .live }
-        #else
-        if let runID { openRun = WFRunLink(id: runID) }
-        #endif
     }
 
     private var latestRuns: some View {
@@ -366,71 +248,6 @@ struct WFWorkView: View {
                 .padding(.horizontal, 14)
                 .background(Theme.card, in: Theme.cardShape)
             }
-        }
-    }
-
-    private var board: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                WFHeader("Board")
-                #if os(iOS)
-                if !workforce.store.settings.runsAgentsHere {
-                    Text("Agents run on your Mac")
-                        .font(.ll(.caption))
-                        .foregroundStyle(Theme.faintText)
-                        .fixedSize()
-                }
-                #endif
-            }
-            #if os(macOS)
-            if !workforce.store.settings.runsAgentsHere {
-                Text("Agents are switched off on this Mac, so cards wait. Turn on “Run agents on this Mac” in Settings.")
-                    .font(.ll(.footnote)).foregroundStyle(Theme.secondaryText)
-            } else if !workforce.store.settings.consented {
-                HStack(spacing: 6) {
-                    Text("Cards wait until you agree to send tasks to your model provider.").foregroundStyle(Theme.secondaryText)
-                    Button("Review and agree") { reviewingConsent = true }.buttonStyle(.link)
-                }
-                .font(.ll(.footnote))
-            }
-            #endif
-            ScrollView(.horizontal) {
-                HStack(alignment: .top, spacing: 12) {
-                    ForEach(WFCardStatus.allCases) { status in
-                        let cards = doc.cards.filter { $0.status == status }.sorted { $0.updatedAt > $1.updatedAt }
-                        VStack(alignment: .leading, spacing: 8) {
-                            HStack(spacing: 6) {
-                                Circle().fill(status.color).frame(width: 8, height: 8)
-                                Text(status.title).font(.ll(.subheadline, .semibold))
-                                Text("\(cards.count)").font(.ll(.caption)).foregroundStyle(Theme.faintText)
-                                Spacer(minLength: 0)
-                            }
-                            ForEach(cards) { card in
-                                Button { editingCard = card } label: { WFCardTile(card: card, doc: doc) }
-                                    .buttonStyle(.plain)
-                                    #if os(macOS)
-                                    .draggable(card.id)
-                                    #endif
-                            }
-                            if cards.isEmpty {
-                                Text("No cards")
-                                    .font(.ll(.caption))
-                                    .foregroundStyle(Theme.faintText)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                                    .padding(.vertical, 6)
-                            }
-                        }
-                        .frame(width: 230, alignment: .topLeading)
-                        .padding(12)
-                        .background(Theme.card.opacity(0.6), in: Theme.rowShape)
-                        #if os(macOS)
-                        .dropDestination(for: String.self) { ids, _ in ids.first.map { workforce.store.moveCard($0, to: status) } ?? false }
-                        #endif
-                        .accessibilityIdentifier("workforce.column.\(status.rawValue)")
-                    }
-                }
-            }
-            .scrollIndicators(.hidden)
         }
     }
 }

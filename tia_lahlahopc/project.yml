@@ -4,7 +4,7 @@ name: TIALahLahOPC
 options:
   bundleIdPrefix: com.tertiaryinfotech
   deploymentTarget:
-    macOS: "14.0"
+    macOS: "15.0"
   createIntermediateGroups: true
 
 packages:
@@ -20,8 +20,8 @@ packages:
 
 settings:
   base:
-    MARKETING_VERSION: "4.8"
-    CURRENT_PROJECT_VERSION: "83"
+    MARKETING_VERSION: "4.10"
+    CURRENT_PROJECT_VERSION: "86"
     SWIFT_VERSION: "5.0"
     DEVELOPMENT_TEAM: GU9WTSTX9M
     CODE_SIGN_STYLE: Automatic
@@ -30,12 +30,11 @@ targets:
   TIALahLahOPC:
     type: application
     platform: macOS
-    deploymentTarget: "14.0"
+    deploymentTarget: "15.0"
     sources:
       - path: App
       - path: Services
       - path: Views
-      - path: Fonts
       - path: Assets.xcassets
       # Whole folders: the agents' Google tools (Python) and the WhatsApp link (Node).
       - path: Resources/google-workspace

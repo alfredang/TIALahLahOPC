@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The Live team view of the Work screen: the team on a floor, laid out like the org chart, with work
+/// The Live team view of the Tasks page: the team on a floor, laid out like the org chart, with work
 /// travelling along the lines as it is handed over and back; then the flow of the task (`WFFlowView`), the
 /// answer of the step you pick, and what happened in order. All of it is read from the run records (`WFLive`).
 struct WFLiveTeamView: View {
@@ -92,7 +92,7 @@ struct WFLiveTeamView: View {
     }
 
     private static func started(_ run: WFRun) -> String? {
-        ["schedule": "A schedule started it", "webhook": "A webhook started it", "card": "From the board",
+        ["schedule": "A schedule started it", "job": "A scheduled job started it", "webhook": "A webhook started it", "card": "From the board",
          "telegram": "You asked on Telegram", "whatsapp": "You asked on WhatsApp", "review": "Looking back at a task to learn from it"][run.origin]
     }
 

@@ -364,6 +364,53 @@ enum WFRunnerKind: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
+/// Something the CEO gave an agent to read: a note or the text of a file. Memory is what the agent learned.
+struct WFKnowledge: Hashable, Sendable, Identifiable {
+    static let textLimit = 20_000, limit = 30
+
+    var id = UUID().uuidString.lowercased()
+    var title = ""
+    var text = ""
+    var updatedAt = Date()
+    var extra: [String: JSONValue] = [:]
+
+    init(title: String = "", text: String = "") { (self.title, self.text) = (title, String(text.prefix(WFKnowledge.textLimit))) }
+
+    init(json: JSONValue) {
+        var reader = JSONReader(json)
+        id = reader.string("id", id)
+        title = reader.string("title")
+        text = reader.string("text")
+        updatedAt = reader.date("updatedAt") ?? Date(timeIntervalSince1970: 0)
+        extra = reader.rest
+    }
+
+    var json: JSONValue {
+        var object = extra
+        object["id"] = .string(id)
+        object["title"] = .string(title)
+        object["text"] = .string(text)
+        object["updatedAt"] = .string(WFTime.string(updatedAt))
+        return .object(object)
+    }
+
+    /// The passages that hold the most of the query's words, best first.
+    static func search(_ query: String, in entries: [WFKnowledge], limit: Int = 5, length: Int = 600) -> [(title: String, passage: String)] {
+        let words = Set(query.lowercased().split { !$0.isLetter && !$0.isNumber }.map(String.init).filter { $0.count > 2 })
+        guard !words.isEmpty else { return [] }
+        var found: [(score: Int, title: String, passage: String)] = []
+        for entry in entries {
+            let text = Array(entry.text)
+            for start in stride(from: 0, to: max(text.count, 1), by: length) {
+                let passage = String(text[start..<min(text.count, start + length)]), low = (entry.title + " " + passage).lowercased()
+                let score = words.filter { low.contains($0) }.count
+                if score > 0 { found.append((score, entry.title, passage.trimmingCharacters(in: .whitespacesAndNewlines))) }
+            }
+        }
+        return found.sorted { $0.score > $1.score }.prefix(limit).map { ($0.title, $0.passage) }
+    }
+}
+
 struct WFMember: Hashable, Sendable, Identifiable {
     static let builtinToolNames = ["planner", "board"]
     static let soulLimit = 8_000
@@ -374,9 +421,13 @@ struct WFMember: Hashable, Sendable, Identifiable {
     var kind = WFMemberKind.agent
     var name = ""
     var role = ""
+    /// What this member answers for, person or agent. Left out of the file when empty.
+    var responsibilities = ""
     var managerId: String?
     var enabled = true
     var systemPrompt = ""
+    /// What the CEO gave an agent to read. Left out of the file when empty.
+    var knowledge: [WFKnowledge] = []
     /// The agent's soul.md: who it is, what it values, how it speaks. Left out of the file when empty.
     var soul = ""
     /// Notes the agent (or the owner) saved for later work, oldest first. Left out of the file when empty.
@@ -406,6 +457,8 @@ struct WFMember: Hashable, Sendable, Identifiable {
         kind = WFMemberKind(rawValue: reader.string("kind")) ?? .agent
         name = reader.string("name")
         role = reader.string("role")
+        responsibilities = reader.string("responsibilities")
+        knowledge = reader.array("knowledge").map(WFKnowledge.init(json:))
         managerId = reader.optionalString("managerId")
         enabled = reader.bool("enabled", true)
         systemPrompt = reader.string("systemPrompt")
@@ -431,6 +484,8 @@ struct WFMember: Hashable, Sendable, Identifiable {
         object["kind"] = .string(kind.rawValue)
         object["name"] = .string(name)
         object["role"] = .string(role)
+        if !responsibilities.isEmpty { object["responsibilities"] = .string(responsibilities) }
+        if !knowledge.isEmpty { object["knowledge"] = .array(knowledge.map(\.json)) }
         object["managerId"] = managerId.map(JSONValue.string) ?? .null
         object["enabled"] = .bool(enabled)
         object["systemPrompt"] = .string(systemPrompt)
@@ -611,9 +666,13 @@ struct WFSkill: Hashable, Sendable, Identifiable {
     var learnedBy = ""
     /// The owner keeps it as it is: agents may read it, not change it.
     var locked = false
+    /// "library" or "imported" for one that was brought in; empty for one written here.
+    var source = ""
     var updatedAt = Date()
     var extra: [String: JSONValue] = [:]
 
+    /// With more skills than this, an agent sees their names and opens the one it needs.
+    static let inPromptLimit = 5
     static let learnedLimit = 15, learnedLength = 4_000
     var isLearned: Bool { !learnedBy.isEmpty }
 
@@ -627,6 +686,7 @@ struct WFSkill: Hashable, Sendable, Identifiable {
         instructions = reader.string("instructions")
         learnedBy = reader.string("learnedBy")
         locked = reader.bool("locked", false)
+        source = reader.string("source")
         updatedAt = reader.date("updatedAt") ?? Date(timeIntervalSince1970: 0)
         extra = reader.rest
     }
@@ -635,6 +695,7 @@ struct WFSkill: Hashable, Sendable, Identifiable {
         var object = extra
         object["id"] = .string(id)
         object["name"] = .string(name)
+        if !source.isEmpty { object["source"] = .string(source) }
         object["description"] = .string(description)
         object["instructions"] = .string(instructions)
         if isLearned { object["learnedBy"] = .string(learnedBy) }
@@ -683,6 +744,10 @@ struct WFCard: Hashable, Sendable, Identifiable {
     var assigneeId: String?
     var createdBy = "admin"
     var parentId: String?
+    /// The team it belongs to; nil is the whole company. Left out of the file then.
+    var teamId: String?
+    /// The to-do it was made from, if any.
+    var itemId: String?
     var comments: [WFComment] = []
     var result = ""
     var runningOn = ""
@@ -701,6 +766,8 @@ struct WFCard: Hashable, Sendable, Identifiable {
         assigneeId = reader.optionalString("assigneeId")
         createdBy = reader.string("createdBy", "admin")
         parentId = reader.optionalString("parentId")
+        teamId = reader.optionalString("teamId")
+        itemId = reader.optionalString("itemId")
         comments = reader.array("comments").map(WFComment.init(json:))
         result = reader.string("result")
         runningOn = reader.string("runningOn")
@@ -718,6 +785,8 @@ struct WFCard: Hashable, Sendable, Identifiable {
         object["assigneeId"] = assigneeId.map(JSONValue.string) ?? .null
         object["createdBy"] = .string(createdBy)
         object["parentId"] = parentId.map(JSONValue.string) ?? .null
+        if let teamId { object["teamId"] = .string(teamId) }
+        if let itemId { object["itemId"] = .string(itemId) }
         object["comments"] = .array(comments.map(\.json))
         object["result"] = .string(result)
         object["runningOn"] = .string(runningOn)
@@ -766,6 +835,8 @@ struct WorkforceDoc: Hashable, Sendable {
     var reviewBeforeDone = true
     /// The owner's groups, in the order shown. Left out of the file when there are none.
     var groups: [WFGroup] = []
+    /// Teams a person made, and the lead and structure chosen for the default ones (spec section 18). Left out when empty.
+    var teams: [WFTeamRecord] = []
     var members: [WFMember] = []
     var connectors: [WFConnector] = []
     var skills: [WFSkill] = []
@@ -791,6 +862,8 @@ struct WorkforceDoc: Hashable, Sendable {
         reviewBeforeDone = reader.bool("reviewBeforeDone", true)
         var groupIDs = Set<String>()
         groups = reader.array("groups").compactMap(WFGroup.init(json:)).filter { groupIDs.insert($0.id).inserted }
+        var teamIDs = Set<String>()
+        teams = reader.array("teams").compactMap(WFTeamRecord.init(json:)).filter { teamIDs.insert($0.id).inserted }
         members = reader.array("members").map(WFMember.init(json:))
         connectors = reader.array("connectors").map(WFConnector.init(json:))
         skills = reader.array("skills").map(WFSkill.init(json:))
@@ -823,6 +896,7 @@ struct WorkforceDoc: Hashable, Sendable {
         object["coordinatorId"] = coordinatorId.map(JSONValue.string) ?? .null
         object["reviewBeforeDone"] = .bool(reviewBeforeDone)
         if !groups.isEmpty { object["groups"] = .array(groups.map(\.json)) }
+        if !teams.isEmpty { object["teams"] = .array(teams.map(\.json)) }
         object["members"] = .array(members.map(\.json))
         object["connectors"] = .array(connectors.map(\.json))
         object["skills"] = .array(skills.map(\.json))
@@ -1015,6 +1089,10 @@ struct WorkforceDoc: Hashable, Sendable {
             cards[index].updatedAt = now
         }
         if coordinatorId == id { coordinatorId = nil }
+        for index in teams.indices {
+            teams[index].memberIds.removeAll { $0 == id }
+            if teams[index].leadId == id { teams[index].leadId = nil }
+        }
         members.removeAll { $0.id == id }
     }
 
@@ -1106,6 +1184,7 @@ struct WorkforceDoc: Hashable, Sendable {
             var member = WFMember()
             member.name = info.name
             member.role = info.role
+            member.department = info.department ?? ""
             member.updatedAt = now
             guard info.kind != "human" else {
                 member.kind = .human
@@ -1173,7 +1252,7 @@ struct WFSample: Decodable, Identifiable, Sendable {
     struct Schedule: Decodable, Sendable { var name, time, prompt: String }
     struct Member: Decodable, Sendable {
         var name, role, kind: String
-        var reportsTo, soul, systemPrompt: String?
+        var reportsTo, soul, systemPrompt, department: String?
         var schedules: [Schedule]?
         var memory, skills, connectors: [String]?
     }

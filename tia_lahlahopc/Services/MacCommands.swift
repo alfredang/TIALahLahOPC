@@ -14,6 +14,8 @@ final class MacCommands {
     var list: UUID?
     /// For the planner page, which takes it and clears it.
     var planner: PlannerRequest?
+    /// A run whose log the Tasks page is to show. It takes it and clears it.
+    var taskLog: String?
 
     nonisolated static let keepRunningKey = "keepRunningInBackground"
     /// Whether the app stays on (in the menu bar) after its window is closed. On unless switched off.
@@ -34,7 +36,7 @@ struct MacMenuBarItems: View {
     var body: some View {
         Button("Open LahLah OPC") { show() }
         Button("New Entry") { show(); MacCommands.shared.planner = .newEntry }
-        Button("Work") { show(); MacCommands.shared.page = .work }
+        Button("Tasks") { show(); MacCommands.shared.page = .work }
         Divider()
         Button("Quit LahLah OPC") { NSApp.terminate(nil) }
     }

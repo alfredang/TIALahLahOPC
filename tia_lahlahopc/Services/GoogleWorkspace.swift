@@ -138,6 +138,9 @@ final class GoogleAccount {
         }
     }
 
+    /// For a job of the owner's own on this Mac, such as the calendar sync. Google ends it after an hour.
+    func tokenForProgram() async throws -> String { try await accessToken() }
+
     /// Makes one call to Google for a tool and returns what google-helper.py expects.
     func perform(_ call: JSONValue) async -> [String: JSONValue] {
         guard let url = call["url"].stringValue.flatMap(URL.init(string:)), url.scheme == "https", Self.hosts.contains(url.host ?? "") else {
@@ -226,7 +229,7 @@ final class GoogleTools: MacToolSource {
     func tools() async throws -> [MacTool] {
         guard GoogleAccount.shared.isSignedIn else { throw WFRunError.message("Sign in with Google on the Connectors page first.") }
         return (try await ask(["op": "list"], seconds: 30)["tools"].arrayValue ?? []).map {
-            MacTool(name: $0["name"].stringValue ?? "", description: $0["description"].stringValue ?? "", schema: $0["schema"], readOnly: false)
+            MacTool(name: $0["name"].stringValue ?? "", description: $0["description"].stringValue ?? "", schema: $0["schema"], readOnly: $0["readOnly"].boolValue == true)
         }
     }
 

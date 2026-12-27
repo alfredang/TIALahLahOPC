@@ -308,8 +308,8 @@ The iPhone and iPad apps share one private iCloud database. A team moves between
 ![XcodeGen](https://img.shields.io/badge/XcodeGen-project.yml-2C2C2C)
 
 - **UI:** SwiftUI, Human Interface Guidelines, SF Symbols, Dynamic Type; user-selectable
-  Light/Dark/System appearance and accent colour. The Mac app follows the LahLah family design
-  and sets its type in [Inter](https://rsms.me/inter/); the iPhone app uses the system font.
+  Light/Dark/System appearance and accent colour. The Mac app has the
+  design, structure and type sizes of LahLah OPC; both apps use the system font.
 - **Persistence & sync:** SwiftData with automatic CloudKit mirroring (private database).
 - **Voice:** `SFSpeechRecognizer` + `AVAudioEngine` (prefers on-device recognition); the audio
   engine is created lazily so no microphone prompt appears until dictation is actually used.
@@ -476,7 +476,7 @@ passes through a LahLah server. [Privacy Policy](https://www.tertiaryinfotech.co
 
 ## Acknowledgements
 
-- [Inter](https://github.com/rsms/inter) typeface (SIL Open Font License, in `tia_lahlahopc/Fonts`)
+- [Lucide](https://lucide.dev) icons (ISC licence, in `tia_lahlahopc/LUCIDE-LICENSE.txt`)
 
 Developed by **Tertiary Infotech Academy Pte Ltd** — [tertiaryinfotech.com](https://www.tertiaryinfotech.com)
 

@@ -359,7 +359,7 @@ private struct PromptBox: NSViewRepresentable {
     func makeNSView(context: Context) -> NSScrollView {
         let view = PromptTextView()
         view.delegate = context.coordinator
-        view.font = .ll(size: 13.5)
+        view.font = .systemFont(ofSize: 13.5)
         view.textColor = NSColor(LL.ink)
         view.insertionPointColor = NSColor(LL.ember)
         view.drawsBackground = false

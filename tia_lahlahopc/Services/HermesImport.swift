@@ -9,6 +9,7 @@ enum HermesImport {
     private static let home = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".hermes")
 
     static func runOnce() {
+        if !Workforce.isDemo { bringNotes() }
         guard !Workforce.isDemo, !UserDefaults.standard.bool(forKey: doneKey) else { return }
         guard let env = try? String(contentsOf: home.appendingPathComponent(".env"), encoding: .utf8) else {
             UserDefaults.standard.set(true, forKey: doneKey)
@@ -27,6 +28,23 @@ enum HermesImport {
         for note in notes("USER.md") { if let ceo { store.remember(note, kind: isRule(note) ? .instruction : .note, memberId: ceo) } }
         for note in notes("MEMORY.md") { if let coordinator { store.remember(note, memberId: coordinator) } }
         UserDefaults.standard.set(true, forKey: doneKey)
+    }
+
+    /// Notes put ready in Application Support/Planner/memory-import.json, a list of {"member", "kind", "text", "why"}.
+    /// "ceo" and "coordinator" name those two; anyone else goes by name. Read once, then set aside.
+    static func bringNotes(from file: URL = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Planner/memory-import.json"),
+                           into store: WorkforceStore? = nil) {
+        let store = store ?? Workforce.shared.store
+        guard let data = try? Data(contentsOf: file), let notes = (try? JSONValue.parse(data))?.arrayValue, !store.doc.members.isEmpty else { return }
+        for note in notes {
+            let name = note["member"].stringValue ?? "ceo"
+            let member = name == "ceo" ? store.doc.ceo : name == "coordinator" ? store.doc.coordinator : store.doc.members.first { $0.name.caseInsensitiveCompare(name) == .orderedSame }
+            guard let member, let text = note["text"].stringValue else { continue }
+            store.remember(text, kind: note["kind"].stringValue == "instruction" ? .instruction : .note, why: note["why"].stringValue ?? "", memberId: member.id)
+        }
+        let done = file.deletingPathExtension().appendingPathExtension("done.json")
+        try? FileManager.default.removeItem(at: done)
+        try? FileManager.default.moveItem(at: file, to: done)
     }
 
     private static func bringSecrets(_ values: [String: String]) {

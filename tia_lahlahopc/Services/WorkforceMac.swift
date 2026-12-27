@@ -132,21 +132,33 @@ final class WFToolBridge {
     }
 
     private var sessions: [String: Session] = [:]
-    private var server: WFLoopbackServer?
+    private var server: Task<WFLoopbackServer, Error>?
 
-    func open(_ session: Session) async throws -> (url: String, token: String) {
-        if server == nil {
+    /// The one server of this bridge. Runs that begin at the same moment wait for the same start: with
+    /// a server each, the last one replaced the others, and their runs waited for an answer in vain.
+    private func running() async throws -> WFLoopbackServer {
+        let start = server ?? Task {
             let server = WFLoopbackServer { [weak self] request in await self?.answer(request) ?? .notFound }
             _ = try await server.start(port: 0)
-            self.server = server
+            return server
         }
+        server = start
+        do { return try await start.value } catch {
+            if server == start { server = nil }
+            throw error
+        }
+    }
+
+    func open(_ session: Session) async throws -> (url: String, token: String) {
+        let port = try await running().port
         let token = UUID().uuidString.lowercased() + UUID().uuidString.lowercased().prefix(8)
         // The calls arrive over HTTP, so the chat this run was started from has to be carried along.
-        let chat = AgentChannels.chat, call = session.call
+        // So does a job's access: a team member the job hands work to works in the same folder, under the same rules.
+        let chat = AgentChannels.chat, access = MacJobs.access, call = session.call
         var session = session
-        session.call = { request in await AgentChannels.$chat.withValue(chat) { await call(request) } }
+        session.call = { request in await AgentChannels.$chat.withValue(chat) { await MacJobs.$access.withValue(access) { await call(request) } } }
         sessions[token] = session
-        return ("http://127.0.0.1:\(server?.port ?? 0)/mcp/\(token)", token)
+        return ("http://127.0.0.1:\(port)/mcp/\(token)", token)
     }
 
     func close(_ token: String) { sessions[token] = nil }
@@ -198,15 +210,20 @@ final class WFClaudeCodeRunner: WFExternalRunner {
     func canRun(_ member: WFMember) -> Bool { true }
 
     /// The command line for one run. The task itself goes in on standard input.
-    static func arguments(system: String, model: String, configPath: String, servers: [String], fullAccess: Bool) -> [String] {
-        var arguments = ["-p", "--output-format", "json", "--no-session-persistence",
+    static func arguments(system: String, model: String, configPath: String, servers: [String], fullAccess: Bool, allow: [String] = []) -> [String] {
+        var arguments = ["-p", "--verbose", "--output-format", "stream-json", "--no-session-persistence",
                          "--append-system-prompt", system, "--mcp-config", configPath]
         if fullAccess {
             arguments += ["--permission-mode", "bypassPermissions"]
         } else {
             // Read-only: it may read files and use the team tools and its connectors, nothing else.
-            let allowed = (["Read", "Glob", "Grep"] + servers.map { "mcp__\($0)" }).joined(separator: ",")
-            arguments += ["--permission-mode", "default", "--strict-mcp-config", "--tools", "Read,Glob,Grep", "--allowedTools", allowed]
+            // A job on the timetable can add rules of its own, such as one folder it may write in.
+            let allowed = ["Read", "Glob", "Grep"] + servers.map { "mcp__\($0)" } + allow
+            var tools = ["Read", "Glob", "Grep"]
+            for name in allow.map({ String($0.prefix { $0 != "(" }) }) {
+                for tool in name == "Edit" ? ["Edit", "Write"] : [name] where !tools.contains(tool) { tools.append(tool) }
+            }
+            arguments += ["--permission-mode", "default", "--strict-mcp-config", "--tools", tools.joined(separator: ","), "--allowedTools"] + allowed
         }
         if model.hasPrefix("claude-") { arguments += ["--model", model] }
         return arguments
@@ -214,7 +231,8 @@ final class WFClaudeCodeRunner: WFExternalRunner {
 
     func run(member: WFMember, system: String, input: String, tools: [WFToolSpec],
              connectors: [(connector: WFConnector, token: String)],
-             callTool: @escaping @MainActor (WFToolCall) async -> WFToolResult) async throws -> String {
+             callTool: @escaping @MainActor (WFToolCall) async -> WFToolResult,
+             onStep: @escaping @MainActor (_ title: String, _ detail: String) -> Void) async throws -> String {
         let session = try await bridge.open(WFToolBridge.Session(tools: tools, call: callTool))
         defer { bridge.close(session.token) }
 
@@ -233,10 +251,13 @@ final class WFClaudeCodeRunner: WFExternalRunner {
         let prompt = system + "\n\nYour team tools are the ones whose names start with mcp__team__ (for example mcp__team__board_list)."
         let arguments = WFClaudeCodeRunner.arguments(system: prompt, model: member.model.provider == "anthropic" ? member.model.model : "",
                                                      configPath: config.path, servers: servers.keys.sorted(),
-                                                     fullAccess: store.settings.claudeCodeFullAccess && !WorkforceEngine.isReviewing)
+                                                     fullAccess: WFCommandLine.fullAccess(store), allow: WorkforceEngine.isReviewing ? [] : MacJobs.access?.allow ?? [])
         // A hand-over to another agent, or a question to the owner, can take minutes.
-        let output = try await WFCommandLine.run("claude", arguments: arguments, input: input, environment: ["MCP_TOOL_TIMEOUT": "900000"])
-        guard let json = try? JSONValue.parse(output.stdout), json.objectValue != nil else {
+        let known = WFClaudeCodeRunner.reported(connectors.map(\.connector))
+        let output = try await WFCommandLine.run("claude", arguments: arguments, input: input, environment: ["MCP_TOOL_TIMEOUT": "\(MacJobAccess.toolSeconds * 1_000)"], folder: MacJobs.access?.folder) { line in
+            for step in WFClaudeCodeRunner.steps(line, besides: known) { onStep(step.title, step.detail) }
+        }
+        guard let json = WFClaudeCodeRunner.result(output.stdout) else {
             let detail = output.stderr.trimmingCharacters(in: .whitespacesAndNewlines)
             if detail.lowercased().contains("not found") || output.code == 127 {
                 throw WFRunError.message("Claude Code is not installed on this Mac. Install it, sign in once in Terminal (claude), then try again.")
@@ -250,6 +271,25 @@ final class WFClaudeCodeRunner: WFExternalRunner {
         return text
     }
 
+    /// The line that ends the output of `--output-format stream-json`.
+    static func result(_ output: Data) -> JSONValue? {
+        output.split(separator: UInt8(ascii: "\n")).reversed().lazy.compactMap { try? JSONValue.parse(Data($0)) }.first { $0["type"].stringValue == "result" }
+    }
+
+    /// Servers whose calls the app already sees: the team tools and the connectors that run on this Mac.
+    static func reported(_ connectors: [WFConnector]) -> [String] {
+        ["mcp__team__"] + connectors.filter { $0.url.hasPrefix("http://127.0.0.1") }.map { "mcp__\($0.slug)__" }
+    }
+
+    /// The tools of its own that Claude Code starts in one line of its output.
+    static func steps(_ line: String, besides known: [String]) -> [(title: String, detail: String)] {
+        guard line.contains("tool_use"), let event = try? JSONValue.parse(Data(line.utf8)), event["type"].stringValue == "assistant" else { return [] }
+        return (event["message"]["content"].arrayValue ?? []).compactMap { block in
+            guard block["type"].stringValue == "tool_use", let name = block["name"].stringValue, !known.contains(where: name.hasPrefix) else { return nil }
+            let input = block["input"], one = ["command", "file_path", "pattern", "url", "query", "description"].lazy.compactMap { input[$0].stringValue }.first
+            return (name.replacingOccurrences(of: "mcp__", with: "").replacingOccurrences(of: "__", with: ": "), one ?? input.text())
+        }
+    }
 }
 
 /// Runs an agent on the Codex CLI installed on this Mac, with the owner's ChatGPT plan. No API key is
@@ -281,7 +321,7 @@ final class WFCodexRunner: WFExternalRunner {
             let key = "mcp_servers.\(server.name)"
             arguments += ["-c", "\(key).url=\(toml(server.url))", "-c", #"\#(key).default_tools_approval_mode="approve""#]
             // A hand-over to another agent, or a question to the owner, can take minutes.
-            arguments += ["-c", "\(key).tool_timeout_sec=900"]
+            arguments += ["-c", "\(key).tool_timeout_sec=\(MacJobAccess.toolSeconds)"]
             if let variable = server.tokenVariable { arguments += ["-c", "\(key).bearer_token_env_var=\(toml(variable))"] }
         }
         return arguments + ["-"]
@@ -304,6 +344,18 @@ final class WFCodexRunner: WFExternalRunner {
         return out + "\""
     }
 
+    /// What Codex starts by itself in one line of its output. The app sees the calls to connectors already.
+    static func step(_ line: String) -> (title: String, detail: String)? {
+        guard line.contains("item.started"), let event = try? JSONValue.parse(Data(line.utf8)), event["type"].stringValue == "item.started" else { return nil }
+        let item = event["item"]
+        return switch item["type"].stringValue {
+        case "command_execution": ("Command", item["command"].stringValue ?? "")
+        case "web_search": ("Web search", item["query"].stringValue ?? "")
+        case "file_change": ("File change", item["changes"].text())
+        default: nil
+        }
+    }
+
     /// The last thing the agent said, or why the run failed, from `codex exec --json`.
     static func answer(_ output: String) -> (text: String?, error: String?) {
         var text: String?, error: String?
@@ -323,7 +375,8 @@ final class WFCodexRunner: WFExternalRunner {
 
     func run(member: WFMember, system: String, input: String, tools: [WFToolSpec],
              connectors: [(connector: WFConnector, token: String)],
-             callTool: @escaping @MainActor (WFToolCall) async -> WFToolResult) async throws -> String {
+             callTool: @escaping @MainActor (WFToolCall) async -> WFToolResult,
+             onStep: @escaping @MainActor (_ title: String, _ detail: String) -> Void) async throws -> String {
         let session = try await bridge.open(WFToolBridge.Session(tools: tools, call: callTool))
         defer { bridge.close(session.token) }
 
@@ -337,8 +390,10 @@ final class WFCodexRunner: WFExternalRunner {
         }
         let prompt = system + "\n\nYour team tools are the ones on the MCP server named \"team\" (for example board_list)."
         let arguments = WFCodexRunner.arguments(system: prompt, model: member.model.provider == "openai" ? member.model.model : "",
-                                                servers: servers, fullAccess: store.settings.claudeCodeFullAccess && !WorkforceEngine.isReviewing)
-        let output = try await WFCommandLine.run("codex", arguments: arguments, input: input, environment: environment)
+                                                servers: servers, fullAccess: WFCommandLine.fullAccess(store))
+        let output = try await WFCommandLine.run("codex", arguments: arguments, input: input, environment: environment, folder: MacJobs.access?.folder) { line in
+            if let step = WFCodexRunner.step(line) { onStep(step.title, step.detail) }
+        }
         let answer = WFCodexRunner.answer(String(decoding: output.stdout, as: UTF8.self))
         if let error = answer.error { throw WFRunError.message("Codex: \(error.prefix(500))") }
         if let text = answer.text { return text }
@@ -352,13 +407,20 @@ final class WFCodexRunner: WFExternalRunner {
 
 /// Starts one of the owner's command line apps for a run and collects what it prints.
 enum WFCommandLine {
-    static func run(_ command: String, arguments: [String], input: String, environment: [String: String] = [:]) async throws -> (stdout: Data, stderr: String, code: Int32) {
+    /// A job has the access its settings say. Other work has what the owner chose for all agents.
+    @MainActor
+    static func fullAccess(_ store: WorkforceStore) -> Bool {
+        !WorkforceEngine.isReviewing && (MacJobs.access?.fullAccess ?? store.settings.claudeCodeFullAccess)
+    }
+
+    static func run(_ command: String, arguments: [String], input: String, environment: [String: String] = [:], folder: URL? = nil,
+                    onLine: (@MainActor (String) -> Void)? = nil) async throws -> (stdout: Data, stderr: String, code: Int32) {
         let process = Process()
         // A login shell, so the user's own PATH applies; arguments are positional, never spliced into the line.
         process.executableURL = URL(fileURLWithPath: "/bin/zsh")
         process.arguments = ["-l", "-c", #"exec "$@""#, "zsh", command] + arguments
         process.environment = TerminalAgent.environment().merging(environment) { $1 }
-        process.currentDirectoryURL = HermesBridge.workspaceURL
+        process.currentDirectoryURL = folder ?? HermesBridge.workspaceURL
         let stdin = Pipe(), stdout = Pipe(), stderr = Pipe()
         process.standardInput = stdin
         process.standardOutput = stdout
@@ -375,7 +437,7 @@ enum WFCommandLine {
                     var errors = Data()
                     let reading = DispatchGroup()
                     DispatchQueue.global().async(group: reading) { errors = stderr.fileHandleForReading.readDataToEndOfFile() }
-                    let out = stdout.fileHandleForReading.readDataToEndOfFile()
+                    let out = read(stdout.fileHandleForReading, onLine)
                     reading.wait()
                     process.waitUntilExit()
                     if process.terminationReason == .uncaughtSignal {
@@ -387,6 +449,23 @@ enum WFCommandLine {
             }
         } onCancel: {
             if process.isRunning { process.terminate() }
+        }
+    }
+
+    /// Everything the program prints. Each whole line is told as soon as it is there.
+    private static func read(_ handle: FileHandle, _ onLine: (@MainActor (String) -> Void)?) -> Data {
+        guard let onLine else { return handle.readDataToEndOfFile() }
+        var all = Data(), rest = Data()
+        while true {
+            let piece = handle.availableData
+            if piece.isEmpty { return all }
+            all.append(piece)
+            rest.append(piece)
+            while let end = rest.firstIndex(of: UInt8(ascii: "\n")) {
+                let line = String(decoding: rest[..<end], as: UTF8.self)
+                rest = Data(rest[rest.index(after: end)...])
+                DispatchQueue.main.async { MainActor.assumeIsolated { onLine(line) } }
+            }
         }
     }
 }
@@ -412,7 +491,13 @@ final class WorkforceMacSupport {
         workforce.engine.localConnectors = MacConnectors.shared
         MacConnectors.shared.start()
         AgentChannels.shared.start()
+        let tell = Workforce.shared.engine.onFinished
+        Workforce.shared.engine.onFinished = { run, member in
+            ExecutionLog.keep(run, in: Workforce.shared.store.runs)
+            tell?(run, member)
+        }
         HermesImport.runOnce()
+        MacJobs.shared.start()
         workforce.engine.linkedPrompt = { member in
             guard let name = member.claudeAgent else { return nil }
             return AgentRoster.load()[name]?.instructions
@@ -645,6 +730,15 @@ extension WorkforceMacSupport {
                 try? store.save(member)
             }
 
+            if UserDefaults.standard.bool(forKey: "jobTest") {
+                let defaults = UserDefaults.standard
+                report["jobs"] = if let place = defaults.string(forKey: "jobPlace") {
+                    await MacJobs.dryRun(place, ids: (defaults.string(forKey: "jobIds") ?? "").components(separatedBy: ","))
+                } else { await MacJobs.selfTest() }
+                report["finished"] = true
+                NSApp.terminate(nil)
+                return
+            }
             if UserDefaults.standard.bool(forKey: "connectorTest") {
                 report["connectors"] = await MacConnectors.shared.selfTest()
                 report["finished"] = true

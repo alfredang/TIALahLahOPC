@@ -790,3 +790,106 @@ switched off for all agents (device-local, default on) or for one.
 - The 41st instruction is refused; the 101st entry drops the oldest note and no instruction.
 - In a webhook run, `remember` with `kind: instruction, for: everyone` saves a plain note for the agent only.
 - `skill_save` on a locked skill, or on one the owner wrote, changes nothing and says so.
+
+## 18. Teams
+
+Hub & spoke, Kanban and A2A are **team structures**: each team has one as its default, and a task can go to any team.
+
+### Where teams come from
+1. **Everyone**: the whole company. Lead: the coordinator. Structure: the team file's `mode`. It is always there and comes first.
+2. **Default teams**, worked out from the org chart, never stored as lists of members:
+   - One per **department**. A member's department is its own `department` (trimmed; upper and lower case count as the same), else
+     that of its nearest manager who has one. The CEO's department is not passed down. Id: `dept:<department in lower case>`; name: the
+     department as first written in member order.
+   - Members without a department anywhere up their line: each branch directly under the CEO with an agent and at least two such
+     members is a team. Id: `branch:<id of the member at its top>`; name: `<name of that member>'s team`.
+   - The CEO is in no default team, except a department where it is not the only member.
+3. **Own teams**, made by a person: any name, any members. Id: a UUID.
+
+Order: Everyone, departments and branches in member order, own teams in the order made.
+
+### Storage
+Top-level `teams`, left out when empty, merged with the team-wide settings (as `groups`):
+`{"id", "name", "memberIds", "leadId"?, "mode"}`. For a default team only `leadId` and `mode` are stored and read (the owner's
+choice for it); a record for a default team that no longer exists is kept and does nothing. `department` (text) may stand on any
+member, people and agents, and is left out when empty. Only a person changes departments, teams, leads and structures.
+
+### Lead
+The stored `leadId` when it is an enabled agent of the team; else the enabled agent of the team that is highest in the org chart
+(fewest managers above it; then member order). A team without an enabled agent has no lead for runs.
+
+### What a team changes in a task
+A task has a team (default Everyone) and a structure (default the team's, and can be changed for this task alone).
+For Everyone nothing changes from the earlier sections. For any other team:
+- **Hub**: the lead gets the task and may `delegate_task` to every other enabled member of the team. Another member may delegate
+  only to its own direct reports who are in the team.
+- **A2A**: the lead, or the member chosen, gets the task. `send_message` reaches the enabled members of the team.
+- **Kanban**: the task is a card with `teamId`. Unassigned, it is in triage and the team's lead assigns it, only to members of the
+  team. Card runs of that team see and add cards of that team only.
+- **A team without an enabled agent** always gets a card, whatever the structure, assigned to its first person (highest in the chart).
+- The system prompt's `## Your team` gains: `This task is for the <name> team: <label>, <label>. <lead> leads it.`
+- Runs that a run starts keep its team and structure. A run (device-local) has `teamId`; a card has `teamId`, left out for Everyone.
+  A `teamId` that no longer exists counts as Everyone.
+
+### Test vectors
+- CEO (department Management) > Mia (Marketing) > Leo (none), CEO > Finn (Finance): teams Everyone, Marketing (Mia, Leo), Finance (Finn).
+- CEO > Atlas > Muse, Sage and CEO > Nova, no departments: Everyone, `Atlas's team` (Atlas, Muse, Sage). Nova alone is no team.
+- Marketing set to A2A is stored as `{"id":"dept:marketing","name":"Marketing","memberIds":[],"mode":"a2a"}`; `mode` of the file is unchanged.
+- In a hub task for Marketing, Mia's `delegate_task` lists Leo and not Finn; handing work to Finn is refused.
+- Removing an own team leaves its cards on the board, for Everyone.
+
+## 19. People and agents alike, knowledge, a skill library, and what happened to each task
+
+The model in one place: the **org chart** holds **members**; a member is a **person** or an **agent**; **teams** are groups of
+members (section 18); a **task** goes to a team, to one agent or to one person; every task that runs leaves an **execution**.
+
+### What people and agents share, and what only agents have
+- Both: `name`, `role`, `department`, `managerId`, `contact`, and `responsibilities` (text, left out when
+  empty): what this member answers for.
+- Agents only: the model and what it runs on, `builtinTools`, `connectorIds`, `skillIds`, `memory` (section 17) and `knowledge`.
+- System prompt: `## Your responsibilities` and the text come straight after the first line of section 11.
+
+### Knowledge base
+`member.knowledge`, left out when empty: at most 30 entries `{"id", "title", "text", "updatedAt"}`, `text` at most 20 000
+characters. The owner adds a note or a file (text, Markdown, or the text of a PDF); agents cannot change it.
+- System prompt, after the skills: `## Your knowledge base`, a line that says to open an entry with `knowledge_read` or to look
+  through all with `knowledge_search` when the task touches it, then one line `- <title>` per entry. Never the text.
+- Tools, offered only to an agent that has entries: `knowledge_read {title}` returns the text (title compared without case; else
+  the first title that contains the words; else `No entry with that title. You have: …`); `knowledge_search {query}` returns the
+  best passages as `## <title>` and the passage, or `Nothing in your knowledge base matches.`
+
+### Skill library
+- An app may ship a library of skills and read one from a folder: a `SKILL.md` whose front matter gives `name` and `description`
+  and whose body is the instructions, at most 40 000 characters. Nothing else in the folder is read or run.
+- A skill taken from a library is copied into the team file as a normal skill with a new id and `source`: `"library"`, or
+  `"imported"` for one from a folder. `source` is left out for a skill written in the app; an unknown value is dropped on reading.
+- With more than 5 skills on an agent, the skills that have a `source` are not written into the prompt. After the skills that
+  stay whole comes `## Your skills`, then `Ways of working you can use. When one fits the task, open it with skill_read before you
+  start.`, then `- <name>: <description>` lines. `skill_read {name}` opens any skill the agent has; its error is
+  `No skill with that name. You have: …`.
+
+### Who a task goes to
+The composer's "Assign to" lists teams, then agents, then people.
+- A **team**: section 18.
+- One **agent**: a run of that agent starts at once, in the team Everyone with A2A for this task alone. Nothing stored changes.
+- One **person**: a card on the board, assigned to them, status `todo`.
+- A task started from a to-do or an appointment carries `itemId` on its card and on its run, so the item can show what was done.
+
+### Executions
+- A run records `startedAt` and, when it ends, `endedAt`. Apps show both and the time between them: `Started 09:02 · Ended 09:07 ·
+  4 min 38 s`, or `Running`. With it: who it was given to, as `<team> · <agent>`, or `<job> · <agent>` for a scheduled job.
+- The device keeps the last 500 runs. Each finished run is also written as a text file in a log folder the owner can open: the
+  task, who did it, start, end and duration, then every step with its time. Log files are never synced and never hold a secret.
+
+### Channels
+An agent can be reached from the owner's own chats (Telegram: a bot per agent, paired once with a code; WhatsApp: one linked
+account, agents called by name). Only the owner is answered; a group is never answered. A task from a chat has the origin
+`telegram` or `whatsapp` and counts as the owner's own words (section 17). Connection details stay on the device, never in the
+team file.
+
+### Test vectors
+- Nova with `responsibilities` "Find and size new customers." has `## Your responsibilities\nFind and size new customers.` in its prompt.
+- Nova with entries "Price list" and "Opening hours": the prompt lists both titles and none of their text; `knowledge_read
+  {"title": "price list"}` returns the price list; an agent without entries is not offered the two tools.
+- Six library skills on Nova: each is one line under `## Your skills`; `skill_read {"name": "Given 3"}` returns its instructions.
+- A task for a person adds one `todo` card with their id as `assigneeId` and starts no run.

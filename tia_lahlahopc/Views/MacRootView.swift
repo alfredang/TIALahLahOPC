@@ -10,7 +10,7 @@ enum SidebarItem: String, CaseIterable, Identifiable, Hashable {
     // Smart lists
     case all, today, scheduled, pinned, todos, appointments, pages, goals, ideas
     // Browse
-    case calendar, jobs, company, human, agent, work, orgChart, connectors, skills, channels, updates, logs, archive
+    case calendar, jobs, company, human, agent, teams, work, orgChart, connectors, skills, channels, updates, logs, archive
     // Support
     case settings, feedback, about
 
@@ -29,9 +29,10 @@ enum SidebarItem: String, CaseIterable, Identifiable, Hashable {
         case .ideas:        return "Ideas"
         case .calendar:     return "Calendar"
         case .jobs:         return "Scheduled jobs"
-        case .work:         return "Work"
+        case .work:         return "Tasks"
         case .human:        return "Human"
         case .agent:        return "Agent"
+        case .teams:        return "Teams"
         case .orgChart:     return "Org chart"
         case .company:      return "Company profile"
         case .connectors:   return "Connectors"
@@ -59,9 +60,10 @@ enum SidebarItem: String, CaseIterable, Identifiable, Hashable {
         case .ideas:        return "lightbulb"
         case .calendar:     return "calendar-days"
         case .jobs:         return "calendar-clock"
-        case .work:         return "kanban"
+        case .work:         return "list-checks"
         case .human:        return "user-round"
         case .agent:        return "bot"
+        case .teams:        return "users"
         case .orgChart:     return "git-fork"
         case .company:      return "building-2"
         case .connectors:   return "cable"
@@ -79,10 +81,10 @@ enum SidebarItem: String, CaseIterable, Identifiable, Hashable {
     /// The sidebar has LahLah OPC's sections, Company, Workforce, Plugins and Schedules, then this
     /// Mac's own Projects (see `MacRootView.sidebarList`). The owner's other lists are a filter on the
     /// Calendar; all documents, logs, feedback and About open from Settings. Pages, Goals and
-    /// Ideas stay out of the work lists, so they never inflate the To-Do or Pinned counts. Not
-    /// offered, but kept for `-debugSidebar`: `.todos` (duplicated To-Do) and `.scheduled` (Upcoming:
-    /// the same appointments as Appointments, which groups them by day).
-    static let schedules: [SidebarItem] = [.jobs, .appointments, .today, .all, .calendar, .pinned, .archive]
+    /// Ideas stay out of the work lists, so they never inflate the To-Do or Pinned counts. The
+    /// to-dos and the pinned ones are on the Tasks page, as in the iPhone's Tasks tab. Not offered, but
+    /// kept for `-debugSidebar`: `.all`, `.pinned`, `.todos` and `.scheduled`.
+    static let schedules: [SidebarItem] = [.jobs, .appointments, .today, .calendar, .archive]
 
     /// Whether an active (non-archived) item belongs to this smart category.
     func contains(_ item: PlannerItem) -> Bool {
@@ -125,13 +127,11 @@ enum SidebarSelection: Hashable {
     case group(WFMemberKind, String)
 }
 
-/// Desktop root: two-column layout. Left — smart categories plus the user's own lists
+/// Desktop root, laid out as LahLah OPC: a sidebar of fixed width beside the page. Left — smart categories plus the user's own lists
 /// (create / rename / delete). Right — the planner pane (item list + chatbot-style capture
 /// bar) or a dedicated pane.
 struct MacRootView: View {
     @Environment(\.modelContext) private var context
-    /// The appearance actually on screen (follows `AppearanceController` via NSApp).
-    @Environment(\.colorScheme) private var colorScheme
 
     /// Planner opens on Updates (today's reports, Morning Brief first).
     /// Planner opens on the Calendar (owner's choice, 8 Dec 2026).
@@ -145,6 +145,8 @@ struct MacRootView: View {
         return agent
     }
     @State private var showingNewList = false
+    /// Agents' jobs wait for the owner's agreement to what they send. Asked once at each start until it is given.
+    @State private var askingForJobs = false
     @State private var newListName = ""
     /// When set, the New List alert creates a sub-list under this parent.
     @State private var newListParent: PlannerList?
@@ -259,6 +261,12 @@ struct MacRootView: View {
     /// Sidebar list currently under a dragged item — drives the drop highlight.
     @State private var dropTargetListID: UUID?
 
+    @AppStorage("sidebarVisible") private var showsSidebar = true
+    /// Dragged at its right edge: nested client folders need more room than LahLah OPC's 212.
+    @AppStorage("sidebarWidth") private var sidebarWidth = 212.0
+    @State private var sidebarDragStart: CGFloat?
+    @State private var sidebarEdgeHovered = false
+
     @ObservedObject private var syncStatus = CloudSyncStatus.shared
 
     private static let panelMinWidth: CGFloat = 280
@@ -267,41 +275,15 @@ struct MacRootView: View {
     private static let compactThreshold: CGFloat = 680
 
     var body: some View {
-        NavigationSplitView {
-            sidebar
-        } detail: {
+        HStack(spacing: 0) {
+            if showsSidebar {
+                sidebar.frame(width: sidebarWidth)
+                sidebarDivider
+            }
             detailWithTerminal
-                .toolbar {
-                    ToolbarItem(placement: .automatic) {
-                        Button {
-                            selection = .category(.calendar)
-                        } label: {
-                            Image(systemName: "calendar")
-                        }
-                        .keyboardShortcut("k", modifiers: [.command, .shift])
-                        .help("Open the Calendar (⇧⌘K)")
-                        .accessibilityLabel("Open Calendar")
-                    }
-                    ToolbarItem(placement: .automatic) {
-                        Button {
-                            AppearanceController.shared.toggle()
-                        } label: {
-                            Image(systemName: colorScheme == .dark ? "sun.max" : "moon")
-                        }
-                        .help(colorScheme == .dark ? "Switch to Light mode (⇧⌘D)" : "Switch to Dark mode (⇧⌘D)")
-                        .accessibilityLabel(colorScheme == .dark ? "Switch to Light mode" : "Switch to Dark mode")
-                    }
-                    ToolbarItem(placement: .automatic) {
-                        Button {
-                            withAnimation { hermesVisible.toggle() }
-                        } label: {
-                            Image(systemName: "terminal")
-                        }
-                        .help(hermesVisible ? "Collapse the AI assistant (⌥⌘T)" : "Open the AI assistant (⌥⌘T)")
-                        .accessibilityLabel("Toggle agent panel")
-                    }
-                }
         }
+        .background(Theme.bg)
+        .navigationTitle("TIA LahLah OPC")
         // Clicking a folder opens it and folds the others, same as its chevron.
         .onChange(of: selection) {
             if let list = list(for: selection) {
@@ -320,7 +302,12 @@ struct MacRootView: View {
             selection = .userList(list)
         }
         .onChange(of: MacCommands.shared.planner, initial: true) {
-            if MacCommands.shared.planner != nil, !showsPlannerPane { selection = .category(.all) }
+            guard MacCommands.shared.planner != nil, !showsPlannerPane else { return }
+            TasksLook.show(.todo)
+            selection = .category(.work)
+        }
+        .onChange(of: MacCommands.shared.taskLog, initial: true) {
+            if MacCommands.shared.taskLog != nil { selection = .category(.work) }
         }
         // A deleted group's page gives way to everyone of its kind.
         .onChange(of: Workforce.shared.store.doc.groups.map(\.id)) { _, ids in
@@ -372,6 +359,23 @@ struct MacRootView: View {
             guard url.scheme == "planner" else { return }
             HermesBridge.handle(url, context: context)
         }
+    }
+
+    /// The hairline between the sidebar and the page.
+    private var sidebarDivider: some View {
+        let active = sidebarEdgeHovered || sidebarDragStart != nil
+        return Rectangle().fill(LL.hairline).frame(width: 1)
+            .overlay { Rectangle().fill(active ? LL.ember : .clear).frame(width: 3) }
+            .overlay {
+                PanelResizeHandle(onHover: { sidebarEdgeHovered = $0 }, onDrag: { deltaX in
+                    let start = sidebarDragStart ?? sidebarWidth
+                    sidebarDragStart = start
+                    sidebarWidth = min(max(212, start + deltaX), 420).rounded()
+                }, onEnded: { sidebarDragStart = nil })
+                .frame(width: 9)
+            }
+            .zIndex(1)
+            .accessibilityLabel("Resize sidebar")
     }
 
     // MARK: - Detail + assistant layout
@@ -483,16 +487,13 @@ struct MacRootView: View {
         VStack(spacing: 0) {
             LahLahWordmark()
                 .padding(.horizontal, 18)
-                .padding(.top, 4)
-                .padding(.bottom, 10)
+                .padding(.top, 14)
+                .padding(.bottom, 6)
             sidebarList
                 .clipped()
             sidebarFooter
         }
-        .background(LL.sand.ignoresSafeArea())
-        // Wide max: nested lists indent deeply and long client names otherwise truncate.
-        .navigationSplitViewColumnWidth(min: 212, ideal: 240, max: 560)
-        .navigationTitle("TIA LahLah OPC")
+        .background(LL.sand)
         .alert(newListParent == nil ? "New List" : "New Sub-list", isPresented: $showingNewList) {
             TextField("Name", text: $newListName)
             Button("Create") { createList() }
@@ -540,7 +541,8 @@ struct MacRootView: View {
                     groupRows(.agent)
                 }
                 categoryRow(.orgChart)
-                categoryRow(.work, count: runningTasks)
+                categoryRow(.teams)
+                categoryRow(.work, count: count(for: .all))
             }
             category("Plugins") {
                 categoryRow(.connectors)
@@ -565,9 +567,10 @@ struct MacRootView: View {
                 }
             }
         }
-        .listStyle(.sidebar)
+        .listStyle(.plain)
         .scrollContentBackground(.hidden)
-        .environment(\.defaultMinListRowHeight, 27)
+        .environment(\.defaultMinListRowHeight, 1)
+        .padding(.horizontal, 2)
         .background(PlainListSelection())
     }
 
@@ -575,14 +578,12 @@ struct MacRootView: View {
     @ViewBuilder
     private func category<Rows: View>(_ title: String, add: (label: String, action: () -> Void)? = nil, @ViewBuilder rows: () -> Rows) -> some View {
         let isFolded = foldedCategories.contains(title)
-        Section {
-            if !isFolded { rows() }
-        } header: {
-            HStack(spacing: 0) {
+        // A plain row, not a section's header: that would stay at the top while the list scrolls.
+        HStack(spacing: 0) {
                 Button { withAnimation(.easeInOut(duration: 0.15)) { fold(title, !isFolded) } } label: {
-                    HStack(spacing: 6) {
+                    HStack(spacing: 4) {
                         Text(title).font(.ll(size: 15, weight: .bold)).foregroundStyle(LL.ink)
-                        LLIcon("chevron-right", size: 13).foregroundStyle(LL.muted).rotationEffect(.degrees(isFolded ? 0 : 90))
+                        LLIcon("chevron-right", size: 14).foregroundStyle(LL.muted).rotationEffect(.degrees(isFolded ? 0 : 90))
                         Spacer(minLength: 0)
                     }
                     .frame(minHeight: 26)
@@ -595,8 +596,12 @@ struct MacRootView: View {
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityIdentifier("sidebar.category.\(title)")
                 if let add { headerButton("plus", add.label, action: add.action) }
-            }
         }
+        .padding(.init(top: 10, leading: 9, bottom: 2, trailing: 4))
+        .listRowInsets(EdgeInsets())
+        .listRowSeparator(.hidden)
+        .listRowBackground(Color.clear)
+        if !isFolded { rows() }
     }
 
     private var foldedCategories: Set<String> { Set(foldedCategoriesRaw.split(separator: "|").map(String.init)) }
@@ -691,10 +696,20 @@ struct MacRootView: View {
             .padding(.horizontal, 9)
             .help("\(syncStatus.label). \(syncStatus.detail)")
         }
-        .padding(.horizontal, 16)
+        .padding(.horizontal, 10)
         .padding(.top, 6)
         .padding(.bottom, 10)
-        .onAppear { syncStatus.refresh() }
+        .onChange(of: MacJobs.shared.jobs, initial: true) { old, jobs in
+            guard !Workforce.isDemo, old.isEmpty || old == jobs, jobs.contains(where: { $0.enabled && $0.memberId != nil }) else { return }
+            askingForJobs = !Workforce.shared.store.settings.consented
+        }
+        .sheet(isPresented: $askingForJobs) { WFConsentSheet().environment(Workforce.shared) }
+        .onAppear {
+            syncStatus.refresh()
+            #if DEBUG
+            if UserDefaults.standard.bool(forKey: "debugConsentSheet") { askingForJobs = true }
+            #endif
+        }
     }
 
     /// "Version 4.6 (81) for Mac", under the sidebar and in Settings.
@@ -845,11 +860,6 @@ struct MacRootView: View {
 
     @ObservedObject private var agentBrowser = AgentBrowser.shared
 
-    /// Work badge: tasks the agents are working on now, counted by the task a person gave them.
-    private var runningTasks: Int {
-        Workforce.shared.store.runs.count { $0.parentRunId == nil && $0.status == .running }
-    }
-
     /// Updates badge: reports published today.
     private var todaysUpdates: Int {
         let today = Date().formatted(.iso8601.year().month().day())
@@ -997,6 +1007,7 @@ struct MacRootView: View {
     /// Whether the open page is a planner list, which has the search field and the capture bar.
     private var showsPlannerPane: Bool {
         switch selection {
+        case .category(.work): TasksLook.isShown(.todo)
         case .category(let item): [.all, .today, .scheduled, .pinned, .todos, .appointments, .pages, .goals, .ideas].contains(item)
         case .userList, .digitalStaff: true
         case .group: false
@@ -1012,13 +1023,15 @@ struct MacRootView: View {
             WFJobsView().environment(Workforce.shared)
         // An id each, or SwiftUI keeps the first one's area when the row changes.
         case .category(.work):
-            WorkforceHomeView(.work).id(SidebarItem.work)
+            WFTasksView().environment(Workforce.shared)
         case .category(.human):
             membersPage(.human, group: nil)
         case .category(.agent):
             membersPage(.agent, group: nil)
         case .group(let kind, let id):
             membersPage(kind, group: id)
+        case .category(.teams):
+            WFTeamsView().environment(Workforce.shared)
         case .category(.orgChart):
             WorkforceHomeView(.chart).id(SidebarItem.orgChart)
         case .category(.company):
@@ -1038,9 +1051,9 @@ struct MacRootView: View {
         case .category(.settings):
             MacSettingsPane().environment(Workforce.shared)
         case .category(.feedback):
-            FeedbackView()
+            FeedbackView().llPage("Feedback")
         case .category(.about):
-            AboutView()
+            AboutView().llPage("About")
         default:
             MacPlannerPane(selection: selection,
                            onOpenList: { selection = .userList($0) },
@@ -1051,7 +1064,6 @@ struct MacRootView: View {
     private func membersPage(_ kind: WFMemberKind, group: String?) -> some View {
         WFMembersView(kind: kind, groupID: group)
             .environment(Workforce.shared)
-            .background(Theme.bg)
             .id(SidebarSelection.group(kind, group ?? ""))
     }
 }

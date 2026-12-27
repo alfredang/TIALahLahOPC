@@ -7,17 +7,13 @@ struct WFJobsView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack {
+            LLPageHeader(title: "Scheduled jobs") {
                 LLSegmented(options: [(false, "Team jobs"), (true, "Other jobs on this Mac")], selection: $showsMac)
                     .accessibilityIdentifier("workforce.jobs.look")
-                Spacer(minLength: 0)
             }
-            .padding(.horizontal, 20)
-            .padding(.top, 16)
             if showsMac { MacSchedulePane() } else { WFTeamJobs() }
         }
         .background(Theme.bg)
-        .navigationTitle("Scheduled jobs")
     }
 }
 
@@ -28,6 +24,17 @@ private struct WFTeamJobs: View {
     @State private var asking = false
     /// The job to run once the owner has agreed to the data notice.
     @State private var waiting: Job?
+    @State private var editingMac: MacJob?
+    @State private var deletingMac: MacJob?
+
+    private enum Entry: Identifiable {
+        case team(Job), mac(MacJob, next: Date?)
+        var id: String { switch self { case .team(let job): job.id; case .mac(let job, _): job.id } }
+        var next: Date? { switch self { case .team(let job): job.next; case .mac(_, let next): next } }
+        var name: String { switch self { case .team(let job): job.schedule.name; case .mac(let job, _): job.name } }
+    }
+
+    private var mac: MacJobs { .shared }
 
     private struct Editing: Identifiable { var id: String { schedule.id }; var memberID: String; var schedule: WFSchedule }
     private struct Job: Identifiable { var id: String { schedule.id }; var agent: WFMember; var schedule: WFSchedule; var next: Date? }
@@ -45,16 +52,23 @@ private struct WFTeamJobs: View {
                 return Job(agent: agent, schedule: schedule, next: live ? next.map { max($0, now) } : nil)
             }
         }
-        .sorted { ($0.next ?? .distantFuture, $0.schedule.name) < ($1.next ?? .distantFuture, $1.schedule.name) }
+    }
+
+    private func entries(now: Date) -> [Entry] {
+        (jobs(now: now).map(Entry.team) + mac.jobs.map { job in
+            let agent = store.doc.member(job.memberId)
+            return .mac(job, next: job.memberId == nil || agent?.enabled == true ? mac.next(job, now: now) : nil)
+        })
+        .sorted { ($0.next ?? .distantFuture, $0.name) < ($1.next ?? .distantFuture, $1.name) }
     }
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 30)) { timeline in
-            let jobs = jobs(now: timeline.date)
+            let jobs = entries(now: timeline.date)
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     HStack(spacing: 10) {
-                        Text("Work your agents do on a timetable. Jobs run while LahLah OPC is open or in the menu bar.")
+                        Text("Work your agents do on a timetable. Jobs run while TIA LahLah OPC is open or in the menu bar.")
                             .font(.ll(size: 14)).foregroundStyle(LL.muted)
                         Spacer(minLength: 0)
                         if let first = store.doc.coordinator ?? agents.first {
@@ -80,7 +94,10 @@ private struct WFTeamJobs: View {
                     } else {
                         VStack(spacing: 0) {
                             ForEach(jobs) { job in
-                                row(job)
+                                switch job {
+                                case .team(let job): row(job)
+                                case .mac(let job, let next): row(job, next: next)
+                                }
                                 if job.id != jobs.last?.id { Rectangle().fill(LL.hairline).frame(height: 1) }
                             }
                         }
@@ -95,6 +112,11 @@ private struct WFTeamJobs: View {
                 if let saved, let agentID { store.saveJob(saved, for: agentID) } else { store.deleteJob(job.schedule.id) }
             }
         }
+        .sheet(item: $editingMac) { WFMacJobEditor(job: $0, agents: agents) }
+        .confirmationDialog("Delete \(deletingMac?.name ?? "this job")?", isPresented: Binding(get: { deletingMac != nil }, set: { if !$0 { deletingMac = nil } }),
+                            titleVisibility: .visible, presenting: deletingMac) { job in
+            Button("Delete", role: .destructive) { mac.delete(job) }
+        } message: { _ in Text("Its instructions and notes go too.") }
         .sheet(isPresented: $asking, onDismiss: { waiting = nil }) {
             WFConsentSheet { if let job = waiting { start(job) } }
         }
@@ -151,11 +173,106 @@ private struct WFTeamJobs: View {
         .padding(.vertical, 8)
     }
 
+    private func row(_ job: MacJob, next: Date?) -> some View {
+        let record = mac.records[job.id], running = mac.running.contains(job.id)
+        return HStack(spacing: 8) {
+            Button { editingMac = job } label: {
+                HStack(spacing: 10) {
+                    LLDisc(icon: "calendar-clock")
+                    VStack(alignment: .leading, spacing: 1) {
+                        HStack(spacing: 7) {
+                            Text(job.name).font(.ll(size: 14, weight: .semibold)).foregroundStyle(LL.ink).lineLimit(1)
+                            LLTag(job.memberId == nil ? "This Mac" : store.doc.member(job.memberId)?.displayName ?? "No agent")
+                        }
+                        Text(facts(job, record, next: next, running: running)).font(.ll(size: 12.5)).foregroundStyle(LL.muted).lineLimit(1)
+                        if !running, let record, record.failed { Text(record.text).font(.ll(size: 12.5)).foregroundStyle(LL.danger).lineLimit(2) }
+                        else if let note = job.note, !job.enabled { Text(note).font(.ll(size: 12.5)).foregroundStyle(LL.muted).lineLimit(2) }
+                    }
+                    Spacer(minLength: 0)
+                }
+                .contentShape(Rectangle())
+                .opacity(next == nil && !running ? 0.6 : 1)
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("workforce.job.\(job.name)")
+            if running { ProgressView().controlSize(.small) }
+            Toggle("\(job.name) on", isOn: Binding(get: { job.enabled }, set: { on in
+                var changed = job
+                changed.enabled = on
+                mac.save(changed)
+            }))
+            .toggleStyle(.switch).controlSize(.small).tint(LL.ember).labelsHidden()
+            if running { LLIconButton("square", "Stop \(job.name)") { mac.stop(job) } }
+            else { LLIconButton("play", "Run \(job.name) now") { if job.memberId == nil || store.settings.consented { mac.run(job) } else { asking = true } } }
+            LLIconButton("pencil", "Edit \(job.name)") { editingMac = job }
+            LLDeleteButton(label: "Delete \(job.name)") { deletingMac = job }
+        }
+        .padding(.leading, 12)
+        .padding(.trailing, 10)
+        .padding(.vertical, 8)
+    }
+
+    private func facts(_ job: MacJob, _ record: MacJobs.Record?, next: Date?, running: Bool) -> String {
+        var parts = [job.schedule.summary]
+        if running { parts.append("Running now") }
+        else if let next { parts.append("Next run \(next.formatted(.dateTime.weekday().day().month().hour().minute()))") }
+        else { parts.append(job.enabled ? "Its agent is switched off" : "Off") }
+        if let last = record?.lastRun { parts.append("Last run \(last.formatted(.dateTime.day().month().hour().minute()))\(record?.failed == true ? ", failed" : "")") }
+        return parts.joined(separator: "   ")
+    }
+
     private func facts(_ job: Job) -> String {
         var parts = [job.schedule.summary]
         if let next = job.next { parts.append("Next run \(next.formatted(.dateTime.weekday().day().month().hour().minute()))") }
         else { parts.append(!job.schedule.enabled ? "Off" : !job.agent.enabled ? "\(job.agent.displayName) is switched off" : "Never runs") }
         if let last = job.schedule.lastRunAt { parts.append("Last run \(last.formatted(.dateTime.day().month().hour().minute()))") }
         return parts.joined(separator: "   ")
+    }
+}
+
+/// A job that stays on this Mac (MacJobs): its times, its agent or program, and its page of instructions.
+private struct WFMacJobEditor: View {
+    @Environment(\.dismiss) private var dismiss
+    @State var job: MacJob
+    var agents: [WFMember]
+    @State private var instructions = ""
+
+    var body: some View {
+        let record = MacJobs.shared.records[job.id]
+        WFSheet(title: job.name, canSave: WFScheduleMath.problem(job.schedule) == nil && !job.name.isEmpty, height: 640, save: {
+            MacJobs.shared.save(job, instructions: job.memberId == nil ? nil : instructions)
+            dismiss()
+        }) {
+            Section {
+                TextField("Name", text: $job.name)
+                TextField("Times (minute hour day month weekday)", text: $job.cron)
+                if let problem = WFScheduleMath.problem(job.schedule) { Text(problem).foregroundStyle(LL.danger) } else { Text(job.schedule.summary).foregroundStyle(LL.muted) }
+                if job.memberId != nil {
+                    Picker("Agent", selection: $job.memberId) { ForEach(agents) { Text($0.nameAndRole).tag(Optional($0.id)) } }
+                }
+                Toggle("Send the result to my phone", isOn: Binding(get: { job.tellsPhone == true }, set: { job.tellsPhone = $0 }))
+                if job.memberId != nil {
+                    Toggle("May use everything on this Mac", isOn: Binding(get: { job.fullAccess == true }, set: { job.fullAccess = $0 }))
+                }
+            } footer: {
+                if job.memberId != nil {
+                    Text(job.fullAccess == true ? "It can change files and run programs without asking." : "It reads, writes only where this job allows it, and cannot send, change or delete anything through a connector.")
+                        .font(.ll(.footnote)).foregroundStyle(LL.muted)
+                }
+            }
+            if job.memberId != nil {
+                Section("What the agent does") {
+                    TextEditor(text: $instructions).font(.ll(.body)).scrollContentBackground(.hidden).frame(height: 220)
+                }
+            } else if let command = job.command {
+                Section("Program") { Text(command.joined(separator: " ")).textSelection(.enabled).foregroundStyle(LL.muted) }
+            }
+            if let record, !record.text.isEmpty {
+                Section(record.failed ? "What went wrong" : "Last report") {
+                    Text(record.text).foregroundStyle(record.failed ? LL.danger : LL.ink).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+        .onAppear { instructions = MacJobs.shared.instructions(job) }
     }
 }

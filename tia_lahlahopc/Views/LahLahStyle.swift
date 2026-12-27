@@ -4,7 +4,7 @@ import SwiftUI
 /// Ember is for fills and rings; small ember text uses `emberInk`.
 enum LL {
     static let sand = Theme.dynamic(0xE8E8EC, 0x0C0C0F)
-    static let panel = Theme.dynamic(0xFFFFFF, 0x1B1B20)
+    static let panel = Theme.dynamic(0xFFFFFF, 0x1F1F23)
     static let card = Theme.dynamic(0xFFFFFF, 0x2C2C33)
     static let ink = Theme.dynamic(0x0E0E11, 0xF7F7F9)
     static let onInk = Theme.dynamic(0xFFFFFF, 0x141417)
@@ -20,7 +20,7 @@ enum LL {
     static let ember = Theme.dynamic(0xE8743B, 0xE8743B)
     static let emberInk = Theme.dynamic(0x9A3F10, 0xFFAD85)
     static let emberSoft = Theme.dynamic(0xE8743B, 0xE8743B, lightAlpha: 0.16, darkAlpha: 0.22)
-    static let ok = Theme.dynamic(0x146339, 0x7FDDAE)
+    static let ok = Theme.dynamic(0x1F6B3F, 0x8FDCAE)
     static let danger = Theme.dynamic(0x9C1208, 0xFFB8B0)
     static let dangerSoft = Theme.dynamic(0xFDE6E3, 0x46201D)
 }
@@ -30,8 +30,7 @@ enum LL {
 struct LahLahWordmark: View {
     var body: some View {
         HStack(spacing: 8) {
-            Image(systemName: "rectangle.connected.to.line.below")
-                .font(.system(size: 11, weight: .bold))
+            LLIcon("network", size: 15)
                 .foregroundStyle(Color(red: 0.1, green: 0.1, blue: 0.12))
                 .frame(width: 26, height: 26)
                 .background(.white, in: Circle())
@@ -62,10 +61,10 @@ struct LLButtonStyle: ButtonStyle {
         var body: some View {
             let primary = kind == .primary
             configuration.label
-                .font(.ll(size: 12.5, weight: primary ? .semibold : .medium))
+                .font(.ll(size: 13, weight: primary ? .semibold : .medium))
                 .foregroundStyle(primary ? LL.onInk : LL.ink)
-                .padding(.horizontal, 11)
-                .frame(minHeight: 30)
+                .padding(.horizontal, 12)
+                .frame(minHeight: 32)
                 .background(primary ? LL.ink : LL.card, in: RoundedRectangle(cornerRadius: 9))
                 .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(primary ? LL.ink : LL.hairlineStrong, lineWidth: 1))
                 .contentShape(Rectangle())
@@ -85,7 +84,7 @@ struct LLSegmented<Value: Hashable>: View {
                 let on = option.value == selection
                 Button { selection = option.value } label: {
                     Text(option.title)
-                        .font(.ll(size: 12.5, weight: .medium))
+                        .font(.ll(size: 13, weight: .medium))
                         .foregroundStyle(on ? LL.ink : LL.muted)
                         .lineLimit(1)
                         .fixedSize()

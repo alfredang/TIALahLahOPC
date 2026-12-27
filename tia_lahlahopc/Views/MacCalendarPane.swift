@@ -87,8 +87,7 @@ struct MacCalendarPane: View {
                 agendaList(days)
             }
         }
-        .navigationTitle("Calendar")
-        .navigationSubtitle("\(upcomingCount) upcoming appointment\(upcomingCount == 1 ? "" : "s")")
+        .llPage("Calendar", subtitle: "\(upcomingCount) upcoming appointment\(upcomingCount == 1 ? "" : "s")")
         .sheet(item: $editingItem) { AddItemView(item: $0) }
         .sheet(item: $newAppointment) { new in
             AddItemView(prefill: ParsedEntry(title: "", kind: .appointment, date: new.date))
@@ -130,9 +129,8 @@ struct MacCalendarPane: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
-        .background(.bar)
+        .padding(.horizontal, 20)
+        .padding(.bottom, 10)
     }
 
     @ViewBuilder private var headerTitle: some View {

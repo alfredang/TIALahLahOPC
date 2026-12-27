@@ -69,7 +69,8 @@ def handle(request):
     try:
         if request["op"] == "list":
             reply = {"tools": [{"name": s["name"], "description": s.get("description") or "",
-                                "schema": s.get("parameters") or {"type": "object", "properties": {}}}
+                                "schema": s.get("parameters") or {"type": "object", "properties": {}},
+                                "readOnly": hooks.only_reads(s["name"])}
                                for s in tools.SCHEMAS if s["name"] in tools._HANDLERS]}
         else:
             reply = call(request)

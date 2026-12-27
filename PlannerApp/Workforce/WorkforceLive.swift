@@ -26,6 +26,35 @@ struct WFActivity: Identifiable, Equatable {
     var detail = ""
 }
 
+/// One line of the Execution log: something that happened in any of the work on this device.
+struct WFLogLine: Identifiable, Equatable {
+    enum Kind: String { case started = "Started", tool = "Tool", handoff = "Hand-off", note = "Note", finished = "Finished", failed = "Failed" }
+    var id: String
+    var at: Date
+    var kind: Kind
+    var memberId = ""
+    /// Who did it: an agent, or this Mac for a program.
+    var name: String
+    /// The task it belongs to: its first run, or the job.
+    var work: String
+    var title = ""
+    var detail = ""
+    /// The one line that shows before it is opened.
+    var line: String {
+        let text = [title, detail.split(whereSeparator: \.isNewline).joined(separator: " ")].filter { !$0.isEmpty }.joined(separator: ": ")
+        return text.count > 300 ? text.prefix(300) + "…" : text
+    }
+    var full: String { [title, detail].filter { !$0.isEmpty }.joined(separator: "\n") }
+}
+
+struct WFLogFilter: Equatable {
+    enum State: String { case all, running, failed }
+    var work: String?
+    /// The name shown on the line, so a program's lines can be picked too.
+    var name: String?
+    var state = State.all
+}
+
 /// One hand-over of a task (spec section 14): the task comes in, each piece of work goes out (`ask`) and its
 /// answer comes back to whoever asked (`back`), and the first agent gives the final answer.
 /// `from` and `to` are member ids; nil is the person or the trigger outside the team.
@@ -129,6 +158,50 @@ enum WFLive {
         }
         walk(top, from: nil)
         return out
+    }
+
+    /// Everything that happened in all work on this device, the newest first. `extra` has the lines of work
+    /// that is not an agent's, such as a program on the timetable.
+    static func log(_ runs: [WFRun], extra: [WFLogLine] = [], filter: WFLogFilter = WFLogFilter()) -> [WFLogLine] {
+        let byId = Dictionary(runs.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        func top(_ run: WFRun) -> String {
+            var run = run, seen: Set<String> = [run.id]
+            while let up = run.parentRunId, seen.insert(up).inserted, let above = byId[up] { run = above }
+            return run.id
+        }
+        var lines = extra
+        // An agent's review of its own work is not part of the work. What it learned is a note there.
+        for run in runs.reversed() where run.origin != WorkforceEngine.reviewOrigin {
+            let work = top(run)
+            func add(_ part: String, _ at: Date, _ kind: WFLogLine.Kind, _ title: String = "", _ detail: String) {
+                lines.append(WFLogLine(id: "\(run.id):\(part)", at: at, kind: kind, memberId: run.memberId, name: run.memberName, work: work, title: title, detail: detail))
+            }
+            add("start", run.startedAt, .started, "", run.input)
+            for (index, step) in run.steps.enumerated() {
+                add("\(index)", step.at, step.kind == .tool ? .tool : step.kind == .handoff ? .handoff : .note, step.title, step.detail)
+            }
+            if run.status != .running, let end = run.endedAt ?? run.steps.last?.at ?? Optional(run.startedAt) {
+                let took = "After \(duration(end.timeIntervalSince(run.startedAt)))"
+                add("end", end, run.status == .failed ? .failed : .finished, took, run.status == .failed ? run.error : run.output)
+            }
+        }
+        let wanted: Set<String>? = switch filter.state {
+        case .all: nil
+        case .running: Set(runs.filter { $0.status == .running }.map(top)).union(extra.filter { line in line.kind == .started && !extra.contains { $0.work == line.work && $0.kind != .started && $0.at >= line.at } }.map(\.work))
+        case .failed: Set(lines.filter { $0.kind == .failed }.map(\.work))
+        }
+        // Lines of the same moment keep the order they happened in.
+        return lines.enumerated().filter { _, line in
+            (filter.work == nil || line.work == filter.work) && (filter.name == nil || line.name == filter.name) && wanted?.contains(line.work) != false
+        }
+        .sorted { ($0.element.at, $0.offset) > ($1.element.at, $1.offset) }.map(\.element)
+    }
+
+    /// The log as text, for the clipboard.
+    static func text(_ lines: [WFLogLine], timeZone: TimeZone = .current) -> String {
+        let format = DateFormatter()
+        (format.locale, format.timeZone, format.dateFormat) = (Locale(identifier: "en_US_POSIX"), timeZone, "yyyy-MM-dd HH:mm:ss")
+        return lines.map { "\(format.string(from: $0.at))  \($0.name)  \($0.kind.rawValue)  \($0.full)" }.joined(separator: "\n")
     }
 
     static func duration(_ seconds: TimeInterval) -> String {

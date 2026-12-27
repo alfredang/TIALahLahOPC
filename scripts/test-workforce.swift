@@ -1,7 +1,7 @@
 // Tests for the Workforce engine (docs/WORKFORCE-SPEC.md, section 10): schedules, the org chart,
 // the team file, iCloud merge, the model wire formats, the MCP client and the agent run loop,
 // against a scripted network. Nothing here calls a real provider.
-// Run: xcrun swiftc -D DEBUG -parse-as-library PlannerApp/Workforce/Workforce{JSON,Models,Schedule,Providers,MCP,Store,Engine,Roster,Live,Samples}.swift scripts/test-workforce.swift -o /tmp/lahlah-workforce-tests && /tmp/lahlah-workforce-tests   (prints "OK: N checks passed")
+// Run: xcrun swiftc -D DEBUG -parse-as-library PlannerApp/Workforce/Workforce{JSON,Models,Schedule,Providers,MCP,Store,Engine,Roster,Live,Samples,Teams}.swift scripts/test-workforce.swift -o /tmp/lahlah-workforce-tests && /tmp/lahlah-workforce-tests   (prints "OK: N checks passed")
 import Foundation
 
 /// A network that answers from a script and remembers what it was sent.
@@ -388,7 +388,8 @@ struct WorkforceTests {
         func canRun(_ member: WFMember) -> Bool { true }
         func run(member: WFMember, system: String, input: String, tools: [WFToolSpec],
                  connectors: [(connector: WFConnector, token: String)],
-                 callTool: @escaping @MainActor (WFToolCall) async -> WFToolResult) async throws -> String {
+                 callTool: @escaping @MainActor (WFToolCall) async -> WFToolResult,
+                 onStep: @escaping @MainActor (String, String) -> Void) async throws -> String {
             ran.append(member.name)
             offered = tools.map(\.name)
             return reply
@@ -440,7 +441,8 @@ struct WorkforceTests {
             var got: [(connector: WFConnector, token: String)] = []
             func canRun(_ member: WFMember) -> Bool { true }
             func run(member: WFMember, system: String, input: String, tools: [WFToolSpec], connectors: [(connector: WFConnector, token: String)],
-                     callTool: @escaping @MainActor (WFToolCall) async -> WFToolResult) async throws -> String {
+                     callTool: @escaping @MainActor (WFToolCall) async -> WFToolResult,
+                 onStep: @escaping @MainActor (String, String) -> Void) async throws -> String {
                 got = connectors
                 return "ok"
             }
@@ -619,6 +621,57 @@ struct WorkforceTests {
         check(reread?.skills.map(\.instructions) == store.doc.skills.map(\.instructions) && reread?.skills.first?.learnedBy == nova.id && reread?.skills.first?.locked == true
               && reread?.ceo?.memory.map(\.text) == store.doc.ceo?.memory.map(\.text) && reread?.ceo?.memory.map(\.by) == store.doc.ceo?.memory.map(\.by), "4.8: the team file keeps all of it")
 
+        // The structure: responsibilities, a knowledge base, many skills, and a task for one member.
+        do {
+            let cardsBefore = store.doc.cards.count
+            store.update { doc in
+                guard let index = doc.members.firstIndex(where: { $0.id == nova.id }) else { return }
+                doc.members[index].responsibilities = "Find and size new customers."
+                doc.members[index].knowledge = [WFKnowledge(title: "Price list", text: "Kopi costs 1.80. Teh costs 1.90."), WFKnowledge(title: "Opening hours", text: "Open 7 am to 6 pm.")]
+                for number in 1...6 {
+                    var skill = WFSkill()
+                    (skill.name, skill.description, skill.instructions, skill.source) = ("Given \(number)", "What number \(number) is for", "Secret step \(number).", "library")
+                    doc.skills.append(skill)
+                    doc.members[index].skillIds.append(skill.id)
+                }
+            }
+            let member = store.doc.member(nova.id)!
+            let prompt = engine.systemPrompt(for: member, doc: store.doc)
+            check(prompt.contains("## Your responsibilities\nFind and size new customers."), "structure: responsibilities are in the prompt")
+            check(prompt.contains("## Your knowledge base") && prompt.contains("- Price list") && !prompt.contains("1.80"), "structure: the knowledge base is listed by title only")
+            check(prompt.contains("- Given 3: What number 3 is for") && !prompt.contains("Secret step 3"), "structure: more than five skills are listed, not written out")
+            calls([("knowledge_read", ["title": "price list"]), ("knowledge_search", ["query": "opening hours"]), ("skill_read", ["name": "Given 3"])])
+            _ = await engine.run(member, input: "What does a kopi cost?", origin: "task")
+            let results = (http.body(http.requests.count - 1)["messages"].arrayValue ?? []).compactMap { $0["content"].stringValue }
+            check(results.contains { $0.contains("Kopi costs 1.80") }, "structure: knowledge_read opens an entry")
+            check(results.contains { $0.contains("## Opening hours") && $0.contains("7 am") }, "structure: knowledge_search finds a passage")
+            check(results.contains { $0.contains("Secret step 3") }, "structure: skill_read opens a given skill")
+            let tools = (http.body(http.requests.count - 1)["tools"].arrayValue ?? []).compactMap { $0["function"]["name"].stringValue }
+            check(tools.contains("knowledge_read") && tools.contains("knowledge_search"), "structure: the knowledge tools are offered")
+            let atlasTools = { () async -> [String] in
+                answers(["Ok."]); _ = await engine.run(atlas, input: "Hello", origin: "task")
+                return (http.body(http.requests.count - 1)["tools"].arrayValue ?? []).compactMap { $0["function"]["name"].stringValue }
+            }
+            check(!(await atlasTools()).contains("knowledge_read"), "structure: an agent without a knowledge base has no knowledge tools")
+            let again = try? WorkforceDoc(data: store.exportData())
+            let kept = again?.member(nova.id)
+            check(kept?.responsibilities == "Find and size new customers." && kept?.knowledge.map(\.title) == ["Price list", "Opening hours"] && again?.skills.last?.source == "library", "structure: the team file keeps them")
+
+            // A task for a person becomes a card with their name; one for an agent starts at once.
+            if let person = store.doc.members.first(where: { !$0.isAgent }) {
+                let id = engine.submit("Call the landlord about the lease", to: person.id, mode: .kanban)
+                check(id == nil && store.doc.cards.count == cardsBefore + 1 && store.doc.cards.contains { $0.title == "Call the landlord about the lease" && $0.assigneeId == person.id && $0.status == .todo }, "structure: a task for a person is a card on their list")
+            } else { check(false, "structure: the sample has a person") }
+            answers(["Done."])
+            let runId = engine.submit("Size the cafe market", to: nova.id, mode: .a2a)
+            while engine.isActive(runId ?? "") { try? await Task.sleep(for: .milliseconds(10)) }
+            check(runId != nil && store.runs.first { $0.id == runId }?.memberId == nova.id, "structure: a task for one agent starts with that agent")
+            store.update { doc in
+                doc.skills.removeAll { $0.source == "library" }
+                if let index = doc.members.firstIndex(where: { $0.id == nova.id }) { doc.members[index].skillIds.removeAll { id in !doc.skills.contains { $0.id == id } }; doc.members[index].knowledge = [] }
+            }
+        }
+
         // The review after a task: with the memory and skill tools only, and never of itself.
         store.settings.agentsLearn = true
         let before = http.requests.count
@@ -716,11 +769,120 @@ struct WorkforceTests {
         await version46()
         await version48()
         await localConnectors()
+        await teams()
         live()
         chartDrops()
         cardDrops()
         print(failures == 0 ? "OK: \(checks) checks passed" : "\(failures) of \(checks) checks FAILED")
         exit(failures == 0 ? 0 : 1)
+    }
+
+    // MARK: Teams (spec section 18)
+
+    @MainActor
+    static func teams() async {
+        func member(_ id: String, _ kind: WFMemberKind = .agent, under manager: String? = nil, _ department: String = "") -> WFMember {
+            var new = person(id: id, kind: kind, name: id.capitalized, managerId: manager)
+            new.department = department
+            return new
+        }
+        func names(_ team: WFTeam) -> [String] { team.memberIds }
+        var doc = WorkforceDoc()
+        doc.members = [member("you", .human, "Management"), member("mia", under: "you", "Marketing "), member("leo", under: "mia"),
+                       member("finn", under: "you", "Finance"), member("ann", .human, under: "you", "marketing")]
+        equal(doc.allTeams.map(\.name), ["Everyone", "Marketing", "Finance"], "teams: one per department; the CEO's is not passed down")
+        equal(names(doc.allTeams[1]), ["mia", "leo", "ann"], "teams: a department is inherited, in any case")
+        equal(doc.allTeams[1].leadId, "mia", "teams: the highest agent leads")
+        equal(doc.team("dept:marketing").mode, .hub, "teams: hub at first")
+        check(doc.json["teams"].arrayValue == nil, "teams: no key without a choice")
+        doc.changeTeam("dept:marketing") { $0.mode = .a2a }
+        equal(doc.json["teams"], [["id": "dept:marketing", "name": "Marketing", "memberIds": .array([]), "mode": "a2a"]], "teams: only the choice is stored")
+        equal((try? WorkforceDoc(json: doc.json))?.team("dept:marketing").mode, .a2a, "teams: and read back")
+        equal(doc.mode, .hub, "teams: the company's structure is its own")
+        doc.changeTeam("dept:marketing") { $0.leadId = "leo" }
+        equal(doc.team("dept:marketing").leadId, "leo", "teams: a chosen lead")
+        doc.changeTeam("dept:marketing") { $0.leadId = "finn" }
+        equal(doc.team("dept:marketing").leadId, "mia", "teams: a lead from outside does not count")
+        equal(doc.team("gone").id, WFTeam.everyoneID, "teams: one that is gone is the whole company")
+
+        var chart = WorkforceDoc()
+        chart.members = [member("you", .human), member("atlas", under: "you"), member("muse", under: "atlas"), member("sage", under: "atlas"), member("nova", under: "you")]
+        equal(chart.allTeams.map(\.name), ["Everyone", "Atlas's team"], "teams: a branch without departments is a team, one agent alone is not")
+        equal(names(chart.allTeams[1]), ["atlas", "muse", "sage"], "teams: the whole branch")
+        equal(chart.allTeams[1].id, "branch:atlas", "teams: a branch's id")
+
+        // A hub task for one team.
+        let store = makeStore()
+        store.settings.agentsLearn = false
+        let model = store.doc.members.first { $0.isAgent }!.model
+        store.update { $0.members = doc.members.map { var one = $0; one.model = model; return one } }
+        store.setMode(.hub, forTeam: "dept:marketing")
+        equal(store.doc.mode, .hub, "teams: setting one leaves the company's")
+        let http = FakeHTTP()
+        let engine = WorkforceEngine(store: store, http: http)
+        http.handler = { _, index in
+            switch index {
+            case 0: return toolCall("delegate_task", ["to": "Finn", "task": "Count"])
+            case 1: return toolCall("delegate_task", ["to": "Leo", "task": "Write it"])
+            case 2: return chat("Written.")
+            default: return chat("All done.")
+            }
+        }
+        let id = engine.submit("Launch", team: "dept:marketing", item: "todo-1")
+        while store.runs.first(where: { $0.id == id })?.status ?? .running == .running { try? await Task.sleep(for: .milliseconds(10)) }
+        let run = store.runs.first { $0.id == id }
+        equal(run?.output, "All done.", "teams: the lead answers")
+        equal(run?.memberId, "mia", "teams: the lead gets the task")
+        equal(run?.teamId, "dept:marketing", "teams: the run knows its team")
+        equal(run?.itemId, "todo-1", "teams: and its to-do")
+        check(run?.steps.contains { $0.detail.contains("No member called \"Finn\"") } == true, "teams: no hand-off outside the team")
+        equal(store.runs.first { $0.parentRunId == id }?.teamId, "dept:marketing", "teams: a part stays with the team")
+        let told = http.body(0)["messages"].arrayValue?[0]["content"].stringValue ?? ""
+        check(told.contains("This task is for the Marketing team: Mia, Leo, Ann [human]. Mia leads it."), "teams: the lead is told who is on it")
+
+        // The structure for this task alone, and the board of one team.
+        check(engine.submit("Draft a post", team: "dept:marketing", mode: .kanban) == nil, "teams: Kanban for one task makes a card")
+        equal(store.doc.team("dept:marketing").mode, .hub, "teams: and leaves the team's structure")
+        equal(store.doc.cards.first?.teamId, "dept:marketing", "teams: the card has the team")
+        engine.submit("For everyone", mode: .kanban)
+        let cardID = store.doc.cards.first { $0.title == "Draft a post" }!.id
+        let http2 = FakeHTTP()
+        let engine2 = WorkforceEngine(store: store, http: http2)
+        http2.handler = { _, index in
+            switch index {
+            case 0: return toolCall("board_list", [:])
+            case 1: return toolCall("board_update", ["card": .string(String(cardID.prefix(8))), "assignee": "Finn"])
+            case 2: return toolCall("board_update", ["card": .string(String(cardID.prefix(8))), "assignee": "Leo"])
+            default: return chat("Assigned.")
+            }
+        }
+        for task in engine2.tick() { await task.value }
+        let triage = store.runs.first { $0.origin == "card" }
+        equal(triage?.memberId, "mia", "teams: the team's lead assigns its cards")
+        let seen = triage?.steps.map(\.detail) ?? []
+        check(seen.first?.contains("For everyone") == false, "teams: and sees that team's board only")
+        check(seen.count > 1 && seen[1].contains("No member called \"Finn\""), "teams: a card stays in its team")
+        equal(store.doc.cards.first { $0.id == cardID }?.assigneeId, "leo", "teams: assigned to a member")
+
+        // Own teams, and a team of people.
+        check(store.save(WFTeamRecord(name: "marketing", memberIds: ["ann"])) != nil, "teams: a name is used once")
+        check(store.save(WFTeamRecord(name: "Empty")) != nil, "teams: a team needs a member")
+        var own = WFTeamRecord(name: "  Launch  crew ", memberIds: ["ann"], mode: .a2a)
+        check(store.save(own) == nil, "teams: a person makes one")
+        equal(store.doc.team(own.id).name, "Launch crew", "teams: with a tidy name")
+        check(engine.submit("Call the printer", team: own.id) == nil, "teams: people alone work from the board")
+        equal(store.doc.cards.first { $0.teamId == own.id }?.assigneeId, "ann", "teams: the first person gets the card")
+        own.memberIds = ["ann", "leo"]
+        store.save(own)
+        equal(store.doc.team(own.id).leadId, "leo", "teams: an agent leads as soon as there is one")
+        store.deleteMember("leo")
+        equal(store.doc.team(own.id).memberIds, ["ann"], "teams: who leaves the company leaves its teams")
+        store.deleteTeam("dept:marketing")
+        equal(store.doc.allTeams.map(\.name), ["Everyone", "Marketing", "Finance", "Launch crew"], "teams: a default team cannot be deleted")
+        store.deleteTeam(own.id)
+        check(store.doc.cards.contains { $0.teamId == own.id } && store.doc.team(own.id).isEveryone, "teams: a removed team leaves its cards")
+        store.setDepartment("Sales", for: "finn")
+        equal(store.doc.allTeams.map(\.name), ["Everyone", "Marketing", "Sales"], "teams: a new department moves an agent")
     }
 
     // MARK: Live team and org chart (4.3)
@@ -775,6 +937,17 @@ struct WorkforceTests {
         }
         check(WFLive.boss(of: top, in: chart) == "me" && WFLive.boss(of: nova, in: chart) == nil, "flow: the person the first agent reports to gives the task")
         equal(WFLive.duration(59.6), "1 min 0 s", "live: durations round")
+
+        // The Execution log: every run on this device, newest first.
+        let log = WFLive.log(runs + [failed, above])
+        equal(log.first?.id, "deep:start", "log: the newest first")
+        equal(log.filter { $0.work == "top" }.map(\.id), ["deep:start", "muse1:start", "top:2", "nova1:end", "nova1:start", "top:1", "top:0", "top:start"], "log: a sub-agent's lines belong to the task")
+        equal(Set(WFLive.log(runs + [failed, above], filter: WFLogFilter(state: .failed)).map(\.work)), ["y"], "log: failed work")
+        equal(Set(WFLive.log(runs + [failed, above], filter: WFLogFilter(state: .running)).map(\.work)), ["top", "other"], "log: running work")
+        equal(WFLive.log(runs, filter: WFLogFilter(work: "top", name: "Nova")).map(\.kind), [.finished, .started], "log: one agent in one task")
+        let program = WFLogLine(id: "p", at: t.addingTimeInterval(99), kind: .failed, name: "This Mac", work: "sync", title: "Calendar sync", detail: "No\nnetwork")
+        equal(WFLive.log(runs, extra: [program]).first?.line, "Calendar sync: No network", "log: a program's line, on one line")
+        equal(WFLive.text([program], timeZone: TimeZone(identifier: "Asia/Singapore")!), "2026-12-27 10:01:39  This Mac  Failed  Calendar sync\nNo\nnetwork", "log: as text")
 
         // Six layers, one above the other, then a hidden manager.
         let chain = (0..<6).map { index in person(id: "m\(index)", name: "M\(index)", managerId: index == 0 ? nil : "m\(index - 1)") }

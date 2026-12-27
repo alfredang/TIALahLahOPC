@@ -107,9 +107,8 @@ struct WFCompanyFields: View {
 
     private func box(_ title: String, _ text: Binding<String>, _ prompt: String, _ lines: ClosedRange<Int>, _ field: Field) -> some View {
         #if os(macOS)
-        VStack(alignment: .leading, spacing: 5) {
-            Text(title)
-            TextField(title, text: text, prompt: Text(prompt), axis: .vertical).labelsHidden().lineLimit(lines).textFieldStyle(.roundedBorder).focused($focus, equals: field)
+        LLField(title) {
+            TextField(title, text: text, prompt: Text(prompt), axis: .vertical).labelsHidden().lineLimit(lines).textFieldStyle(LLFieldStyle()).focused($focus, equals: field)
         }
         #else
         TextField(title, text: text, prompt: Text("\(title): \(prompt)"), axis: .vertical).lineLimit(1...lines.upperBound).focused($focus, equals: field)

@@ -26,6 +26,8 @@ SIGN_IN_COMMAND = "Ask the owner to sign in with Google again: Plugins > Connect
 # already have happened, and duplicating it is worse than reporting the failure.
 _RETRY_STATUSES = frozenset({429, 500, 502, 503, 504})
 _MAX_ATTEMPTS = 3
+# Gmail counts what an account uses in a minute. Several agents at work can use it up, so wait for the next minute.
+_LIMIT_WAITS = (3, 8, 15, 30, 30)
 
 
 class WorkspaceError(Exception):
@@ -246,6 +248,11 @@ def _send(method: str, url: str, body: Any, timeout: float) -> Response:
     return transport(method, url, body, timeout)
 
 
+def _is_limit(status: int, text: str) -> bool:
+    """Too much in a short time, which Gmail and Calendar also say with 403. A day's limit does not pass by waiting."""
+    return status == 429 or status == 403 and ("rateLimitExceeded" in text or "userRateLimitExceeded" in text)
+
+
 def _backoff(attempt: int, response=None) -> float:
     if response is not None:
         retry_after = (response.headers or {}).get("retry-after")
@@ -271,13 +278,15 @@ def request(
     retryable_method = method in {"GET", "HEAD"}
 
     last: WorkspaceError | None = None
-    for attempt in range(_MAX_ATTEMPTS):
+    attempt = limited = 0
+    while attempt < _MAX_ATTEMPTS:
         try:
             response = _send(method, target, body, timeout)
         except WorkspaceError as exc:
             if exc.code == "network" and retryable_method and attempt < _MAX_ATTEMPTS - 1:
                 last = exc
                 time.sleep(_backoff(attempt))
+                attempt += 1
                 continue
             raise
 
@@ -296,9 +305,15 @@ def request(
         except Exception:
             payload = None
 
-        should_retry = status in _RETRY_STATUSES and (status == 429 or retryable_method)
-        if should_retry and attempt < _MAX_ATTEMPTS - 1:
+        if _is_limit(status, response.text):
+            if limited < len(_LIMIT_WAITS):
+                time.sleep(_LIMIT_WAITS[limited] + random.uniform(0, 2))
+                limited += 1
+                continue
+            status = 429
+        elif status in _RETRY_STATUSES and retryable_method and attempt < _MAX_ATTEMPTS - 1:
             time.sleep(_backoff(attempt, response))
+            attempt += 1
             continue
 
         _raise_http(status, payload, response.text, target)

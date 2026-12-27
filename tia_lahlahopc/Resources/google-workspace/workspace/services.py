@@ -276,10 +276,17 @@ def gmail_read(message_id: str) -> dict:
 
 
 def gmail_thread(thread_id: str) -> dict:
-    payload, _ = get(
-        f"{client.GMAIL_ROOT}/threads/{quote(str(thread_id), safe='')}",
-        params={"format": "full"},
-    )
+    """A whole conversation, by its own id or the id of any message in it."""
+    def read(identifier: str) -> dict:
+        return get(f"{client.GMAIL_ROOT}/threads/{quote(str(identifier), safe='')}", params={"format": "full"})[0]
+
+    try:
+        payload = read(thread_id)
+    except WorkspaceError as exc:
+        if exc.code != "not_found":
+            raise
+        message, _ = get(f"{client.GMAIL_ROOT}/messages/{quote(str(thread_id), safe='')}", params={"format": "minimal"})
+        payload = read(message.get("threadId") or thread_id)
     messages = []
     for message in (payload.get("messages") or []):
         if not isinstance(message, dict):
@@ -542,6 +549,7 @@ def calendar_agenda(days: int = 7, max_results: int = 20, calendar_id: str = "pr
         "to": rfc3339(end),
         "events": events,
         "count": len(events),
+        "more": bool(payload.get("nextPageToken")),
     }
 
 
@@ -735,11 +743,11 @@ def calendar_cancel_event(event_id: str, *, send_updates: str = "all", calendar_
     return {"id": key, "cancelled": True, "sendUpdates": notify}
 
 
-def calendar_search(query: str, days: int = 30, max_results: int = 10) -> dict:
+def calendar_search(query: str, days: int = 30, max_results: int = 10, calendar_id: str = "primary") -> dict:
     horizon = client.clamp(days, 1, 365, 30)
     start = now_utc()
     payload, _ = get(
-        _calendar_url("primary"),
+        _calendar_url(calendar_id),
         params={
             "q": query or None,
             "timeMin": rfc3339(start - timedelta(days=1)),
@@ -782,13 +790,13 @@ def calendar_conflicts(start: datetime, end: datetime, calendar_id: str = "prima
     return [event for event in events if event["status"] != "cancelled" and not _user_declined(event)]
 
 
-def calendar_availability(start: str, end: str, tz_name: str = "") -> dict:
-    """Whether a window is free on the primary calendar, with the events that block it."""
+def calendar_availability(start: str, end: str, tz_name: str = "", calendar_id: str = "primary") -> dict:
+    """Whether a window is free on one calendar, with the events that block it."""
     window_start = parse_time(start, tz_name)
     window_end = parse_time(end, tz_name)
     if window_end <= window_start:
         raise WorkspaceError("bad_request", "The window must end after it starts.")
-    conflicts = calendar_conflicts(window_start, window_end)
+    conflicts = calendar_conflicts(window_start, window_end, calendar_id)
     return {
         "free": not conflicts,
         "from": window_start.isoformat(timespec="minutes"),

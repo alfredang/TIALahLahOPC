@@ -1,5 +1,9 @@
 import CryptoKit
 import SwiftUI
+#if os(macOS)
+import PDFKit
+import UniformTypeIdentifiers
+#endif
 import UniformTypeIdentifiers
 
 // MARK: Team list
@@ -343,6 +347,7 @@ struct WFMemberEditor: View {
     @State private var newNote = ""
     @State private var clearingMemory = false
     @State private var soulNote = ""
+    @State private var knowledgeNote = ""
     /// The memory as it was when this editor opened, so a save keeps what an agent added since.
     @State private var openedMemory: [WFMemoryNote]?
 
@@ -361,6 +366,7 @@ struct WFMemberEditor: View {
                         model
                         tools
                         skills
+                        knowledge
                         memory
                         schedules
                         webhooks
@@ -417,6 +423,8 @@ struct WFMemberEditor: View {
         Section {
             TextField("Name", text: $member.name).accessibilityIdentifier("workforce.member.name")
             TextField("Role", text: $member.role, prompt: Text("e.g. Head of Marketing")).accessibilityIdentifier("workforce.member.role")
+            TextField("Responsibilities", text: $member.responsibilities, prompt: Text("What this \(member.isAgent ? "agent" : "person") answers for, one per line"), axis: .vertical)
+                .lineLimit(2...6).accessibilityIdentifier("workforce.member.responsibilities")
             Picker("Type", selection: $member.kind) {
                 ForEach(WFMemberKind.allCases) { Text($0.title).tag($0) }
             }
@@ -435,9 +443,9 @@ struct WFMemberEditor: View {
                 }
                 .accessibilityIdentifier("workforce.member.group")
             }
+            WFDepartmentField(department: $member.department)
             Toggle("Enabled", isOn: $member.enabled)
             if !member.isAgent {
-                if !member.department.isEmpty { LabeledContent("Department", value: member.department) }
                 if !member.employment.isEmpty { LabeledContent("Employment", value: member.employment) }
             }
             if let summary = member.claudeProfile?.summary, !summary.isEmpty {
@@ -447,9 +455,52 @@ struct WFMemberEditor: View {
                 Button { asking = true } label: { Label("Ask \(member.displayName) something", systemImage: "bubble.left.and.text.bubble.right") }
             }
         } header: { Text("Identity") } footer: {
-            if !member.isAgent, member.id == doc.ceo?.id { Text("The CEO. This is always a person: AI agents work below.") }
+            Text((!member.isAgent && member.id == doc.ceo?.id ? "The CEO. This is always a person: AI agents work below. " : "") + "Everyone in one department is a team. Left empty, the department of the manager counts.")
         }
     }
+
+    /// What the CEO gives the agent to read: notes and the text of files.
+    private var knowledge: some View {
+        Section {
+            ForEach($member.knowledge) { $entry in
+                DisclosureGroup {
+                    TextField("Title", text: $entry.title)
+                    TextField("Text", text: $entry.text, axis: .vertical).lineLimit(3...12)
+                    Button("Remove", role: .destructive) { member.knowledge.removeAll { $0.id == entry.id } }
+                } label: {
+                    HStack { Text(entry.title.isEmpty ? "Untitled" : entry.title); Spacer(); Text("\(entry.text.count) characters").font(.ll(.caption)).foregroundStyle(Theme.secondaryText) }
+                }
+            }
+            HStack {
+                Button("Add note") { member.knowledge.append(WFKnowledge(title: "New note")) }
+                #if os(macOS)
+                Button("Add file…") { addKnowledgeFile() }
+                #endif
+                if !knowledgeNote.isEmpty { Text(knowledgeNote).font(.ll(.caption)).foregroundStyle(Theme.secondaryText) }
+            }
+            .disabled(member.knowledge.count >= WFKnowledge.limit)
+        } header: {
+            Text("Knowledge base")
+        } footer: {
+            Text("What you give this agent to read, such as a price list or a policy. It sees the titles and opens what a task needs. Up to \(WFKnowledge.limit) entries of \(WFKnowledge.textLimit) characters; its memory is what it learns by itself.")
+        }
+    }
+
+    #if os(macOS)
+    private func addKnowledgeFile() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.plainText, .text, .pdf, .json, .commaSeparatedText]
+        panel.allowsMultipleSelection = true
+        guard panel.runModal() == .OK else { return }
+        for url in panel.urls where member.knowledge.count < WFKnowledge.limit {
+            var text = (try? String(contentsOf: url, encoding: .utf8)) ?? ""
+            if text.isEmpty, let pdf = PDFDocument(url: url) { text = pdf.string ?? "" }
+            guard !text.isEmpty else { knowledgeNote = "\(url.lastPathComponent) has no text that could be read."; continue }
+            member.knowledge.append(WFKnowledge(title: url.deletingPathExtension().lastPathComponent, text: text))
+            knowledgeNote = text.count > WFKnowledge.textLimit ? "\(url.lastPathComponent): only the first \(WFKnowledge.textLimit) characters were kept." : "Added \(url.lastPathComponent)."
+        }
+    }
+    #endif
 
     private var soul: some View {
         Section {

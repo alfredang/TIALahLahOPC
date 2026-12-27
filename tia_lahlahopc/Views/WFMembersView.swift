@@ -33,7 +33,7 @@ struct WFMembersView: View {
         let loose = doc.members(of: kind, in: nil)
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 14) {
-                bar
+                Text(about).font(.ll(size: 14)).foregroundStyle(LL.muted).fixedSize(horizontal: false, vertical: true)
                 if naming != nil, naming?.id == nil { nameForm }
                 ForEach(only.map { [$0] } ?? groups) { group in
                     let inside = doc.members(of: kind, in: group.id)
@@ -54,9 +54,9 @@ struct WFMembersView: View {
                     if doc.members.isEmpty { WFEmptyTeam() } else { Text("No \(word)s yet.").foregroundStyle(LL.muted) }
                 }
             }
-            .padding(20)
+            .padding(.init(top: 0, leading: 20, bottom: 16, trailing: 20))
         }
-        .navigationTitle(only?.name ?? (kind == .agent ? "Agent" : "Human"))
+        .llPage(only?.name ?? (kind == .agent ? "Agent" : "Human")) { bar }
         .sheet(item: $editing) { WFMemberEditor(member: $0) }
         .sheet(isPresented: $importingAgents) { WFClaudeAgentImportView() }
         .confirmationDialog("Remove \(deleting?.displayName ?? "this member")?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
@@ -73,10 +73,8 @@ struct WFMembersView: View {
         } message: { _ in Text("Everyone in it stays on the team, in no group.") }
     }
 
-    private var bar: some View {
-        HStack(spacing: 10) {
-            Text(about).font(.ll(size: 14)).foregroundStyle(LL.muted).fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 0)
+    @ViewBuilder private var bar: some View {
+        Group {
             if kind == .agent, only == nil {
                 Menu("Add from…") {
                     Section("Templates") {
@@ -127,7 +125,7 @@ struct WFMembersView: View {
             HStack(spacing: 8) {
                 TextField("Group name", text: Binding(get: { naming?.name ?? "" }, set: { naming?.name = $0; naming?.problem = "" }),
                           prompt: Text(kind == .agent ? "Group name, e.g. Marketing or Finance" : "Group name, e.g. Staff or Trainers"))
-                    .textFieldStyle(.roundedBorder)
+                    .textFieldStyle(LLFieldStyle())
                     .frame(maxWidth: 320)
                     .onSubmit(saveName)
                     .onExitCommand { naming = nil }
@@ -219,7 +217,8 @@ struct WFMembersView: View {
 
     private func facts(_ member: WFMember) -> String {
         var parts = [member.role.isEmpty ? "No role" : member.role]
-        if member.isAgent { parts.append(member.modelLine) } else if !member.department.isEmpty { parts.append(member.department) }
+        if member.isAgent { parts.append(member.modelLine) }
+        if !member.department.isEmpty { parts.append(member.department) }
         parts.append(doc.member(member.managerId).map { "Reports to \($0.displayName)" } ?? "Top of the chart")
         return parts.joined(separator: "   ")
     }
