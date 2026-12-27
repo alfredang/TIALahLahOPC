@@ -5,6 +5,13 @@ import SwiftUI
 /// their activity ticks, and a composer with access, model, mic and Send.
 struct PanelChatView: View {
     @ObservedObject var chat: PanelChat
+    @ObservedObject private var attachments: ChatAttachments
+    @State private var dropping = false
+
+    init(chat: PanelChat) {
+        self.chat = chat
+        attachments = chat.attachments
+    }
 
     @ObservedObject private var voice = LahLahVoiceLink.shared
     @ObservedObject private var note = VoiceNote.shared
@@ -39,8 +46,16 @@ struct PanelChatView: View {
             voiceStatus
             composer
         }
+        .dropDestination(for: URL.self) { urls, _ in
+            attachments.add(urls.filter(\.isFileURL))
+            return true
+        } isTargeted: { dropping = $0 }
         .onAppear {
             focusRequest += 1
+            #if DEBUG
+            // `-debugAttach <file>` puts a file in the message box, for pictures.
+            if attachments.files.isEmpty, let file = UserDefaults.standard.string(forKey: "debugAttach") { attachments.add([URL(fileURLWithPath: file)]) }
+            #endif
             // Holding the right ⌥ key talks to the agent (Whisper, on this Mac).
             note.installKeyMonitor()
         }
@@ -144,6 +159,10 @@ struct PanelChatView: View {
 
     private var composer: some View {
         VStack(spacing: 4) {
+            if !attachments.files.isEmpty { AttachmentChips(files: attachments.files, remove: attachments.remove) }
+            if let problem = attachments.problem {
+                Text(problem).font(.ll(size: 12)).foregroundStyle(LL.danger).frame(maxWidth: .infinity, alignment: .leading)
+            }
             ZStack(alignment: .topLeading) {
                 if chat.draft.isEmpty {
                     Text(listening ? "Listening… say what to change" : "Ask for a change, or about your plan")
@@ -153,13 +172,14 @@ struct PanelChatView: View {
                         .allowsHitTesting(false)
                 }
                 PromptBox(text: $chat.draft, height: $boxHeight, focused: $boxFocused,
-                          focusRequest: focusRequest, submit: submit)
+                          focusRequest: focusRequest, submit: submit, attachments: attachments)
                     .frame(height: boxHeight)
                     .accessibilityLabel("Message to \(chat.agent.title)")
             }
             HStack(spacing: 6) {
                 PanelChatMenus(chat: chat)
                 Spacer(minLength: 0)
+                AttachButton(attachments: attachments)
                 mic
                 sendButton
             }
@@ -169,7 +189,7 @@ struct PanelChatView: View {
         .padding(.bottom, 6)
         .background(LL.card, in: RoundedRectangle(cornerRadius: 12))
         .overlay(RoundedRectangle(cornerRadius: 12)
-            .strokeBorder(boxFocused || listening ? LL.ember : LL.hairlineStrong, lineWidth: boxFocused || listening ? 1.5 : 1))
+            .strokeBorder(boxFocused || listening || dropping ? LL.ember : LL.hairlineStrong, lineWidth: boxFocused || listening || dropping ? 1.5 : 1))
         .padding(.horizontal, 10)
         .padding(.top, 8)
         .padding(.bottom, 10)
@@ -203,7 +223,7 @@ struct PanelChatView: View {
     /// LahLah Video's `.btn.cta`, always solid so it is easy to find. With an empty box it does
     /// nothing; `.disabled` would fade it until it can barely be read.
     private var sendButton: some View {
-        let ready = chat.running || !chat.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let ready = chat.running || !chat.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !attachments.files.isEmpty
         return Button {
             if chat.running { chat.stop() } else if ready { submit() }
         } label: {
@@ -265,9 +285,11 @@ private struct PanelMessageView: View {
     var body: some View {
         switch message.role {
         case .user:
-            Text(message.text)
-                .font(.ll(size: 13))
-                .textSelection(.enabled)
+            let sent = ChatAttachments.split(message.text)
+            VStack(alignment: .trailing, spacing: 6) {
+                Text(sent.text).font(.ll(size: 13)).textSelection(.enabled)
+                if !sent.files.isEmpty { AttachmentChips(files: sent.files) }
+            }
                 .padding(.horizontal, 11)
                 .padding(.vertical, 7)
                 .background(LL.select, in: RoundedRectangle(cornerRadius: 12))
@@ -330,6 +352,7 @@ private struct PromptBox: NSViewRepresentable {
     @Binding var focused: Bool
     var focusRequest: Int
     var submit: () -> Void
+    var attachments: ChatAttachments
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -346,6 +369,7 @@ private struct PromptBox: NSViewRepresentable {
         view.isVerticallyResizable = true
         view.autoresizingMask = .width
         view.textContainer?.widthTracksTextView = true
+        view.onPaste = { [attachments] in attachments.paste() }
         view.onFocus = { [coordinator = context.coordinator] in coordinator.setFocused($0) }
         let scroll = NSScrollView()
         scroll.drawsBackground = false
@@ -401,6 +425,7 @@ private struct PromptBox: NSViewRepresentable {
 
 private final class PromptTextView: NSTextView {
     var onFocus: ((Bool) -> Void)?
+    var onPaste: (() -> Bool)?
 
     override func becomeFirstResponder() -> Bool {
         let accepted = super.becomeFirstResponder()
@@ -415,10 +440,9 @@ private final class PromptTextView: NSTextView {
     }
 
     override func paste(_ sender: Any?) {
-        if let paths = AgentTerminalView.pastedPaths(from: .general) {
-            insertText(paths, replacementRange: selectedRange())
-        } else {
-            pasteAsPlainText(sender)
-        }
+        if onPaste?() != true { pasteAsPlainText(sender) }
     }
+
+    /// Files are for the panel around the box, which attaches them.
+    override var acceptableDragTypes: [NSPasteboard.PasteboardType] { [.string] }
 }

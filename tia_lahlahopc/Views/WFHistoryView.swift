@@ -43,7 +43,7 @@ struct WFHistoryView: View {
                     Text(workforce.store.doc.member(run.memberId)?.displayName ?? run.memberName).font(.ll(.callout, .bold)).fixedSize()
                     Text(WFLiveTeamView.short(run.input, 160)).font(.ll(.callout)).foregroundStyle(LL.muted).lineLimit(1)
                     Spacer(minLength: 8)
-                    Text("\(run.origin.capitalized) · \(run.startedAt.formatted(date: .abbreviated, time: .shortened))").font(.ll(.caption)).foregroundStyle(LL.faint).fixedSize()
+                    Text("\(WFRun.title(ofOrigin: run.origin)) · \(run.startedAt.formatted(date: .abbreviated, time: .shortened))").font(.ll(.caption)).foregroundStyle(LL.faint).fixedSize()
                 }
                 .contentShape(Rectangle())
             }

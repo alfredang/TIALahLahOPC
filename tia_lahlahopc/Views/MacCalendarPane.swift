@@ -15,6 +15,14 @@ struct MacCalendarPane: View {
     private var allAppointments: [PlannerItem]
 
     @Environment(\.modelContext) private var context
+    @Query(sort: \PlannerList.createdAt) private var allLists: [PlannerList]
+    /// The one list whose appointments are shown, by id. Empty shows all.
+    @AppStorage("calendar.list") private var listID = ""
+    @State private var naming: ListName?
+    @State private var deletingList: PlannerList?
+
+    /// The name being typed for a new list, or for one that is renamed.
+    private struct ListName: Identifiable { let id = UUID(); var list: PlannerList?; var text = "" }
 
     @AppStorage("calendar.mode") private var modeRaw = Mode.month.rawValue
     @AppStorage("calendar.showCompleted") private var showCompleted = true
@@ -44,8 +52,10 @@ struct MacCalendarPane: View {
     /// Dated appointments to show. Archived ones only when they were completed (and the
     /// toggle is on) — archived-but-not-done means removed (e.g. a duplicate), so never.
     private var appointments: [PlannerItem] {
-        allAppointments.filter { item in
+        let shown = shownList?.subtreeIDs
+        return allAppointments.filter { item in
             guard item.date != nil else { return false }
+            if let shown { guard let list = item.list, shown.contains(list.id) else { return false } }
             return !item.isArchived || (showCompleted && item.isDone)
         }
     }
@@ -138,7 +148,61 @@ struct MacCalendarPane: View {
         }
     }
 
+    /// The owner's own lists: every top-level list without a place of its own in the sidebar. The two empty ones that
+    /// older versions made ("Ideas" and "Updates", now pages) are left out.
+    private var ownLists: [PlannerList] {
+        let elsewhere = ([MacRootView.projectsRoot] + MacRootView.workforceRoots).map { $0.lowercased() }
+        return allLists.filter { list in
+            guard list.parent == nil, !elsewhere.contains(list.name.lowercased()) else { return false }
+            let isLeftOver = ["ideas", "updates"].contains(list.name.lowercased()) && (list.items ?? []).isEmpty && (list.children ?? []).isEmpty
+            return !isLeftOver
+        }
+    }
+    private var shownList: PlannerList? { ownLists.first { $0.id.uuidString == listID } }
+
+    private var listMenu: some View {
+        Menu {
+            Picker("List", selection: Binding(get: { shownList?.id.uuidString ?? "" }, set: { listID = $0 })) {
+                Text("All lists").tag("")
+                ForEach(ownLists) { Text($0.name).tag($0.id.uuidString) }
+            }
+            .pickerStyle(.inline).labelsHidden()
+            Divider()
+            if let list = shownList {
+                Button("Open “\(list.name)”") { MacCommands.shared.list = list.id }
+                Button("Rename…") { naming = ListName(list: list, text: list.name) }
+                Button("Delete…", role: .destructive) { deletingList = list }
+            }
+            Button("New list…") { naming = ListName() }
+        } label: { Text(shownList?.name ?? "All lists") }
+        .fixedSize()
+        .help("Show the appointments of one of your lists, or manage the lists")
+        .accessibilityIdentifier("calendar.list")
+        .alert(naming?.list == nil ? "New list" : "Rename list", isPresented: Binding(get: { naming != nil }, set: { if !$0 { naming = nil } }), presenting: naming) { now in
+            TextField("Name", text: Binding(get: { naming?.text ?? "" }, set: { naming?.text = $0 }))
+            Button(now.list == nil ? "Create" : "Rename") {
+                let name = (naming?.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !name.isEmpty else { return }
+                if let list = now.list { list.name = name } else {
+                    let list = PlannerList(name: name)
+                    context.insert(list)
+                    listID = list.id.uuidString
+                }
+                try? context.save()
+            }
+            Button("Cancel", role: .cancel) {}
+        }
+        .confirmationDialog("Delete the list \(deletingList?.name ?? "")?", isPresented: Binding(get: { deletingList != nil }, set: { if !$0 { deletingList = nil } }), presenting: deletingList) { list in
+            Button("Delete list", role: .destructive) {
+                listID = ""
+                context.delete(list)
+                try? context.save()
+            }
+        } message: { _ in Text("Its appointments and to-dos stay, in no list.") }
+    }
+
     @ViewBuilder private var headerControls: some View {
+        listMenu
         Toggle("Show completed", isOn: $showCompleted)
             .toggleStyle(.checkbox)
             .fixedSize()

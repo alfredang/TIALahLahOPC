@@ -430,7 +430,7 @@ struct WorkforceTests {
         // A run opens it under the agent's name, uses it, and closes it; without the other app it says so.
         final class Door: WFLocalConnectors {
             var opened: [String] = [], closed: [String] = []
-            func open(_ connector: WFConnector, for member: String) async throws -> (url: String, token: String) {
+            func open(_ connector: WFConnector, for member: String, onCall: @escaping @MainActor (WFToolCall, WFToolResult) -> Void) async throws -> (url: String, token: String) {
                 opened.append("\(connector.name) for \(member)")
                 return ("http://127.0.0.1:1/mcp", "t\(opened.count)")
             }

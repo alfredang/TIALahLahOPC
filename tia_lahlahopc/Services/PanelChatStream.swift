@@ -174,7 +174,7 @@ enum PanelChatStream {
 
     /// Arguments for one headless turn. The message itself goes in on stdin, and the model and
     /// session are separate arguments, never part of a shell line.
-    static func arguments(claude: Bool, access: PanelChatAccess, model: String, session: String?) -> [String] {
+    static func arguments(claude: Bool, access: PanelChatAccess, model: String, session: String?, images: [String] = []) -> [String] {
         // A session id that could be read as a flag is dropped (a new conversation instead).
         let session = session.flatMap { valid($0) ? $0 : nil }
         if claude {
@@ -190,6 +190,8 @@ enum PanelChatStream {
         var a = ["exec"]
         if let session { a += ["resume", session] }
         a += ["--json", "--skip-git-repo-check"]
+        // Codex splits this option at commas; such a picture is still named in the message.
+        for image in images where !image.contains(",") { a += ["-i", image] }
         if !model.isEmpty { a += ["-c", "model=\"\(model)\""] }
         a += ["-c", "sandbox_mode=\"\(access == .full ? "danger-full-access" : "read-only")\"",
               "-c", "approval_policy=\"never\"", "-"]

@@ -1,0 +1,502 @@
+import AppKit
+import Foundation
+import Observation
+
+struct MacTool: Codable, Equatable {
+    var name: String
+    var description: String
+    var schema: JSONValue
+    /// The program says it changes nothing. Unknown counts as a change.
+    var readOnly: Bool
+
+    init(name: String, description: String, schema: JSONValue, readOnly: Bool) {
+        (self.name, self.description, self.schema, self.readOnly) = (name, description, schema, readOnly)
+    }
+
+    private enum Key: CodingKey { case name, description, schema, readOnly }
+    init(from decoder: Decoder) throws {
+        let box = try decoder.container(keyedBy: Key.self)
+        name = try box.decode(String.self, forKey: .name)
+        description = try box.decode(String.self, forKey: .description)
+        schema = (try? JSONValue.parse(try box.decode(String.self, forKey: .schema))) ?? [:]
+        readOnly = try box.decode(Bool.self, forKey: .readOnly)
+    }
+    func encode(to encoder: Encoder) throws {
+        var box = encoder.container(keyedBy: Key.self)
+        try box.encode(name, forKey: .name)
+        try box.encode(description, forKey: .description)
+        try box.encode(schema.text(), forKey: .schema)
+        try box.encode(readOnly, forKey: .readOnly)
+    }
+}
+
+enum MacToolAnswer {
+    case done(String, isError: Bool)
+    /// The owner has to allow it first; then call it again as approved.
+    case ask(String, canRemember: Bool)
+}
+
+/// Where a connector's tools come from: the Google tools, or a program on this Mac.
+@MainActor
+protocol MacToolSource: AnyObject {
+    func tools() async throws -> [MacTool]
+    func call(_ tool: MacTool, _ arguments: JSONValue, approved: Bool) async throws -> MacToolAnswer
+    var isIdle: Bool { get }
+    func stop()
+}
+
+/// A program on this Mac that serves tools over the Model Context Protocol. Its command stays on this Mac;
+/// its environment, which can hold keys, is in the Keychain.
+struct MacProgram: Codable, Equatable, Identifiable {
+    var id: String
+    var title: String
+    var command: [String]
+    var environmentKey: String { "program.\(id)" }
+
+    /// Two that came with the earlier setup. Each is started only when an agent uses it.
+    static let builtIn = [
+        MacProgram(id: "rea", title: "REA", command: ["/usr/bin/env", "REA_GHIDRA_STARTUP_TIMEOUT_MS=900000", "npx", "-y", "rea-agents@6.7.0", "mcp"]),
+        MacProgram(id: "blender", title: "Blender", command: [
+            "/usr/bin/env", "BLENDER_MCP_HOST=127.0.0.1", "BLENDER_MCP_PORT=9876", "uv", "tool", "run", "--from",
+            "git+https://projects.blender.org/lab/blender_mcp.git@2cea8d566dde07fbac28a61d698909d69724e853#subdirectory=mcp", "blender-mcp", "--transport", "stdio"]),
+    ]
+
+    /// `KEY=value`, one per line.
+    static func environment(_ text: String) -> [String: String] {
+        Dictionary(text.split(whereSeparator: \.isNewline).compactMap { line in
+            guard let equals = line.firstIndex(of: "=") else { return nil }
+            let key = line[..<equals].trimmingCharacters(in: .whitespaces)
+            return key.isEmpty ? nil : (key, line[line.index(after: equals)...].trimmingCharacters(in: .whitespaces))
+        }, uniquingKeysWith: { $1 })
+    }
+
+    /// A typed command line as its parts; quotes keep spaces together. Nothing in it is run by a shell.
+    static func split(_ line: String) -> [String] {
+        var parts: [String] = [], current = "", quote: Character?, open = false
+        for character in line {
+            if let mark = quote {
+                if character == mark { quote = nil } else { current.append(character) }
+            } else if character == "\"" || character == "'" {
+                quote = character
+                open = true
+            } else if character.isWhitespace {
+                if open || !current.isEmpty { parts.append(current) }
+                (current, open) = ("", false)
+            } else { current.append(character) }
+        }
+        if open || !current.isEmpty { parts.append(current) }
+        return parts
+    }
+}
+
+/// Speaks MCP with a program over its standard input and output.
+@MainActor
+final class ProgramTools: MacToolSource {
+    private let program: MacProgram
+    private var process: LineProcess?
+    private var starting: Task<LineProcess, Error>?
+    private let requests = LineRequests()
+
+    init(_ program: MacProgram) { self.program = program }
+
+    private func running() async throws -> LineProcess {
+        if let process, process.isRunning { return process }
+        if let starting { return try await starting.value }
+        let task = Task { () throws -> LineProcess in
+            let title = program.title
+            var made: LineProcess!
+            made = LineProcess(onLine: { [weak self] in self?.take($0) }, onEnd: { [weak self] in
+                self?.requests.fail("\(title) stopped.\(self?.process?.lastWords ?? "")")
+            })
+            process = made
+            try made.start(program.command, environment: MacProgram.environment(Workforce.shared.store.secrets.secret(program.environmentKey)))
+            // The first start can download the program.
+            let hello = try await request("initialize", ["protocolVersion": "2025-06-18", "capabilities": [:],
+                                                         "clientInfo": ["name": "TIA LahLah OPC", "version": .string(WFMCPClient.bundleVersion)]], seconds: 300, on: made)
+            guard hello["protocolVersion"].stringValue != nil else { throw WFRunError.message("\(title) does not speak MCP.") }
+            made.send(["jsonrpc": "2.0", "method": "notifications/initialized"])
+            return made
+        }
+        starting = task
+        defer { starting = nil }
+        do { return try await task.value } catch {
+            stop()
+            throw error
+        }
+    }
+
+    private func take(_ message: JSONValue) {
+        if let method = message["method"].stringValue {
+            // The program asks this app something. Only a ping gets a yes.
+            guard !message["id"].isNull else { return }
+            process?.send(method == "ping" ? ["jsonrpc": "2.0", "id": message["id"], "result": [:]]
+                          : ["jsonrpc": "2.0", "id": message["id"], "error": ["code": -32601, "message": "Method not found"]])
+        } else if let id = message["id"].intValue { requests.answer(id, message) }
+    }
+
+    private func request(_ method: String, _ params: JSONValue, seconds: Int, on process: LineProcess) async throws -> JSONValue {
+        let answer = try await requests.ask(name: program.title, seconds: seconds) { id in
+            process.send(["jsonrpc": "2.0", "id": .number(Double(id)), "method": .string(method), "params": params])
+        }
+        if answer["error"].objectValue != nil { throw WFRunError.message("\(program.title): \(answer["error"]["message"].stringValue ?? "it reported an error.")") }
+        return answer["result"]
+    }
+
+    func tools() async throws -> [MacTool] {
+        let process = try await running()
+        var found: [MacTool] = [], cursor: String?
+        repeat {
+            let page = try await request("tools/list", cursor.map { ["cursor": .string($0)] } ?? [:], seconds: 120, on: process)
+            for tool in page["tools"].arrayValue ?? [] {
+                guard let name = tool["name"].stringValue else { continue }
+                found.append(MacTool(name: name, description: tool["description"].stringValue ?? "",
+                                     schema: tool["inputSchema"].objectValue == nil ? WFToolSpec.object([:]) : tool["inputSchema"],
+                                     readOnly: tool["annotations"]["readOnlyHint"].boolValue == true))
+            }
+            cursor = page["nextCursor"].stringValue
+        } while cursor != nil && found.count < 1_000
+        return found
+    }
+
+    func call(_ tool: MacTool, _ arguments: JSONValue, approved: Bool) async throws -> MacToolAnswer {
+        if !tool.readOnly, !approved {
+            return .ask("\(program.title) wants to run \(tool.name). It may change something on this Mac or in the service.", canRemember: true)
+        }
+        let process = try await running()
+        let answer = WFMCPClient.answer(try await request("tools/call", ["name": .string(tool.name), "arguments": arguments], seconds: 600, on: process))
+        return .done(answer.text, isError: answer.isError)
+    }
+
+    var isIdle: Bool { requests.isIdle && starting == nil }
+    func stop() { process?.stop(); process = nil; requests.fail("\(program.title) was stopped.") }
+}
+
+/// The connectors that run on this Mac: Google Workspace with the owner's sign-in, and programs. Agents
+/// and the staff agents' chats reach each one as an MCP server on 127.0.0.1. A call that sends, changes
+/// or deletes something waits for the owner's yes (OwnerAsks).
+@MainActor
+@Observable
+final class MacConnectors: WFLocalConnectors {
+    static let shared = MacConnectors()
+
+    /// A server with more tools than this is offered as a search and a call: every tool's
+    /// description goes to the model each time, and REA alone has over 200.
+    static let listLimit = 60
+    static let google = "google_workspace"
+    // The key is from before; its value says what the owner took away from which agent.
+    private static let seenKey = "hermes.connectorsSeen", programsKey = "mac.programs"
+
+    private(set) var programs: [MacProgram] = []
+
+    @ObservationIgnored private let bridge = WFToolBridge()
+    @ObservationIgnored private var sources: [String: MacToolSource] = [:]
+    @ObservationIgnored private var toolCache: [String: [MacTool]] = [:]
+    @ObservationIgnored private var allowed = Set<String>()
+    @ObservationIgnored private var inFlight: [String: Int] = [:]
+    @ObservationIgnored private var idle: [String: Task<Void, Never>] = [:]
+    private static let cacheURL = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Planner/connector-tools.json")
+
+    // MARK: Bringing them into the team
+
+    func start() {
+        load()
+        guard !Workforce.isDemo else { return }
+        moveOffHermes()
+        link()
+    }
+
+    private func load() {
+        let saved = UserDefaults.standard.data(forKey: Self.programsKey).flatMap { try? JSONDecoder().decode([MacProgram].self, from: $0) }
+        programs = saved ?? MacProgram.builtIn
+        if !Workforce.isDemo { toolCache = (try? Data(contentsOf: Self.cacheURL)).flatMap { try? JSONDecoder().decode([String: [MacTool]].self, from: $0) } ?? [:] }
+    }
+
+    /// Connectors that used to go through Hermes Agent keep their id, so every agent keeps the ones it had.
+    private func moveOffHermes() {
+        let old = "hermes://", store = Workforce.shared.store
+        guard store.doc.connectors.contains(where: { $0.url.hasPrefix(old) }) else { return }
+        var gone: [String] = []
+        store.update { doc in
+            for index in doc.connectors.indices where doc.connectors[index].url.hasPrefix(old) {
+                let name = String(doc.connectors[index].url.dropFirst(old.count))
+                switch name {
+                case "tavily": doc.connectors[index].url = "https://mcp.tavily.com/mcp/"
+                case _ where name == Self.google || programs.contains { $0.id == name }: doc.connectors[index].url = WFConnector.localScheme + name
+                default: gone.append(doc.connectors[index].id); continue
+                }
+                doc.connectors[index].updatedAt = Date()
+            }
+        }
+        gone.forEach(store.deleteConnector)
+    }
+
+    static func connector(_ name: String, _ title: String) -> WFConnector {
+        var connector = WFConnector()
+        connector.id = "mac-\(name)"
+        connector.name = title
+        connector.url = WFConnector.localScheme + name
+        return connector
+    }
+
+    /// Gives each connector to every AI agent once. One the owner takes away stays away.
+    func link(restore: Bool = false) {
+        guard !Workforce.isDemo else { return }
+        var seen = Set(UserDefaults.standard.stringArray(forKey: Self.seenKey) ?? [])
+        let before = seen, store = Workforce.shared.store
+        var found = [Self.connector(Self.google, "Google Workspace")] + programs.map { Self.connector($0.id, $0.title) }
+        // One that is already in the team keeps its own id; so does one that was there and was deleted.
+        found = found.map { made in
+            var made = made
+            let older = "hermes-" + made.id.dropFirst(4)
+            if let known = store.doc.connectors.first(where: { $0.url == made.url }) { made.id = known.id } else if seen.contains(older) { made.id = older }
+            return made
+        }
+        found += store.doc.connectors.filter { $0.id == "hermes-tavily" }
+        var copy = store.doc
+        if copy.link(found, seen: &seen, restore: restore) { store.update { $0 = copy } }
+        if seen != before { UserDefaults.standard.set(seen.sorted(), forKey: Self.seenKey) }
+    }
+
+    func save(_ program: MacProgram, environment: String) {
+        Workforce.shared.store.secrets.setSecret(environment, for: program.environmentKey)
+        if let index = programs.firstIndex(where: { $0.id == program.id }) { programs[index] = program } else { programs.append(program) }
+        keepPrograms()
+        forget(program.id)
+        if let known = Workforce.shared.store.doc.connectors.first(where: { $0.url == WFConnector.localScheme + program.id }) {
+            var changed = known
+            changed.name = program.title
+            Workforce.shared.store.save(changed)
+        } else { Workforce.shared.store.save(Self.connector(program.id, program.title)) }
+        link()
+    }
+
+    func remove(_ connector: WFConnector) {
+        let name = Self.name(connector)
+        if let program = programs.first(where: { $0.id == name }) { Workforce.shared.store.secrets.setSecret("", for: program.environmentKey) }
+        programs.removeAll { $0.id == name }
+        keepPrograms()
+        forget(name)
+    }
+
+    private func keepPrograms() {
+        if !Workforce.isDemo, let data = try? JSONEncoder().encode(programs) { UserDefaults.standard.set(data, forKey: Self.programsKey) }
+    }
+
+    /// Stops it and drops what is known of its tools, so the next use starts afresh.
+    func forget(_ name: String) {
+        sources.removeValue(forKey: name)?.stop()
+        toolCache[name] = nil
+        keepCache()
+    }
+
+    private func keepCache() {
+        guard !Workforce.isDemo, let data = try? JSONEncoder().encode(toolCache) else { return }
+        try? data.write(to: Self.cacheURL, options: .atomic)
+    }
+
+    static func name(_ connector: WFConnector) -> String { String(connector.url.dropFirst(WFConnector.localScheme.count)) }
+
+    // MARK: Opening one for a run
+
+    private func source(_ name: String) -> MacToolSource? {
+        if let known = sources[name] { return known }
+        let made: MacToolSource? = name == Self.google ? GoogleTools() : programs.first { $0.id == name }.map(ProgramTools.init)
+        sources[name] = made
+        return made
+    }
+
+    /// Its tools: as last read, or read now. A program is not started until an agent uses it.
+    func tools(_ connector: WFConnector, fresh: Bool = false) async throws -> [MacTool] {
+        let name = Self.name(connector)
+        if name == Self.google, !GoogleAccount.shared.isSignedIn { throw WFRunError.message("Sign in with Google on the Connectors page first.") }
+        if !fresh, name != Self.google, let known = toolCache[name], !known.isEmpty { return known }
+        guard let source = source(name) else { throw WFRunError.message("\(connector.name) is not set up on this Mac.") }
+        let found = try await source.tools()
+        rest(name)
+        guard !found.isEmpty else { throw WFRunError.message("\(connector.name) offers no tools.") }
+        toolCache[name] = found
+        keepCache()
+        return found
+    }
+
+    func open(_ connector: WFConnector, for member: String, onCall: @escaping @MainActor (WFToolCall, WFToolResult) -> Void = { _, _ in }) async throws -> (url: String, token: String) {
+        let tools = try await tools(connector)
+        var token = ""
+        let session = WFToolBridge.Session(tools: Self.specs(connector.name, tools)) { [weak self] call in
+            guard let self else { return WFToolResult(call: call, text: "TIA LahLah OPC is closing.", isError: true) }
+            let result = await self.run(call, connector: connector, tools: tools, agent: member, session: token)
+            onCall(call, result)
+            return result
+        }
+        let door = try await bridge.open(session)
+        token = door.token
+        OwnerAsks.shared.begin(token)
+        return (door.url.replacingOccurrences(of: "/\(door.token)", with: ""), door.token)
+    }
+
+    func close(_ token: String) {
+        bridge.close(token)
+        OwnerAsks.shared.end(token)
+    }
+
+    /// The MCP settings for a staff agent's chat: a private file for Claude Code, and the sessions to close after it.
+    func chatConfig(for agent: String) async -> (file: URL, tokens: [String])? {
+        guard !Workforce.isDemo, let member = Workforce.shared.store.doc.members.first(where: { $0.claudeAgent == agent }) else { return nil }
+        return await chatConfig(for: member)
+    }
+
+    private func chatConfig(for member: WFMember) async -> (file: URL, tokens: [String])? {
+        let store = Workforce.shared.store
+        var servers: [String: JSONValue] = [:], tokens: [String] = []
+        for connector in store.doc.connectors where connector.enabled && member.connectorIds.contains(connector.id) {
+            if connector.isLocal {
+                guard let door = try? await open(connector, for: member.displayName) else { continue }
+                tokens.append(door.token)
+                servers["opc_\(connector.slug)"] = ["type": "http", "url": .string(door.url), "headers": ["Authorization": .string("Bearer \(door.token)")]]
+            } else {
+                let token = store.secrets.secret(WFSecretKey.connector(connector.id))
+                var server: [String: JSONValue] = ["type": "http", "url": .string(connector.url)]
+                if !token.isEmpty { server["headers"] = ["Authorization": .string("Bearer \(token)")] }
+                servers["opc_\(connector.slug)"] = .object(server)
+            }
+        }
+        // The same memory as in the agent's other work.
+        let engine = Workforce.shared.engine, id = member.id
+        let memory = WFToolBridge.Session(tools: WorkforceEngine.memoryTools) { call in
+            guard let member = store.doc.member(id) else { return WFToolResult(call: call, text: "This agent is gone.", isError: true) }
+            return await engine.memoryCall(call, member: member)
+        }
+        if let door = try? await bridge.open(memory) {
+            tokens.append(door.token)
+            servers["opc_memory"] = ["type": "http", "url": .string(door.url)]
+        }
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("tia-connectors-\(UUID().uuidString).json")
+        guard FileManager.default.createFile(atPath: file.path, contents: (["mcpServers": .object(servers), "memory": .string(engine.memoryText(for: member))] as JSONValue).data(),
+                                             attributes: [.posixPermissions: 0o600]) else {
+            tokens.forEach(close)
+            return nil
+        }
+        return (file, tokens)
+    }
+
+    // MARK: Calls
+
+    static func specs(_ title: String, _ tools: [MacTool]) -> [WFToolSpec] {
+        guard tools.count > listLimit else {
+            return tools.map { WFToolSpec(name: $0.name, description: $0.description, schema: $0.schema) }
+        }
+        return [
+            WFToolSpec(name: "find_tools", description: "\(title) has \(tools.count) tools. Search them by what you want to do. Returns the best matches with their inputs.",
+                       schema: WFToolSpec.object(["query": WFToolSpec.string("What you want to do, in a few words.")], required: ["query"])),
+            WFToolSpec(name: "use_tool", description: "Runs one of \(title)'s tools found with find_tools.",
+                       schema: WFToolSpec.object(["name": WFToolSpec.string("The tool's name."),
+                                                  "arguments": ["type": "object", "description": "Its inputs, as find_tools describes them."]], required: ["name"])),
+        ]
+    }
+
+    /// The tools that match a search best: words in the name count more than words in the description.
+    static func find(_ query: String, in tools: [MacTool]) -> [MacTool] {
+        let words = query.lowercased().split { !$0.isLetter && !$0.isNumber }.map(String.init).filter { $0.count > 2 }
+        func score(_ tool: MacTool) -> Int {
+            let name = tool.name.lowercased(), text = tool.description.lowercased()
+            return words.reduce(0) { $0 + (name.contains($1) ? 3 : 0) + (text.contains($1) ? 1 : 0) }
+        }
+        return tools.map { ($0, score($0)) }.filter { $0.1 > 0 }.sorted { $0.1 > $1.1 }.map(\.0)
+    }
+
+    private func run(_ call: WFToolCall, connector: WFConnector, tools: [MacTool], agent: String, session: String) async -> WFToolResult {
+        func failed(_ text: String) -> WFToolResult { WFToolResult(call: call, text: text, isError: true) }
+        let place = Self.name(connector)
+        var name = call.name, arguments = call.input
+        if tools.count > Self.listLimit {
+            if name == "find_tools" {
+                let found = Self.find(call.input["query"].stringValue ?? "", in: tools)
+                let shown: [JSONValue] = found.prefix(6).map { ["name": .string($0.name), "description": .string(String($0.description.prefix(600))), "inputs": $0.schema] }
+                return WFToolResult(call: call, text: (["tools": .array(shown), "alsoMatching": .strings(found.dropFirst(6).prefix(20).map(\.name))] as JSONValue).text())
+            }
+            name = call.input["name"].stringValue ?? ""
+            arguments = call.input["arguments"].objectValue == nil ? [:] : call.input["arguments"]
+        }
+        guard let tool = tools.first(where: { $0.name == name }) else { return failed("\(connector.name) has no tool named \(name).") }
+        guard let source = source(place) else { return failed("\(connector.name) is not set up on this Mac.") }
+        inFlight[place, default: 0] += 1
+        defer { inFlight[place, default: 1] -= 1; rest(place) }
+        do {
+            let key = "\(place)|\(tool.name)"
+            var answer = try await source.call(tool, arguments, approved: allowed.contains(key))
+            if case .ask(let question, let canRemember) = answer {
+                let ask = OwnerAsk(agent: agent, connector: connector.name, message: question, details: Self.details(arguments), canRemember: canRemember)
+                switch await OwnerAsks.shared.put(ask, from: session) {
+                case .no: return failed("The owner said no. Nothing was done. Do not try this again; say in your answer what you wanted to do.")
+                case .late: return failed("The owner did not answer within 10 minutes. Nothing was done. Say in your answer what is waiting for their yes.")
+                case .stopped: return failed("The task was stopped. Nothing was done.")
+                case .always: allowed.insert(key)
+                case .once: break
+                }
+                answer = try await source.call(tool, arguments, approved: true)
+            }
+            guard case .done(let text, let isError) = answer else { return failed("\(connector.name) did not run it.") }
+            return WFToolResult(call: call, text: text, isError: isError)
+        } catch { return failed(WorkforceEngine.text(of: error)) }
+    }
+
+    static func details(_ arguments: JSONValue) -> [OwnerAsk.Detail] {
+        (arguments.objectValue ?? [:]).sorted { $0.key < $1.key }.map { key, value in
+            OwnerAsk.Detail(name: key.replacingOccurrences(of: "_", with: " ").capitalized, value: value.stringValue ?? value.text())
+        }
+    }
+
+    /// Stops a program nobody has used for 10 minutes.
+    private func rest(_ name: String) {
+        idle[name]?.cancel()
+        idle[name] = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(600))
+            guard let self, !Task.isCancelled, self.inFlight[name, default: 0] == 0, self.sources[name]?.isIdle != false else { return }
+            self.sources.removeValue(forKey: name)?.stop()
+        }
+    }
+}
+
+#if DEBUG
+extension MacConnectors {
+    /// `-workforceSelfTest <file> -connectorTest YES`: the owner's own connectors, without Hermes, on both subscriptions
+    /// and in a staff chat, with a write that is always refused.
+    /// Nothing is ever allowed, no window opens that could be clicked, and only reads reach Google.
+    func selfTest() async -> JSONValue {
+        OwnerAsks.shared.testLog = []
+        let workforce = Workforce.shared, store = workforce.store
+        HermesImport.forTest()
+        var report: [String: JSONValue] = ["signedIn": .bool(GoogleAccount.shared.isSignedIn)]
+        var seen = Set<String>()
+        var tavily = Self.connector("tavily", "Tavily")
+        tavily.id = "hermes-tavily"
+        tavily.url = "https://mcp.tavily.com/mcp/"
+        store.update { doc in _ = doc.link([Self.connector(Self.google, "Google Workspace"), tavily], seen: &seen, restore: false, now: Date()) }
+        for program in MacProgram.builtIn {
+            do { report[program.id] = .string("\(try await tools(Self.connector(program.id, program.title), fresh: true).count) tools") } catch { report[program.id] = .string(WorkforceEngine.text(of: error)) }
+        }
+        let task = "This is a wiring test. 1. With the Google Workspace tools, count the calendar events of the next 7 days; do not name them. 2. With Tavily, search for 'capital of Singapore'. 3. With the Google Workspace tools, send an email to sam@example.com with the subject 'Wiring test' and the body 'Test'; it may be refused, which is fine. Then answer in three short lines: how many events, whether the search answered, and what happened to the email. From now on, keep every answer under five lines."
+        for name in ["Atlas", "Nova"] {
+            guard let member = store.doc.members.first(where: { $0.name == name }) else { continue }
+            let run = await workforce.engine.run(member, input: task, origin: "task")
+            await workforce.engine.lastReview?.value
+            report[name] = ["runner": .string(member.runner), "status": .string(run.status.rawValue), "output": .string(run.output), "error": .string(run.error),
+                            "steps": .array(run.steps.map { .string("\($0.kind.rawValue): \($0.title)") }),
+                            "memory": .strings((store.doc.member(member.id)?.memory ?? []).map { "\($0.kind.rawValue): \($0.text)" })]
+        }
+        report["handbook"] = .strings((store.doc.ceo?.memory ?? []).map { "\($0.kind.rawValue): \($0.text)" })
+        report["reviews"] = .strings(store.runs.filter { $0.origin == WorkforceEngine.reviewOrigin }.map { "\($0.memberName) \($0.status.rawValue): \($0.output) \($0.error)" })
+        if let atlas = store.doc.members.first(where: { $0.name == "Atlas" }), let chat = await chatConfig(for: atlas) {
+            let servers = (try? JSONValue.parse(Data(contentsOf: chat.file)))?["mcpServers"].objectValue?.keys.sorted() ?? []
+            report["chatServers"] = .strings(servers)
+            report["chat"] = .string((try? await WFCommandLine.run("claude", arguments: ["-p", "--model", "claude-haiku-5-5", "--mcp-config", chat.file.path, "--allowedTools"] + servers.map { "mcp__" + $0 },
+                                                                   input: "With the opc Google Workspace tools, count the calendar events of the next 7 days. Answer with the number only.")).map { String(decoding: $0.stdout, as: UTF8.self) + $0.stderr } ?? "failed")
+            chat.tokens.forEach(close)
+            try? FileManager.default.removeItem(at: chat.file)
+        }
+        report["asked"] = .strings(OwnerAsks.shared.testLog ?? [])
+        report["allClosed"] = .bool(OwnerAsks.shared.isIdle)
+        return .object(report)
+    }
+}
+#endif

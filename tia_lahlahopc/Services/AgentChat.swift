@@ -67,8 +67,8 @@ final class AgentChat: ObservableObject {
         isReplying = true
         isOpening = true
         Task {
-            // Hermes' connectors, for this answer only.
-            let connectors = await HermesConnectors.shared.chatConfig(for: agentID)
+            // The agent's connectors and memory, for this answer only.
+            let connectors = await MacConnectors.shared.chatConfig(for: agentID)
             isOpening = false
             launch(message, connectors: connectors)
         }
@@ -77,7 +77,7 @@ final class AgentChat: ObservableObject {
     private func launch(_ message: AgentChatMessage, connectors: (file: URL, tokens: [String])?) {
         func closeConnectors() {
             guard let connectors else { return }
-            connectors.tokens.forEach(HermesConnectors.shared.close)
+            connectors.tokens.forEach(MacConnectors.shared.close)
             try? FileManager.default.removeItem(at: connectors.file)
         }
         let requests = root.appendingPathComponent("chats/requests", isDirectory: true)

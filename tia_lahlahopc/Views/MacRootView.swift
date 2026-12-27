@@ -10,7 +10,7 @@ enum SidebarItem: String, CaseIterable, Identifiable, Hashable {
     // Smart lists
     case all, today, scheduled, pinned, todos, appointments, pages, goals, ideas
     // Browse
-    case calendar, jobs, company, human, agent, work, orgChart, connectors, skills, updates, logs, archive
+    case calendar, jobs, company, human, agent, work, orgChart, connectors, skills, channels, updates, logs, archive
     // Support
     case settings, feedback, about
 
@@ -24,7 +24,7 @@ enum SidebarItem: String, CaseIterable, Identifiable, Hashable {
         case .pinned:       return "Pinned"
         case .todos:        return "To-Dos"
         case .appointments: return "Appointments"
-        case .pages:        return "Pages"
+        case .pages:        return "All documents"
         case .goals:        return "Goals"
         case .ideas:        return "Ideas"
         case .calendar:     return "Calendar"
@@ -36,6 +36,7 @@ enum SidebarItem: String, CaseIterable, Identifiable, Hashable {
         case .company:      return "Company profile"
         case .connectors:   return "Connectors"
         case .skills:       return "Skills"
+        case .channels:     return "Channels"
         case .updates:      return "Updates"
         case .logs:         return "Logs"
         case .archive:      return "Archive"
@@ -65,6 +66,7 @@ enum SidebarItem: String, CaseIterable, Identifiable, Hashable {
         case .company:      return "building-2"
         case .connectors:   return "cable"
         case .skills:       return "sparkles"
+        case .channels:     return "message-square"
         case .updates:      return "newspaper"
         case .logs:         return "scroll-text"
         case .archive:      return "archive"
@@ -75,7 +77,8 @@ enum SidebarItem: String, CaseIterable, Identifiable, Hashable {
     }
 
     /// The sidebar has LahLah OPC's sections, Company, Workforce, Plugins and Schedules, then this
-    /// Mac's own: Projects, My Lists and More (see `MacRootView.sidebarList`). Pages, Goals and
+    /// Mac's own Projects (see `MacRootView.sidebarList`). The owner's other lists are a filter on the
+    /// Calendar; all documents, logs, feedback and About open from Settings. Pages, Goals and
     /// Ideas stay out of the work lists, so they never inflate the To-Do or Pinned counts. Not
     /// offered, but kept for `-debugSidebar`: `.todos` (duplicated To-Do) and `.scheduled` (Upcoming:
     /// the same appointments as Appointments, which groups them by day).
@@ -155,6 +158,7 @@ struct MacRootView: View {
     /// Who "I" am, for the assigned-to filter (shared with the planner pane and iPhone app).
     @AppStorage("sidebar.humanFolded") private var humanFolded = false
     @AppStorage("sidebar.agentFolded") private var agentFolded = false
+    @AppStorage("sidebar.folded") private var foldedCategoriesRaw = ""
     @AppStorage("ownerName") private var ownerName = "Alfred"
     /// Colours the folders under ATO PROJECTS (see `ATOStatus`).
     @AppStorage(ATOStatus.storageKey) private var atoStatusRaw = ""
@@ -200,23 +204,8 @@ struct MacRootView: View {
         setExpanded(set)
     }
 
-    /// Lists that can actually collapse — only those with sub-lists.
-    private var collapsibleListIDs: [UUID] {
-        lists.filter { !($0.children ?? []).isEmpty }.map(\.id)
-    }
-
-    /// True when at least one parent list is still expanded (so "Collapse All" has work).
-    private var hasExpandedLists: Bool {
-        let expanded = expandedLists
-        return collapsibleListIDs.contains { expanded.contains($0) }
-    }
-
     private func collapseAllLists() {
         expandedListsRaw = ""
-    }
-
-    private func expandAllLists() {
-        setExpanded(Set(collapsibleListIDs))
     }
 
     private func openWorkforce(_ list: PlannerList) {
@@ -248,7 +237,7 @@ struct MacRootView: View {
     @State private var renamingList: PlannerList?
     @State private var renameText = ""
 
-    /// Whether the Hermes agent terminal panel is shown. Shared with the View-menu command
+    /// Whether the AI assistant panel is shown. Shared with the View-menu command
     /// in `PlannerMacApp` through UserDefaults; defaults to visible so the agent auto-starts.
     @AppStorage("hermesPanelVisible") private var hermesVisible = true
 
@@ -262,7 +251,7 @@ struct MacRootView: View {
     @Query(sort: \PlannerList.createdAt)
     private var lists: [PlannerList]
 
-    /// User-adjustable width of the Hermes panel (drag its left edge). Persisted.
+    /// User-adjustable width of the assistant panel (drag its left edge). Persisted.
     @AppStorage("hermesPanelWidth") private var hermesPanelWidth = 400.0
     @State private var panelDragStartWidth: CGFloat?
     @State private var dividerHovered = false
@@ -325,6 +314,11 @@ struct MacRootView: View {
             MacCommands.shared.page = nil
             selection = .category(page)
         }
+        .onChange(of: MacCommands.shared.list, initial: true) {
+            guard let list = MacCommands.shared.list else { return }
+            MacCommands.shared.list = nil
+            selection = .userList(list)
+        }
         .onChange(of: MacCommands.shared.planner, initial: true) {
             if MacCommands.shared.planner != nil, !showsPlannerPane { selection = .category(.all) }
         }
@@ -338,7 +332,7 @@ struct MacRootView: View {
                 selection = .category(.calendar)
             }
         }
-        // Hermes agent bridge: keep the workspace + JSON snapshot current, and execute the
+        // Agent bridge: keep the workspace + JSON snapshot current, and execute the
         // planner:// commands the agent issues from the terminal panel (see HermesBridge).
         .task {
             // Start with every sub-list tucked away; expand by chevron as needed.
@@ -366,8 +360,10 @@ struct MacRootView: View {
                let list = lists.first(where: { $0.name.caseInsensitiveCompare(name) == .orderedSame }) {
                 selection = .userList(list.id)
             }
-            // `-debugHermesAsk YES` shows the question an agent's write asks.
-            if UserDefaults.standard.bool(forKey: "debugHermesAsk") { HermesConnectors.shared.showSampleAsk() }
+            // `-debugOwnerAsk YES` shows the question an agent's write asks.
+            if UserDefaults.standard.bool(forKey: "debugOwnerAsk") { OwnerAsks.shared.showSample() }
+            // `-debugChannels YES` shows made-up phone chats on the Channels page.
+            if UserDefaults.standard.bool(forKey: "debugChannels") { AgentChannels.shared.showSample() }
             #endif
             WhatsAppReminders.shared.start(context: context)
         }
@@ -378,9 +374,9 @@ struct MacRootView: View {
         }
     }
 
-    // MARK: - Detail + Hermes terminal layout
+    // MARK: - Detail + assistant layout
 
-    /// The detail pane with the Hermes terminal beside it. Adaptive: on a roomy window the
+    /// The detail pane with the assistant beside it. Adaptive: on a roomy window the
     /// panel docks to the right with a draggable divider; on a narrow window it slides OVER
     /// the content (sheet style, tap the scrim to dismiss) so nothing gets squeezed or
     /// clipped. All widths are clamped to the available space.
@@ -427,7 +423,7 @@ struct MacRootView: View {
         }
     }
 
-    /// Visible column divider between the item list and the Hermes panel — drag to resize
+    /// Visible column divider between the item list and the assistant panel — drag to resize
     /// the columns (the width persists), highlights on hover with a grab handle. Mouse
     /// handling is AppKit-based (`PanelResizeHandle`): a SwiftUI DragGesture here loses
     /// events to the neighbouring AppKit terminal view.
@@ -518,18 +514,18 @@ struct MacRootView: View {
     private var sidebarList: some View {
         List(selection: $selection) {
             // Worked out once per render, not once per row. Projects and the two workforce trees get
-            // their own places; My Lists holds the rest. Drags map back onto `allRows` (moveRows).
+            // their own places. Drags map back onto `allRows` (moveRows).
             let collapsed = sidebarCollapsed
             let counts = subtreeActiveCounts
             let allRows = ListHierarchy.rows(lists, collapsed: collapsed)
-            Section {
+            category("Company") {
                 categoryRow(.company)
                 // The agents' reports (Morning Brief etc.), opened in the page window.
                 categoryRow(.updates, count: todaysUpdates)
                 categoryRow(.goals, count: count(for: .goals))
                 categoryRow(.ideas, count: count(for: .ideas))
-            } header: { sectionHeader("Company") }
-            Section {
+            }
+            category("Workforce") {
                 // Each page has everyone of its kind; under it, this company's own lists, then the
                 // groups made on that page.
                 foldingRow(.human, isFolded: $humanFolded)
@@ -545,71 +541,29 @@ struct MacRootView: View {
                 }
                 categoryRow(.orgChart)
                 categoryRow(.work, count: runningTasks)
-            } header: { sectionHeader("Workforce") }
-            Section {
+            }
+            category("Plugins") {
                 categoryRow(.connectors)
                 categoryRow(.skills)
-            } header: { sectionHeader("Plugins") }
-            Section {
+                categoryRow(.channels)
+            }
+            category("Schedules") {
                 ForEach(SidebarItem.schedules) { item in
                     categoryRow(item, count: item == .jobs ? 0 : item == .calendar ? upcomingAppointmentCount
                                 : item == .archive ? archivedItems.count : count(for: item))
                 }
-            } header: { sectionHeader("Schedules") }
+            }
             if let projects = rootList(Self.projectsRoot) {
                 let tree = Array(treeRows(projects, in: allRows).dropFirst())
-                Section {
-                    // The Projects folder's sub-lists sit directly under the header, one level up;
-                    // the folder itself has no row.
+                // The Projects folder's sub-lists sit directly under the header, one level up;
+                // the folder itself has no row.
+                category("Projects", add: ("New project folder", { startNewList(under: projects) })) {
                     ForEach(tree) { row in
                         listRows(row, depth: row.depth - 1, collapsed: collapsed, counts: counts)
                     }
                     .onMove { moveRows(tree, in: allRows, from: $0, to: $1) }
-                } header: {
-                    HStack(spacing: 0) {
-                        sectionHeader("Projects")
-                        Spacer(minLength: 0)
-                        headerButton("plus", "New project folder") { startNewList(under: projects) }
-                    }
                 }
             }
-            Section {
-                let mine = myListRows(allRows)
-                ForEach(mine) { row in
-                    listRows(row, depth: row.depth, collapsed: collapsed, counts: counts)
-                }
-                .onMove { moveRows(mine, in: allRows, from: $0, to: $1) }
-            } header: {
-                HStack(spacing: 0) {
-                    sectionHeader("My Lists")
-                    Spacer(minLength: 0)
-                    // One control that flips between collapsing and expanding every group.
-                    if !collapsibleListIDs.isEmpty {
-                        headerButton(hasExpandedLists ? "chevrons-down-up" : "chevrons-up-down",
-                                     hasExpandedLists ? "Collapse all lists" : "Expand all lists") {
-                            withAnimation(.easeInOut(duration: 0.15)) {
-                                if hasExpandedLists { collapseAllLists() } else { expandAllLists() }
-                            }
-                        }
-                    }
-                    headerButton("plus", "New list") { startNewList(under: nil) }
-                }
-            }
-            Section {
-                categoryRow(.pages, count: count(for: .pages))
-                // Every agent report that isn't a brief or weekly update (checks, scans, watchers,
-                // monitors), kept out of Updates. No count, so it doesn't pull attention.
-                categoryRow(.logs)
-                // Switches to the Hermes desktop app: an action, not a page, so it has no tag.
-                Button(action: HermesDesktop.open) {
-                    LLNavRow(selected: false) { LLNavLabel(title: "Hermes Agent", icon: "square-arrow-out-up-right") }
-                }
-                .buttonStyle(.plain)
-                .listRowInsets(EdgeInsets())
-                .help("Switch to the Hermes desktop app")
-                categoryRow(.feedback)
-                categoryRow(.about)
-            } header: { sectionHeader("More") }
         }
         .listStyle(.sidebar)
         .scrollContentBackground(.hidden)
@@ -617,10 +571,39 @@ struct MacRootView: View {
         .background(PlainListSelection())
     }
 
-    private func sectionHeader(_ title: String) -> some View {
-        Text(title)
-            .font(.ll(size: 12, weight: .semibold))
-            .foregroundStyle(LL.muted)
+    /// A part of the sidebar, folded with its arrow or its name. Its name is larger than the pages under it.
+    @ViewBuilder
+    private func category<Rows: View>(_ title: String, add: (label: String, action: () -> Void)? = nil, @ViewBuilder rows: () -> Rows) -> some View {
+        let isFolded = foldedCategories.contains(title)
+        Section {
+            if !isFolded { rows() }
+        } header: {
+            HStack(spacing: 0) {
+                Button { withAnimation(.easeInOut(duration: 0.15)) { fold(title, !isFolded) } } label: {
+                    HStack(spacing: 6) {
+                        Text(title).font(.ll(size: 15, weight: .bold)).foregroundStyle(LL.ink)
+                        LLIcon("chevron-right", size: 13).foregroundStyle(LL.muted).rotationEffect(.degrees(isFolded ? 0 : 90))
+                        Spacer(minLength: 0)
+                    }
+                    .frame(minHeight: 26)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help(isFolded ? "Expand \(title)" : "Collapse \(title)")
+                .accessibilityLabel(title)
+                .accessibilityValue(isFolded ? "Collapsed" : "Expanded")
+                .accessibilityAddTraits(.isHeader)
+                .accessibilityIdentifier("sidebar.category.\(title)")
+                if let add { headerButton("plus", add.label, action: add.action) }
+            }
+        }
+    }
+
+    private var foldedCategories: Set<String> { Set(foldedCategoriesRaw.split(separator: "|").map(String.init)) }
+    private func fold(_ title: String, _ folded: Bool) {
+        var set = foldedCategories
+        if folded { set.insert(title) } else { set.remove(title) }
+        foldedCategoriesRaw = set.sorted().joined(separator: "|")
     }
 
     private func headerButton(_ icon: String, _ label: String, action: @escaping () -> Void) -> some View {
@@ -934,7 +917,7 @@ struct MacRootView: View {
 
     // MARK: - Sidebar list sections
 
-    /// Root lists that get their own sidebar section instead of sitting in My Lists.
+    /// Root lists that get their own place in the sidebar. The others are a filter on the Calendar.
     static let projectsRoot = "Projects"
     /// The staff agents' lists. It has no row: they show directly under Agent. Other code and the
     /// worker scripts use the name.
@@ -960,18 +943,6 @@ struct MacRootView: View {
         guard let start = all.firstIndex(where: { $0.list.id == root.id }) else { return [] }
         let end = all[(start + 1)...].firstIndex(where: { $0.depth == 0 }) ?? all.endIndex
         return Array(all[start..<end])
-    }
-
-    /// Rows for My Lists: every tree except the ones with their own section.
-    private func myListRows(_ all: [ListHierarchy.Row]) -> [ListHierarchy.Row] {
-        let own = ([Self.projectsRoot] + Self.workforceRoots).compactMap { rootList($0)?.id }
-        var result: [ListHierarchy.Row] = []
-        var skipping = false
-        for row in all {
-            if row.depth == 0 { skipping = own.contains(row.list.id) }
-            if !skipping { result.append(row) }
-        }
-        return result
     }
 
     private func listRows(_ row: ListHierarchy.Row, depth: Int, collapsed: Set<UUID>,
@@ -1056,6 +1027,8 @@ struct MacRootView: View {
             WorkforceHomeView(.connectors).id(SidebarItem.connectors)
         case .category(.skills):
             WorkforceHomeView(.skills).id(SidebarItem.skills)
+        case .category(.channels):
+            WFChannelsView().environment(Workforce.shared)
         case .category(.updates):
             MacUpdatesPane(feed: .updates)
         case .category(.logs):
@@ -1151,38 +1124,7 @@ private struct PanelResizeHandle: NSViewRepresentable {
         .modelContainer(for: PlannerItem.self, inMemory: true)
 }
 
-/// The Hermes desktop app (Nous Research, an Electron build in the Hermes agent checkout).
-/// Brought to the front when it's running, otherwise launched.
-enum HermesDesktop {
-    static let bundleID = "com.nousresearch.hermes"
-
-    /// Where the desktop app is built, used when LaunchServices doesn't know the bundle id.
-    /// `/Applications/Hermes.app` is only the Hermes-Setup launcher, so it is the last resort.
-    private static let fallbackPaths = [
-        "~/.hermes/hermes-agent/apps/desktop/release/mac-arm64/Hermes.app",
-        "/Applications/Hermes.app",
-    ]
-
-    static func open() {
-        if let running = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).first {
-            running.unhide()
-            running.activate()
-            return
-        }
-        let fm = FileManager.default
-        let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID)
-            ?? fallbackPaths
-                .map { URL(fileURLWithPath: ($0 as NSString).expandingTildeInPath) }
-                .first { fm.fileExists(atPath: $0.path) }
-        guard let url else {
-            NSSound.beep()
-            return
-        }
-        NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration())
-    }
-}
-
-/// Keeps the Hermes snapshot current. Its own view, so hashing every item happens only when
+/// Keeps the agents' snapshot current. Its own view, so hashing every item happens only when
 /// items change — in `MacRootView` it ran on every render, i.e. on every sidebar click.
 private struct HermesSnapshotObserver: View {
     @Environment(\.modelContext) private var context

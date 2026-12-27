@@ -99,7 +99,7 @@ struct WFOrgBuilderView: View {
 
     private var topStrip: some View {
         let on = drag?.over == Self.topID
-        return Text("Drop here to put someone at the top of the chart")
+        return Text("Drop here to report to the CEO")
             .font(.ll(.caption)).foregroundStyle(on ? LL.emberInk : LL.muted)
             .frame(maxWidth: .infinity).padding(.vertical, 7)
             .background(on ? LL.emberSoft : .clear, in: RoundedRectangle(cornerRadius: 9))
@@ -261,7 +261,7 @@ private struct WFBuilderNode: View {
             WFAvatar(member: member, size: 28)
             Text(member.displayName).font(.ll(.callout, .semibold)).lineLimit(1)
             if !member.role.isEmpty { Text(member.role).font(.ll(.caption)).foregroundStyle(LL.muted).lineLimit(1) }
-            Text("\(kind(member))\(leads ? " · Coordinator" : "")\(member.enabled ? "" : " · Off")").font(.ll(.caption2)).foregroundStyle(LL.faint).lineLimit(1)
+            Text("\(kind(member))\(doc.ceo?.id == member.id ? " · CEO" : "")\(leads ? " · Coordinator" : "")\(member.enabled ? "" : " · Off")").font(.ll(.caption2)).foregroundStyle(LL.faint).lineLimit(1)
             tools(member)
         }
         .padding(.horizontal, 12).padding(.top, 9).padding(.bottom, 13).frame(minWidth: 124, maxWidth: 190))

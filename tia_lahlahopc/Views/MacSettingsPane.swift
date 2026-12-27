@@ -20,7 +20,7 @@ struct MacSettingsPane: View {
 
     @AppStorage(WhatsAppReminders.enabledKey) private var remindersEnabled = false
     @AppStorage(WhatsAppReminders.phoneKey) private var reminderPhone = WhatsAppReminders.defaultPhone
-    @AppStorage(WhatsAppReminders.deliveryKey) private var deliveryRaw = WhatsAppDelivery.hermes.rawValue
+    @AppStorage(WhatsAppReminders.deliveryKey) private var deliveryRaw = WhatsAppDelivery.automatic.rawValue
     @AppStorage(WhatsAppReminders.skipEmptyKey) private var skipEmptyDays = false
     @AppStorage(ReminderSlot.today.timeKey) private var todayMinutes = ReminderSlot.today.defaultMinutes
     @AppStorage(ReminderSlot.tomorrow.timeKey) private var tomorrowMinutes = ReminderSlot.tomorrow.defaultMinutes
@@ -121,11 +121,18 @@ struct MacSettingsPane: View {
                     }
                 }
                 .pickerStyle(.inline)
-                // A choice saved when the panel also offered Hermes and OpenClaw becomes Claude Code.
+                // A choice saved when the panel also offered other agents becomes Claude Code.
                 .onAppear { terminalAgentRaw = TerminalAgent.saved(terminalAgentRaw).rawValue }
                 Text("The agent CLI must be on your PATH (e.g. ~/.local/bin). Only one agent runs at a time: the one in front starts at launch, and selecting another tab stops it and resumes the chosen agent. Each tab has New Session and History buttons. Claude Code runs the latest Sonnet, Codex the latest Terra. Pages open in their own window. Shortcut: ⌥⌘T toggles the panel; drag its divider to resize.")
                     .font(.ll(.caption))
                     .foregroundStyle(Theme.secondaryText)
+            }
+
+            Section("More pages") {
+                pageLink(.pages, "Every document in the planner: trainer profiles, client project pages, staff and agents")
+                pageLink(.logs, "Reports the agents write while they work: checks, scans and monitors")
+                pageLink(.feedback, "Tell us what to improve")
+                pageLink(.about, "The version, and who made this app")
             }
 
             aboutSection
@@ -139,14 +146,27 @@ struct MacSettingsPane: View {
         .task { power = await PowerSettings.status() }
     }
 
+    private func pageLink(_ page: SidebarItem, _ about: String) -> some View {
+        Button { MacCommands.shared.page = page } label: {
+            HStack(spacing: 10) {
+                LLIcon(page.icon).foregroundStyle(LL.ink)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(page.title).foregroundStyle(LL.ink)
+                    Text(about).font(.ll(.caption)).foregroundStyle(Theme.secondaryText)
+                }
+                Spacer(minLength: 0)
+                LLIcon("chevron-right", size: 13).foregroundStyle(LL.muted)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("settings.page.\(page.rawValue)")
+    }
+
     private var aboutSection: some View {
         Section("About") {
             Text("TIA LahLah OPC. \(MacRootView.versionLabel). Tertiary Infotech Academy's own edition of LahLah OPC, for this Mac.")
             note("AI answers can be wrong: check anything important.")
-            HStack {
-                Button("About LahLah OPC") { MacCommands.shared.page = .about }
-                Button("Send feedback") { MacCommands.shared.page = .feedback }
-            }
         }
     }
 
@@ -165,9 +185,11 @@ struct MacSettingsPane: View {
                 .foregroundStyle(keepsRunning ? Theme.secondaryText : .orange)
             Toggle("Agents on a subscription may use the shell and edit files", isOn: $store.settings.claudeCodeFullAccess)
             note("For agents on Claude Code and Codex. Off, they can read files and the web, delegate and use their connectors. On, they can also run commands and change files on this Mac without asking.")
-            Toggle("Keep the team in step with this Mac's agents and staff", isOn: $store.settings.mirrorsRoster)
-                .onChange(of: store.settings.mirrorsRoster) { if store.settings.mirrorsRoster { WorkforceMacSupport.shared.mirrorRoster() } }
-            note("Adds the Claude Code agents (~/.claude/agents) and the HR roster to the org chart, and follows their changes. Members you remove stay removed.")
+            Toggle("Agents learn from their work", isOn: $store.settings.agentsLearn)
+            note("After a longer task, or when you correct an agent, it looks back once: it saves what you want to its memory, and turns a way of working that will be needed again into a skill. Each look back is one more run of its model, at most \(WorkforceEngine.reviewsPerDay) a day for each agent. You can read, change and lock what it learned on the Skills page.")
+            Toggle("Keep agents' instructions in step with their Claude Code files", isOn: $store.settings.mirrorsRoster)
+                .onChange(of: store.settings.mirrorsRoster) { if store.settings.mirrorsRoster { WorkforceMacSupport.shared.refreshInstructions() } }
+            note("For agents that came from ~/.claude/agents, so your iPhone and iPad have their instructions too. It never adds, moves or removes anyone: only you change the org chart.")
             WFCoordinatorPicker()
             note("The coordinator gets new work in Hub & Spoke and sorts new cards in Kanban.")
             WFReviewToggle()
@@ -338,11 +360,11 @@ struct MacSettingsPane: View {
                     .foregroundStyle(reminders.lastStatus.contains("failed") ? .orange : .green)
                     .textSelection(.enabled)
             }
-            Text("The alert lists Critical to-dos and overdue to-dos and goals at that time each day, then anything new until 10 pm. Through Hermes, it goes to Telegram if WhatsApp fails.")
+            Text("The alert lists Critical to-dos and overdue to-dos and goals at that time each day, then anything new until 10 pm. Sent automatically, it goes to Telegram if WhatsApp is not connected.")
                 .font(.ll(.caption))
                 .foregroundStyle(Theme.secondaryText)
-            Text(deliveryRaw == WhatsAppDelivery.hermes.rawValue
-                 ? "Sent automatically through Hermes's WhatsApp bridge. One-time setup in Terminal: run `hermes whatsapp`, scan the QR code with WhatsApp, then restart the gateway (`hermes gateway restart`). LahLah OPC must be running at the scheduled time (it can sit in the background); a reminder missed while the Mac slept is sent on wake if it's less than 4 hours late."
+            Text(deliveryRaw == WhatsAppDelivery.automatic.rawValue
+                 ? "Sent by LahLah OPC itself, over the link you make on the Channels page. LahLah OPC must be running at the scheduled time (it can sit in the background); a reminder missed while the Mac slept is sent on wake if it's less than 4 hours late."
                  : "Opens WhatsApp with the reminder already typed — press Send. Needs no setup, but someone has to be at the Mac. LahLah OPC must be running at the scheduled time.")
                 .font(.ll(.caption))
                 .foregroundStyle(Theme.secondaryText)

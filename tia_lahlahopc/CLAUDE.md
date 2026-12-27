@@ -87,11 +87,11 @@ the workspace `memory/` folder.
   (`PlainListSelection`); each `LLNavRow` draws its own. A grouped `Form` ignores `listRowBackground` on the Mac.
 - `Views/MacRootView.swift` — `NavigationSplitView`; sidebar sections in this order: Company (Company profile, Updates, Goals,
   Ideas), Workforce (Human with the Human Workforce and Trainers list trees and the team's human groups; Agent with the staff
-  agents and the agent groups; both fold, `sidebar.humanFolded`/`agentFolded`; Org chart; Work), Plugins (Connectors, Skills), Schedules (`SidebarItem.schedules`:
+  agents and the agent groups; both fold, `sidebar.humanFolded`/`agentFolded`; Org chart; Work), Plugins (Connectors, Skills, Channels), Schedules (`SidebarItem.schedules`:
   Scheduled jobs, Appointments, Today, To-Do, Calendar, Pinned, Archive), Projects (the Projects list's sub-lists one level up;
-  the folder itself has no row, its own items show in To-Do/Pages), My Lists (every other list tree), More (Pages, Logs,
-  Hermes Agent = `HermesDesktop.open`, Feedback, About), then Settings and the version, fixed at the bottom. The app opens on
-  Calendar. Roots with their own place: `projectsRoot` / `workforceRoots` (matched by name; data unchanged).
+  the folder itself has no row, its own items show in To-Do/Pages), then Settings and the version, fixed at the bottom. Every section folds (`sidebar.folded`).
+  The owner's other lists are a menu in the Calendar's header (`calendar.list`); All documents, Logs, Feedback and About are in
+  Settings ▸ More pages. The app opens on Calendar. Roots with their own place: `projectsRoot` / `workforceRoots` (matched by name; data unchanged).
   The "Digital Workforce" list (`agentsRoot`) has no row, its sub-lists show under Agent; keep the list, scripts use its name. Each section's
   drag-to-reorder maps its indices back onto the full outline (`moveRows`). `SidebarItem` keeps `.scheduled`/`.todos` for
   `-debugSidebar` only.
@@ -142,33 +142,40 @@ the workspace `memory/` folder.
   `--ignore-user-config`, so the owner's Codex plugins, some of which click and type, stay out; tokens go in the environment,
   never in the arguments), `WFLoopbackServer` + incoming webhooks (`POST /hooks/<id>` on 127.0.0.1 with a Bearer
   secret → 202, anything else 404), and `WFClaudeAgentImportView` (import `~/.claude/agents`).
-  **Roster mirror** (`WorkforceMacSupport.mirrorRoster`, at start and every 15 min, switch
-  `mirrorsRoster` in Settings ▸ Agents on this Mac, default on; loading a sample company over a team switches it off): `Services/WorkforceRosterReader.swift` reads
-  the staff agents (`AgentRoster.staffIDs`, reporting lines from COMPANY.md) and the HR roster
-  `<workspace>/human-workforce.json`, and the shared `WorkforceDoc.mirror`
-  (`../PlannerApp/Workforce/WorkforceRoster.swift`) adds them to the team, which iCloud carries to the
-  iPhone and iPad. This is the one place staff data leaves the Mac: only name, job title, department,
-  kind of employment and manager, into the owner's own iCloud key-value store. Agents carry a copy of
-  their file (`claudeProfile`: instructions, tools, skills, model) so other devices can show it. What
-  was added is remembered in UserDefaults `workforce.mirrorSeen`, so a removed member stays removed.
-  Never runs on demo data, except `-seedSampleData -workforceMirror` (DEBUG), which mirrors the real
-  roster into the in-memory team for a look and sends nothing. A summary with no names:
+  **Staff list** (Human ▸ Read staff list…, `WorkforceMacSupport.readStaffList`, only when the owner presses it): reads the HR roster
+  `<workspace>/human-workforce.json` (`Services/WorkforceRosterReader.swift`) and brings the people into the team with the shared
+  `WorkforceDoc.mirror`. This is the one place staff data leaves the Mac: only name, job title, department, kind of employment and
+  manager, into the owner's own iCloud key-value store. Agents that came from `~/.claude/agents` carry a copy of their file
+  (`claudeProfile`) so other devices can show it; `refreshInstructions` renews it at start and every 15 min (switch `mirrorsRoster`).
+  Never runs on demo data. A summary with no names:
   compile `AgentRoster.swift` + `WorkforceRosterReader.swift` with the shared Workforce files and a
   `HermesBridge.workspaceURL` stub.
-- **Hermes Agent's connectors** (owner's request, 27 Dec 2026): `Services/HermesConnectors.swift` lends the connectors Hermes has
-  switched on (Google Workspace and its MCP servers) to every AI agent, in team runs on any runner and in the staff agents'
-  chats (`~/DigitalWorkforce/bin/chat-agent.py` reads `TIA_MCP_CONFIG`). Logins stay in Hermes: `Resources/hermes-connectors.py`
-  runs on Hermes' own Python (`hermes --print-runtime-command`) and speaks JSON lines. Never print or copy Hermes' secrets.
-  In the team file such a connector is only `hermes://<name>`; each run gets its own loopback address and token. What Hermes
-  asks approval for, and any MCP tool not marked read-only, waits up to 10 minutes for the owner in `Views/HermesAskView.swift`; no answer
-  means no. A server with more than 60 tools is offered as `find_tools` and `use_tool`. The helper stops after 10 idle minutes; the
-  list is read once a day or with Connectors ▸ Read again. UserDefaults `hermes.connectorsSeen` keeps removed ones removed.
-  Checks: `-debugHermesAsk YES` (the window), `-seedSampleData -workforceSelfTest <file> -hermesTest YES` (live, refuses every write).
+- **No Hermes Agent** (owner's request, 27 Dec 2026): the app has its own connectors, phone chats, memory and learning.
+  - `Services/MacConnectors.swift`: connectors that run here, `mac://<name>` in the team file. `GoogleWorkspace.swift` signs in to
+    Google (PKCE, loopback) and holds the token; `Resources/google-workspace/google-helper.py` runs on `python3 -I -B` and only
+    ever sees answers, not the token. Programs (`MacProgram`) are stdio MCP servers. Each run gets its own loopback address and
+    token. More than 60 tools are offered as `find_tools` and `use_tool`. A helper stops after 10 idle minutes.
+  - `OwnerAsks.swift` + `Views/OwnerAskView.swift`: a write waits up to 10 minutes for the owner, here or in the phone chat the task
+    came from; no answer means no. The window takes no keys, and Allow stays off for 2 seconds: it opens where a click may land.
+  - `AgentChannels.swift` (Channels page): a Telegram bot per agent (`TelegramBot.swift`, long polling, pairing code) and one WhatsApp
+    link that agents share (`WhatsAppLink.swift`, `Resources/whatsapp-bridge`, Baileys at a locked version, installed into
+    Application Support with `npm ci --ignore-scripts`). Only the paired owner is answered. `AgentChannels.chat` (task local) says
+    which chat a run came from.
+  - `HermesImport.swift`: once, copies logins and notes from `~/.hermes` (flag `hermes.imported`). It changes nothing there and
+    never prints a value. Jobs that still run in Hermes are listed in Scheduled jobs; never run one in both places.
+  - Staff chats: `~/DigitalWorkforce/bin/chat-agent.py` reads `TIA_MCP_CONFIG` (servers, and `memory` as system text).
+  - Checks: `-debugOwnerAsk YES`, `-debugChannels YES`, `-debugAttach <file>`, and `-seedSampleData -workforceSelfTest <file>
+    -connectorTest YES` (live: real logins, only reads reach Google, every question is answered with no). **Never put a real
+    write behind a window in a test**: on 27 Dec 2026 a click on it sent two test emails.
+- `Views/ChatAttachments.swift`: images and files in the assistant panel and staff chats (button, drag, paste), copied into the
+  workspace's `attachments/`; Codex also gets pictures with `-i`.
+- **The org chart is the owner's**: the CEO is a person (spec section 16) and nothing adds or moves members by itself. The 15-minute
+  loop only refreshes instructions (`refreshInstructions`); staff are read with Human ▸ Read staff list….
 - `Services/HermesBridge.swift` — agent ⇄ SwiftData bridge in the workspace
   `~/Library/Application Support/Planner/Hermes/`: `planner-state.json` snapshot (rewritten
   on every data change), `AGENTS.md` (+ `CLAUDE.md` = `@AGENTS.md`), `planner-log.txt`,
   `memory/`, and the Hermes skill `~/.hermes/skills/productivity/planner-app/SKILL.md`
-  (panel runs `hermes chat -s planner-app`). Verbs: add, done/undone, delete, move, rename,
+  (for the jobs that still run in Hermes). Verbs: add, done/undone, delete, move, rename,
   reschedule, setkind, note, link, priority, assign, newlist, renamelist, browse, orderlists,
   deletelist. `add …&kind=page` upserts by title within the list; `done` refuses pages. At
   launch `PlannerKind.migrateContentToPages` turns "… Overview" to-dos with a page link into
@@ -218,7 +225,7 @@ the workspace `memory/` folder.
   a plain URL open lands in the browser's last window, possibly on another Space, and looks
   like nothing happened.
 - Also: `WhatsAppReminders` (daily digests, plus the critical and overdue alert from
-  `FollowUpDigest`: Telegram through Hermes if WhatsApp fails), `PowerSettings` (pmset wake schedule),
+  `FollowUpDigest`: Telegram if WhatsApp is not connected), `PowerSettings` (pmset wake schedule),
   `AppearanceController` (`appearanceMode`; ⇧⌘D toggle), `AgentRoster` (`~/.claude/agents`),
   `AgentChat` (`~/DigitalWorkforce/bin/chat-agent.py`).
 - Staff agents show as "Name ROLE" (Atlas CSO, Oracle CST, Nova CGO, Mercury SBD, Muse CMO, Sage CLO,

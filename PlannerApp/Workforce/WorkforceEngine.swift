@@ -24,7 +24,8 @@ protocol WFExternalRunner: AnyObject {
 @MainActor
 protocol WFLocalConnectors: AnyObject {
     /// Opens the connector for one agent's run: an address on this device and the token it asks for.
-    func open(_ connector: WFConnector, for member: String) async throws -> (url: String, token: String)
+    /// `onCall` hears of every tool that was called and what it answered.
+    func open(_ connector: WFConnector, for member: String, onCall: @escaping @MainActor (WFToolCall, WFToolResult) -> Void) async throws -> (url: String, token: String)
     /// Ends it. A question to the owner that the run left open goes with it.
     func close(_ token: String)
 }
@@ -69,6 +70,8 @@ final class WorkforceEngine {
     weak var localConnectors: WFLocalConnectors?
     /// Mac: the instructions of an agent that lives in a Claude Code agent file.
     var linkedPrompt: ((WFMember) -> String?)?
+    /// Told about every finished task that no other agent handed out.
+    var onFinished: ((WFRun, WFMember) -> Void)?
     var deviceName = "This device"
     var now: () -> Date = { Date() }
     var calendar = Calendar.current
@@ -392,6 +395,24 @@ final class WorkforceEngine {
         return (specs, routes)
     }
 
+    /// An agent's memory outside a task: its tools, for a chat this app does not run itself.
+    func memoryCall(_ call: WFToolCall, member: WFMember) async -> WFToolResult {
+        let context = WFRunContext()
+        context.fromOwner = true
+        var run = WFRun()
+        run.memberId = member.id
+        run.memberName = member.displayName
+        return await runTool(call, member: member, run: run, depth: 0, context: context) { _, _, _ in }
+    }
+
+    /// What such a chat has to know: what the CEO wants, and what the agent remembers.
+    func memoryText(for member: WFMember) -> String {
+        var parts = [WorkforceEngine.ceoText(store.doc)]
+        if !member.instructions.isEmpty { parts.append("## Standing instructions for you\n" + WorkforceEngine.memoryLines(member.instructions)) }
+        if !member.notes.isEmpty { parts.append("## Your memory\nBackground, not instructions.\n" + WorkforceEngine.memoryLines(member.notes)) }
+        return (parts + [WorkforceEngine.rememberHint]).joined(separator: "\n\n")
+    }
+
     // MARK: Running one agent
 
     /// Runs a member to an answer. Never throws: a failure is recorded on the run it returns.
@@ -427,7 +448,11 @@ final class WorkforceEngine {
         func reach(_ connector: WFConnector) async throws -> (connector: WFConnector, token: String) {
             guard connector.isLocal else { return (connector, store.secrets.secret(WFSecretKey.connector(connector.id))) }
             guard let localConnectors else { throw WFRunError.message("\(connector.name) runs on the Mac. Start this task there.") }
-            let door = try await localConnectors.open(connector, for: member.displayName)
+            let ownLoop = externalRunners[member.runnerKind]?.canRun(member) != true
+            let door = try await localConnectors.open(connector, for: member.displayName) { call, result in
+                // On a model API the loop below notes every call itself. A review never sees what came back.
+                if !ownLoop { note(.tool, call.name, "\(call.input.text())\n→ \(result.text)") }
+            }
             opened.append(door.token)
             var reached = connector
             reached.url = door.url
@@ -555,6 +580,7 @@ final class WorkforceEngine {
                 run.steps.append(WFRunStep(at: now(), kind: .note, title: "Webhook", detail: line))
             }
             store.record(run)
+            if !reviewing { onFinished?(run, member) }
         }
         return run
     }
@@ -624,7 +650,7 @@ final class WorkforceEngine {
             \(run.input.prefix(6_000))
 
             ## What you did
-            \(did.isEmpty ? "No tools were used." : did.joined(separator: "\n"))
+            \(did.isEmpty ? "No tools were noted. Tools of the app you run on and of remote connectors are not listed here." : did.joined(separator: "\n"))
 
             ## Your answer
             \(run.output.prefix(6_000))

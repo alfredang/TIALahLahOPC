@@ -92,7 +92,8 @@ struct WFLiveTeamView: View {
     }
 
     private static func started(_ run: WFRun) -> String? {
-        ["schedule": "A schedule started it", "webhook": "A webhook started it", "card": "From the board"][run.origin]
+        ["schedule": "A schedule started it", "webhook": "A webhook started it", "card": "From the board",
+         "telegram": "You asked on Telegram", "whatsapp": "You asked on WhatsApp", "review": "Looking back at a task to learn from it"][run.origin]
     }
 
     // MARK: Answer and activity

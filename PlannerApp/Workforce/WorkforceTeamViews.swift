@@ -59,7 +59,7 @@ struct WFTeamView: View {
     private func newMember(_ kind: WFMemberKind) -> WFMember {
         var member = WFMember()
         member.kind = kind
-        member.managerId = kind == .agent ? doc.coordinator?.id : nil
+        member.managerId = kind == .agent ? (doc.coordinator ?? doc.ceo)?.id : nil
         if kind == .agent { member.model = workforce.store.settings.newAgentModel }
         if kind == .human { member.builtinTools = [] }
         return member
@@ -502,6 +502,7 @@ struct WFMemberEditor: View {
                 HStack(alignment: .top) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(note.text).fixedSize(horizontal: false, vertical: true)
+                        if !note.why.isEmpty { Text("Why: \(note.why)").font(.ll(.footnote)).foregroundStyle(Theme.secondaryText).fixedSize(horizontal: false, vertical: true) }
                         Text((note.kind == .instruction ? "Standing instruction · " : "") + note.at.formatted(date: .abbreviated, time: .omitted)).font(.ll(.caption)).foregroundStyle(Theme.secondaryText)
                     }
                     Spacer(minLength: 8)
@@ -530,6 +531,7 @@ struct WFMemberEditor: View {
                         Button("Clear \(member.memory.count) note\(member.memory.count == 1 ? "" : "s")", role: .destructive) { member.memory = [] }
                     } message: { Text("The notes are removed when you save. This cannot be undone.") }
             }
+            if member.isAgent { Toggle("Learns from its work", isOn: $member.learns).accessibilityIdentifier("workforce.member.learns") }
         } header: { Text("Memory") } footer: {
             Text("Read at the start of every task. Standing instructions (pinned) are what you told this agent to do from now on: here, or in a message such as “From now on, …”. They are never dropped. The rest are notes it saved itself: up to \(WFMember.memoryLimit), the oldest go first. It also keeps a searchable diary of its tasks on this device.")
         }

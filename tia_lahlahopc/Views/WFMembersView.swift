@@ -13,6 +13,8 @@ struct WFMembersView: View {
     @State private var deletingGroup: WFGroup?
     @State private var importingAgents = false
     @State private var naming: Naming?
+    @State private var asksForStaff = false
+    @State private var staffResult = ""
 
     /// The group being named: a new one, or the one with `id`.
     private struct Naming: Equatable { var id: String?; var name = ""; var problem = "" }
@@ -87,6 +89,13 @@ struct WFMembersView: View {
                 .fixedSize()
                 .accessibilityIdentifier("workforce.addTemplate")
             }
+            if kind == .human, only == nil {
+                Button("Read staff list…") { asksForStaff = true }.llButton().accessibilityIdentifier("workforce.readStaff")
+                    .confirmationDialog("Read the staff list on this Mac?", isPresented: $asksForStaff, titleVisibility: .visible) {
+                        Button("Read staff list") { staffResult = WorkforceMacSupport.shared.readStaffList() }
+                    } message: { Text("People on the HR staff list are added, their roles and managers are updated, and people who left are removed. AI agents are not touched.") }
+                    .alert("Staff list", isPresented: Binding(get: { !staffResult.isEmpty }, set: { if !$0 { staffResult = "" } })) { Button("OK") {} } message: { Text(staffResult) }
+            }
             if only == nil {
                 Button("New group") { naming = Naming() }.llButton().accessibilityIdentifier("workforce.newGroup")
             }
@@ -141,7 +150,7 @@ struct WFMembersView: View {
         member.kind = kind
         member.groupId = group?.id
         if kind == .agent {
-            member.managerId = doc.coordinator?.id
+            member.managerId = (doc.coordinator ?? doc.ceo)?.id
             member.model = store.settings.newAgentModel
             store.settings.prepare(&member)
         } else {
@@ -169,6 +178,7 @@ struct WFMembersView: View {
                         HStack(spacing: 7) {
                             Text(member.displayName).font(.ll(size: 14, weight: .semibold)).foregroundStyle(LL.ink)
                             if doc.coordinator?.id == member.id { LLTag("Coordinator") }
+                            if doc.ceo?.id == member.id { LLTag("CEO") }
                         }
                         Text(facts(member)).font(.ll(size: 12.5)).foregroundStyle(LL.muted).lineLimit(1)
                     }

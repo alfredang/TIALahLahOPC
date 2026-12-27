@@ -31,12 +31,12 @@ struct LLNavRow<Label: View>: View {
 
     var body: some View {
         label
-            .font(.ll(size: level == 0 ? 14 : 13, weight: .medium))
+            .font(.ll(size: level == 0 ? 13 : 12, weight: .medium))
             .foregroundStyle(level == 0 || selected ? LL.ink : LL.muted)
             .lineLimit(1)
             .padding(.leading, 9 + CGFloat(max(0, level - 1)) * 14)
             .padding(.trailing, 9)
-            .frame(maxWidth: .infinity, minHeight: level == 0 ? 32 : 27, alignment: .leading)
+            .frame(maxWidth: .infinity, minHeight: level == 0 ? 30 : 26, alignment: .leading)
             .background {
                 RoundedRectangle(cornerRadius: 8)
                     .fill(dropTarget ? LL.emberSoft : selected ? LL.card : hovered ? LL.select : .clear)

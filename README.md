@@ -220,7 +220,7 @@ The iPhone and iPad apps share one private iCloud database. A team moves between
 - 🚩 **To-Do priorities** — mark a to-do **Critical, High, Medium or Low** from the flag on
   its row, the edit form or its menu; to-dos sort by priority, and Critical and High are **pinned automatically**
   (lowering them unpins). Each level has its colour — **Critical red, High orange, Medium
-  blue, Low green** — on the flag, the badge and every priority menu. The Hermes agent can set
+  blue, Low green** — on the flag, the badge and every priority menu. The AI assistant can set
   it too.
 - 📌 **Pin to top** — tap the pin on a row (or swipe right on iPhone); pinned entries float
   above the rest, and the **Pinned** view collects them.
@@ -259,7 +259,7 @@ The iPhone and iPad apps share one private iCloud database. A team moves between
   our company's own native Mac edition with the same Workforce features. It is not offered for download; the Mac notes
   below are about it.
 - 💚 **WhatsApp digests (Mac)** — today's appointments at 8 am and tomorrow's at 3 pm (times
-  adjustable), sent automatically through the Hermes WhatsApp bridge or opened in WhatsApp
+  adjustable), sent automatically over the app's own WhatsApp link (else Telegram) or opened in WhatsApp
   for you to send. Set the recipient number in Settings — none is built in.
 - 🤖 **Agent panel (Mac)** — a collapsible right-hand panel (⌥⌘T), laid out like LahLah Video's,
   with a switch for **Claude Code and Codex**. They are chats: activity ticks as they work,
@@ -293,8 +293,10 @@ The iPhone and iPad apps share one private iCloud database. A team moves between
   certificates in Finder and Preview. The pages are built on the Mac by the HR agent from your HRMS
   and LMS/TMS and **stay on the Mac**: they are never synced to iCloud or published, because they
   hold personal details.
-- 📊 **Hermes Desktop (Mac)** — the sidebar button switches to the Hermes desktop app (sessions,
-  bots and scheduled jobs).
+- 💬 **Channels (Mac)** — chat with your agents from your phone: a Telegram bot for each agent, or one
+  WhatsApp link they share. Only you are answered, and an agent asks there before it sends or changes something.
+- 🧠 **Memory and learning** — agents remember what you tell them, share what you want from everyone, and look
+  back after a longer task to save a better way of working. You can read, change or lock all of it.
 - 💬 **Feedback & About** — WhatsApp feedback, developer info and version; in the ⋯ menu on iPhone and iPad.
 
 ## Tech Stack
@@ -382,7 +384,7 @@ tia_lahlahopc/                          — macOS desktop edition (DMG)
 │               WorkforceRosterReader.swift — reads the staff agents and the HR roster for
 │                                         the team mirror
 │               HermesBridge.swift      — command bridge (file inbox/outbox) + JSON state
-│                                         snapshot + Hermes skill/AGENTS.md workspace
+│                                         snapshot + the agents' AGENTS.md workspace
 │               WhatsAppReminders.swift — daily WhatsApp digests of appointments
 │               AppearanceController.swift — Light/Dark/System for the Mac app
 │               UpdatesSync.swift       — agent reports → iCloud; replies → the agents

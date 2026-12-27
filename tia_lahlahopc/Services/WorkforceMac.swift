@@ -141,6 +141,10 @@ final class WFToolBridge {
             self.server = server
         }
         let token = UUID().uuidString.lowercased() + UUID().uuidString.lowercased().prefix(8)
+        // The calls arrive over HTTP, so the chat this run was started from has to be carried along.
+        let chat = AgentChannels.chat, call = session.call
+        var session = session
+        session.call = { request in await AgentChannels.$chat.withValue(chat) { await call(request) } }
         sessions[token] = session
         return ("http://127.0.0.1:\(server?.port ?? 0)/mcp/\(token)", token)
     }
@@ -405,8 +409,10 @@ final class WorkforceMacSupport {
         started = true
         let workforce = Workforce.shared
         workforce.engine.externalRunners = [.claudeCode: WFClaudeCodeRunner(store: workforce.store), .codex: WFCodexRunner(store: workforce.store)]
-        workforce.engine.localConnectors = HermesConnectors.shared
-        HermesConnectors.shared.start()
+        workforce.engine.localConnectors = MacConnectors.shared
+        MacConnectors.shared.start()
+        AgentChannels.shared.start()
+        HermesImport.runOnce()
         workforce.engine.linkedPrompt = { member in
             guard let name = member.claudeAgent else { return nil }
             return AgentRoster.load()[name]?.instructions
@@ -418,39 +424,43 @@ final class WorkforceMacSupport {
         #endif
     }
 
-    private static let seenKey = "workforce.mirrorSeen"
     @ObservationIgnored private var rosterLoop: Task<Void, Never>?
 
-    /// Keeps the team in step with this Mac's Claude Code agents and HR roster, so the iPhone and
-    /// iPad show the same org chart. Now, and every 15 minutes (the files change during the day).
+    /// Keeps the instructions of agents that came from Claude Code in step with their files, so the iPhone
+    /// and iPad have them too. Now, and every 15 minutes (the files change during the day).
     private func watchRoster() {
         rosterLoop?.cancel()
         rosterLoop = Task { @MainActor [weak self] in
             while !Task.isCancelled {
-                self?.mirrorRoster()
-                HermesConnectors.shared.link()
+                self?.refreshInstructions()
+                MacConnectors.shared.link()
+                HermesImport.runOnce()
                 try? await Task.sleep(for: .seconds(900))
             }
         }
     }
 
-    /// Screenshot and test runs never read this Mac's real agents or staff, unless `-workforceMirror`
-    /// asks for it; then the result stays in memory and is not sent anywhere.
-    func mirrorRoster() {
+    /// Reads this Mac's Claude Code agent files again, for the agents that came from one. It never adds,
+    /// moves or removes anyone: only the owner changes the org chart. Screenshot and test runs never read
+    /// this Mac's real files.
+    func refreshInstructions() {
         let store = Workforce.shared.store
-        if Workforce.isDemo {
-            guard CommandLine.arguments.contains("-workforceMirror") else { return }
-            var seen = Set<String>()
-            store.mirror(WFRosterReader.read(), seen: &seen)
-            return
-        }
-        guard store.settings.mirrorsRoster else { return }
-        let roster = WFRosterReader.read(linked: Set(store.doc.members.compactMap(\.claudeAgent)))
-        guard !roster.isEmpty else { return }
-        var seen = Set(UserDefaults.standard.stringArray(forKey: WorkforceMacSupport.seenKey) ?? [])
-        let before = seen
-        store.mirror(roster, seen: &seen)
-        if seen != before { UserDefaults.standard.set(seen.sorted(), forKey: WorkforceMacSupport.seenKey) }
+        guard !Workforce.isDemo, store.settings.mirrorsRoster else { return }
+        store.refreshProfiles(WFRosterReader.read(linked: Set(store.doc.members.compactMap(\.claudeAgent))))
+    }
+
+    /// Brings the people of the HR roster into the team, when the owner asks for it. Returns what happened.
+    func readStaffList() -> String {
+        guard !Workforce.isDemo else { return "The sample company has no staff list." }
+        var roster = WFRosterReader.read()
+        roster.agents = []
+        guard !roster.isEmpty else { return "No staff list was found on this Mac." }
+        let store = Workforce.shared.store, before = store.doc.members.count
+        // Asked for by hand, so people who were removed before are read again too.
+        var seen = Set<String>()
+        guard store.mirror(roster, seen: &seen) else { return "The team already matches the staff list." }
+        let change = store.doc.members.count - before
+        return change == 0 ? "The staff list was read. Names, roles and managers are up to date." : "The staff list was read. \(abs(change)) \(abs(change) == 1 ? "person was" : "people were") \(change > 0 ? "added" : "removed")."
     }
 
     private func watchListener() {
@@ -635,8 +645,8 @@ extension WorkforceMacSupport {
                 try? store.save(member)
             }
 
-            if UserDefaults.standard.bool(forKey: "hermesTest") {
-                report["hermes"] = await HermesConnectors.shared.selfTest()
+            if UserDefaults.standard.bool(forKey: "connectorTest") {
+                report["connectors"] = await MacConnectors.shared.selfTest()
                 report["finished"] = true
                 NSApp.terminate(nil)
                 return

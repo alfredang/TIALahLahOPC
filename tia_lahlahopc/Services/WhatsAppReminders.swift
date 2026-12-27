@@ -20,8 +20,9 @@ enum ReminderSlot: String, CaseIterable, Identifiable {
 
 /// How the digest reaches WhatsApp.
 enum WhatsAppDelivery: String, CaseIterable, Identifiable {
-    /// Fully automatic, through the Hermes gateway's WhatsApp bridge (`hermes send`).
-    case hermes
+    /// Sent by this app: over its own WhatsApp link, or on Telegram while that is not connected.
+    /// The saved name is from the version that sent through Hermes Agent.
+    case automatic = "hermes"
     /// Opens WhatsApp with the message pre-filled — you press Send. Needs no setup.
     case whatsappApp
 
@@ -29,7 +30,7 @@ enum WhatsAppDelivery: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .hermes:      return "Automatic (Hermes WhatsApp)"
+        case .automatic:   return "Automatic (WhatsApp, else Telegram)"
         case .whatsappApp: return "Open WhatsApp (you press Send)"
         }
     }
@@ -97,7 +98,7 @@ final class WhatsAppReminders: ObservableObject {
     }
 
     var delivery: WhatsAppDelivery {
-        defaults.string(forKey: Self.deliveryKey).flatMap(WhatsAppDelivery.init) ?? .hermes
+        defaults.string(forKey: Self.deliveryKey).flatMap(WhatsAppDelivery.init) ?? .automatic
     }
 
     var followUpEnabled: Bool { defaults.object(forKey: Self.followUpEnabledKey) as? Bool ?? true }
@@ -217,19 +218,15 @@ final class WhatsAppReminders: ObservableObject {
 
         isSending = true
         defer { isSending = false }
-        let error: String?
-        switch delivery {
-        case .hermes:      error = await Self.sendViaHermes(message, target: Self.whatsAppTarget(phoneDigits))
-        case .whatsappApp: error = Self.openWhatsApp(message, to: phoneDigits)
-        }
+        let (route, note, error) = await deliver(message)
 
         if let error {
             if automatic { defaults.removeObject(forKey: slot.lastSentKey) }
             record("\(slot.title) failed (\(Self.statusTime(Date()))): \(error)")
         } else {
-            let verb = delivery == .hermes ? "sent" : "opened in WhatsApp"
+            let verb = delivery == .automatic ? "sent on \(route)" : "opened in WhatsApp"
             let n = appointments.count
-            record("\(slot.title) \(verb) \(Self.statusTime(Date())) — \(n) appointment\(n == 1 ? "" : "s").")
+            record("\(slot.title) \(verb) \(Self.statusTime(Date())) — \(n) appointment\(n == 1 ? "" : "s").\(note)")
         }
     }
 
@@ -259,26 +256,25 @@ final class WhatsAppReminders: ObservableObject {
         return Set(parts[1].split(separator: ",").map(String.init))
     }
 
-    /// WhatsApp first; through Hermes, Telegram if that fails, because an alert should arrive.
+    /// WhatsApp first; Telegram when that is not connected or fails, because an alert should arrive.
+    private func deliver(_ message: String) async -> (route: String, note: String, error: String?) {
+        guard delivery == .automatic else { return ("WhatsApp", "", Self.openWhatsApp(message, to: phoneDigits)) }
+        let channels = AgentChannels.shared
+        var note = ""
+        if channels.canSendWhatsApp {
+            do {
+                try await channels.whatsApp.send(message, to: phoneDigits)
+                return ("WhatsApp", "", nil)
+            } catch { note = " WhatsApp failed: \(WorkforceEngine.text(of: error))" }
+        }
+        return ("Telegram", note, await channels.remindOnTelegram(message))
+    }
+
     private func deliverFollowUps(_ open: FollowUpDigest.Open, now: Date, automatic: Bool) async {
         isSending = true
         defer { isSending = false }
         let message = FollowUpDigest.message(open, now: now)
-        var route = "WhatsApp"
-        var note = ""
-        var error: String?
-        switch delivery {
-        case .whatsappApp:
-            error = Self.openWhatsApp(message, to: phoneDigits)
-        case .hermes:
-            error = await Self.sendViaHermes(message, target: Self.whatsAppTarget(phoneDigits))
-            if let whatsAppError = error {
-                error = await Self.sendViaHermes(message, target: "telegram")
-                route = "Telegram"
-                note = " WhatsApp failed: \(whatsAppError)"
-                if let telegramError = error { error = "\(whatsAppError); Telegram: \(telegramError)" }
-            }
-        }
+        let (route, note, error) = await deliver(message)
         if let error {
             if automatic { followUpRetryAt = Date().addingTimeInterval(Self.followUpRetryDelay) }
             record("Follow-up alert failed (\(Self.statusTime(Date()))): \(error)")
@@ -342,49 +338,6 @@ final class WhatsAppReminders: ObservableObject {
     }
 
     // MARK: - Delivery
-
-    private static func whatsAppTarget(_ digits: String) -> String { "whatsapp:\(digits)@s.whatsapp.net" }
-
-    /// `hermes send` to a target: `whatsAppTarget`, or `telegram` for its home channel. Returns an
-    /// error message, or nil on success. The message goes in on stdin so no shell quoting is involved.
-    private static func sendViaHermes(_ message: String, target: String) async -> String? {
-        await Task.detached(priority: .utility) { () -> String? in
-            let process = Process()
-            process.executableURL = URL(fileURLWithPath: "/bin/zsh")
-            // Login shell for the user's PATH; ~/.local/bin is where hermes installs.
-            process.arguments = ["-lc", "export PATH=\"$HOME/.local/bin:$PATH\"; "
-                                 + "exec hermes send --to \"$PLANNER_SEND_TARGET\" --file -"]
-            var env = ProcessInfo.processInfo.environment
-            env["PLANNER_SEND_TARGET"] = target
-            process.environment = env
-            let input = Pipe(), output = Pipe()
-            process.standardInput = input
-            process.standardOutput = output
-            process.standardError = output
-            do {
-                try process.run()
-            } catch {
-                return "couldn't start hermes (\(error.localizedDescription))"
-            }
-            input.fileHandleForWriting.write(Data(message.utf8))
-            try? input.fileHandleForWriting.close()
-
-            // Don't let a wedged gateway hang the app's sending state forever.
-            let deadline = DispatchTime.now() + 90
-            DispatchQueue.global().asyncAfter(deadline: deadline) {
-                if process.isRunning { process.terminate() }
-            }
-            let data = output.fileHandleForReading.readDataToEndOfFile()
-            process.waitUntilExit()
-            guard process.terminationStatus != 0 else { return nil }
-            let text = String(decoding: data, as: UTF8.self)
-                .trimmingCharacters(in: .whitespacesAndNewlines)
-            if process.terminationReason == .uncaughtSignal { return "hermes send timed out" }
-            if process.terminationStatus == 127 { return "hermes not found (expected ~/.local/bin/hermes)" }
-            let lastLine = text.split(separator: "\n").last.map(String.init) ?? ""
-            return lastLine.isEmpty ? "hermes send exited with \(process.terminationStatus)" : lastLine
-        }.value
-    }
 
     /// Opens WhatsApp (desktop app, else WhatsApp Web) on the chat with the text filled in.
     private static func openWhatsApp(_ message: String, to digits: String) -> String? {

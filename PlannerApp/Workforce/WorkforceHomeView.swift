@@ -613,7 +613,7 @@ struct WFRunRow: View {
                 Text(run.input.split(separator: "\n").first.map(String.init) ?? "Run")
                     .font(.ll(.callout, .medium))
                     .lineLimit(1)
-                Text("\(run.memberName) · \(run.origin) · \(run.startedAt.formatted(date: .abbreviated, time: .shortened))")
+                Text("\(run.memberName) · \(WFRun.title(ofOrigin: run.origin)) · \(run.startedAt.formatted(date: .abbreviated, time: .shortened))")
                     .font(.ll(.caption))
                     .foregroundStyle(Theme.secondaryText)
                     .lineLimit(1)
@@ -713,7 +713,7 @@ struct WFRunBody: View {
                 case .failed: Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Theme.calendarMissed)
                 }
                 Text(run.memberName).font(.ll(.headline))
-                Text(run.origin).font(.ll(.caption)).foregroundStyle(Theme.secondaryText)
+                Text(WFRun.title(ofOrigin: run.origin)).font(.ll(.caption)).foregroundStyle(Theme.secondaryText)
                 Spacer(minLength: 0)
                 Text(run.startedAt.formatted(date: .omitted, time: .shortened)).font(.ll(.caption)).foregroundStyle(Theme.faintText)
             }

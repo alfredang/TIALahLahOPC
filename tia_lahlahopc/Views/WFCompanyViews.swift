@@ -18,6 +18,7 @@ struct WFCompanyView: View {
                 if saved { Text("Saved. Agents use this from their next task.").foregroundStyle(LL.ok).accessibilityIdentifier("workforce.company.saved") }
             }
             .listRowBackground(Theme.card)
+            WFHandbookSection().listRowBackground(Theme.card)
         }
         .scrollContentBackground(.hidden)
         .background(Theme.bg)
@@ -25,92 +26,270 @@ struct WFCompanyView: View {
     }
 }
 
-/// The Connectors page: remote MCP servers whose tools the agents can use.
+/// What all agents know about the CEO: how they want things done, and what they decided.
+private struct WFHandbookSection: View {
+    @Environment(Workforce.self) private var workforce
+    @State private var newNote = ""
+    @State private var showsAll = false
+
+    var body: some View {
+        if let ceo = workforce.store.doc.ceo {
+            let notes = ceo.instructions.reversed() + ceo.notes.reversed()
+            Section {
+                HStack {
+                    TextField("Tell all your agents something", text: $newNote, prompt: Text("e.g. Keep reports to one page")).onSubmit { add(ceo) }.accessibilityIdentifier("workforce.handbook.new")
+                    Button("Add") { add(ceo) }.disabled(WFMemoryNote.clean(newNote).isEmpty).accessibilityIdentifier("workforce.handbook.add")
+                }
+                ForEach(showsAll ? notes : Array(notes.prefix(12)), id: \.self) { row($0, ceo) }
+                if notes.count > 12 { Button(showsAll ? "Show fewer" : "Show all \(notes.count)") { showsAll.toggle() } }
+            } header: { Text("What your agents know about you") } footer: {
+                Text("Every agent reads this before each task. They add to it when you tell one of them how you like things done or what you decided. Pinned entries are instructions they follow and never drop; the rest is background. Change or delete anything here.")
+            }
+        }
+    }
+
+    private func row(_ note: WFMemoryNote, _ ceo: WFMember) -> some View {
+        HStack(alignment: .top) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(note.text).fixedSize(horizontal: false, vertical: true)
+                if !note.why.isEmpty { Text("Why: \(note.why)").font(.ll(.footnote)).foregroundStyle(LL.muted).fixedSize(horizontal: false, vertical: true) }
+                Text("\(note.by.isEmpty ? "" : "Saved by \(note.by) · ")\(note.at.formatted(date: .abbreviated, time: .omitted))").font(.ll(.caption)).foregroundStyle(LL.faint)
+            }
+            Spacer(minLength: 8)
+            let pinned = note.kind == .instruction
+            LLIconButton(pinned ? "pin-off" : "pin", pinned ? "Keep as background" : "Make it an instruction") {
+                workforce.store.forget(note, memberId: ceo.id)
+                workforce.store.remember(note.text, kind: pinned ? .note : .instruction, why: note.why, by: note.by, memberId: ceo.id)
+            }
+            LLDeleteButton(label: "Delete this entry") { workforce.store.forget(note, memberId: ceo.id) }
+        }
+    }
+
+    private func add(_ ceo: WFMember) {
+        if workforce.store.remember(newNote, kind: .instruction, memberId: ceo.id) { newNote = "" }
+    }
+}
+
+/// The Connectors page: the tools the agents can use. Google Workspace and programs on this Mac, and remote MCP servers.
 struct WFConnectorsView: View {
     @Environment(Workforce.self) private var workforce
     @State private var editing: WFConnector?
+    @State private var program: MacProgram?
+    @State private var settingUpGoogle = false
     @State private var deleting: WFConnector?
     @State private var testing: Set<String> = []
     @State private var results: [String: (works: Bool, text: String)] = [:]
-    private var hermes: HermesConnectors { .shared }
+    private var mac: MacConnectors { .shared }
+    private var google: GoogleAccount { .shared }
 
     var body: some View {
-        let doc = workforce.store.doc
-        WFPage(intro: "A connector is a remote MCP server, such as a wiki, a calendar or your own tools. Add it here, then switch it on for the agents that may use it, or drag it onto them on the org chart.",
+        let connectors = workforce.store.doc.connectors
+        WFPage(intro: "A connector gives your agents tools, such as your email and calendar, a search engine or a program. Before a tool on this Mac sends, changes or deletes something, you are asked here, or in the Telegram or WhatsApp chat the task came from.",
                add: "Add connector", id: "workforce.addConnector", action: { editing = WFConnector() }) {
-            if HermesConnectors.isInstalled {
-                WFPageCard {
-                    HStack(alignment: .center, spacing: 12) {
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text("Hermes Agent").font(.ll(.body, .semibold))
-                            Text("The connectors Hermes Agent has switched on work here too, with its logins. Every AI agent gets them. Before one sends, changes or deletes something, you are asked.")
-                                .font(.ll(.callout)).foregroundStyle(LL.muted).fixedSize(horizontal: false, vertical: true)
-                            if let problem = hermes.problem { Text(problem).font(.ll(.footnote)).foregroundStyle(LL.danger).fixedSize(horizontal: false, vertical: true) }
-                        }
-                        Spacer(minLength: 0)
-                        Button(hermes.reading ? "Reading…" : "Read again") { Task { await hermes.refresh(restore: true) } }
-                            .llButton().disabled(hermes.reading)
-                            .help("Looks for new connectors in Hermes Agent, and brings back any you deleted here")
-                    }
+            googleCard(connectors.first { $0.isLocal && MacConnectors.name($0) == MacConnectors.google })
+            HStack {
+                WFPageHeader("Programs on this Mac")
+                Spacer()
+                Button("Add program") { program = MacProgram(id: "", title: "", command: []) }.llButton().accessibilityIdentifier("workforce.addProgram")
+            }
+            let programs = connectors.filter { $0.isLocal && MacConnectors.name($0) != MacConnectors.google }
+            if programs.isEmpty { WFPageCard { Text("None yet. A program is an MCP server you start with a command, such as npx or uvx.").foregroundStyle(LL.muted) } }
+            ForEach(programs) { card($0) }
+            WFPageHeader("Remote servers")
+            let remote = connectors.filter { !$0.isLocal }
+            if remote.isEmpty {
+                WFPageCard { Text("None yet. To try one, add DeepWiki with the address https://mcp.deepwiki.com/mcp. It needs no token.").foregroundStyle(LL.muted).textSelection(.enabled) }
+            }
+            ForEach(remote) { card($0) }
+        }
+        .sheet(item: $editing) { WFConnectorEditor(connector: $0) }
+        .sheet(item: $program) { MacProgramEditor(program: $0) }
+        .sheet(isPresented: $settingUpGoogle) { GoogleClientEditor() }
+        .confirmationDialog("Delete \(deleting?.name ?? "this connector")?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), titleVisibility: .visible) {
+            Button("Delete connector", role: .destructive) {
+                if let deleting {
+                    if deleting.isLocal { mac.remove(deleting) }
+                    workforce.store.deleteConnector(deleting.id)
                 }
+                deleting = nil
             }
-            if doc.connectors.isEmpty {
-                WFPageCard { Text("No connectors yet. To try one, add DeepWiki with the address https://mcp.deepwiki.com/mcp. It needs no token.").foregroundStyle(LL.muted).textSelection(.enabled) }
+        } message: { Text(deleting?.isLocal == true ? "Agents that use it lose its tools. The program itself stays on this Mac." : "Agents that use it lose its tools. Its token is removed from this Mac.") }
+    }
+
+    private func googleCard(_ connector: WFConnector?) -> some View {
+        WFPageCard {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text("Google Workspace").font(.ll(.body, .semibold))
+                WFTag(google.isSignedIn ? "Signed in" : "Not signed in")
+                Spacer()
+                if let connector { enabled(connector) }
             }
-            ForEach(doc.connectors) { connector in
-                let users = doc.members.filter { $0.connectorIds.contains(connector.id) }
-                WFPageCard {
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        Text(connector.name.isEmpty ? "Connector" : connector.name).font(.ll(.body, .semibold))
-                        if !workforce.store.secrets.secret(WFSecretKey.connector(connector.id)).isEmpty { WFTag("Token set") }
-                        Spacer()
-                        Toggle("Enabled", isOn: Binding(get: { connector.enabled }, set: { on in
-                            var changed = connector
-                            changed.enabled = on
-                            workforce.store.save(changed)
-                        }))
-                        .toggleStyle(.switch).controlSize(.small).labelsHidden()
-                        .accessibilityLabel("\(connector.name) enabled")
+            Text("Gmail, Calendar, Drive, Docs, Sheets and Contacts, with your own Google sign-in. The sign-in stays in this Mac's Keychain; agents never see it.")
+                .font(.ll(.callout)).foregroundStyle(LL.muted).fixedSize(horizontal: false, vertical: true)
+            if let connector { users(connector) }
+            if let problem = google.problem { Text(problem).font(.ll(.footnote)).foregroundStyle(LL.danger).fixedSize(horizontal: false, vertical: true) }
+            if let connector { result(connector) }
+            HStack(spacing: 8) {
+                if google.signingIn {
+                    Text("Finish in your browser…").font(.ll(.callout)).foregroundStyle(LL.muted)
+                    Button("Cancel") { google.finishSignIn() }.llButton()
+                } else if google.isSignedIn {
+                    if let connector { test(button: connector) } else {
+                        Button("Give to agents") { mac.link(restore: true) }.llButton()
                     }
-                    Text(connector.place).font(.ll(.callout)).foregroundStyle(LL.muted).textSelection(.enabled)
-                    Text(users.isEmpty ? "No agent uses it yet." : "Used by \(users.map(\.displayName).joined(separator: ", ")).").font(.ll(.caption)).foregroundStyle(LL.muted)
-                    if let result = results[connector.id] {
-                        Text(result.text).font(.ll(.footnote)).foregroundStyle(result.works ? LL.ok : LL.danger).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
-                    }
-                    HStack(spacing: 8) {
-                        Button(testing.contains(connector.id) ? "Testing…" : "Test") { test(connector) }.llButton().disabled(testing.contains(connector.id))
-                        if !connector.isLocal { Button("Edit") { editing = connector }.llButton() }
-                        Button("Delete") { deleting = connector }.llButton()
-                    }
+                    Button("Sign in again") { Task { await google.signIn() } }.llButton()
+                    Button("Sign out") { google.signOut() }.llButton()
+                } else {
+                    Button("Sign in with Google") { if google.hasClient { Task { await google.signIn() } } else { settingUpGoogle = true } }.llButton(prominent: true)
+                    if google.hasClient { Button("Change app details") { settingUpGoogle = true }.llButton() }
                 }
             }
         }
-        .sheet(item: $editing) { WFConnectorEditor(connector: $0) }
-        .confirmationDialog("Delete \(deleting?.name ?? "this connector")?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), titleVisibility: .visible) {
-            Button("Delete connector", role: .destructive) {
-                if let deleting { workforce.store.deleteConnector(deleting.id) }
-                deleting = nil
+    }
+
+    private func card(_ connector: WFConnector) -> some View {
+        WFPageCard {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(connector.name.isEmpty ? "Connector" : connector.name).font(.ll(.body, .semibold))
+                if !workforce.store.secrets.secret(WFSecretKey.connector(connector.id)).isEmpty { WFTag("Token set") }
+                Spacer()
+                enabled(connector)
             }
-        } message: { Text(deleting?.isLocal == true ? "Agents that use it lose its tools. Nothing changes in Hermes Agent." : "Agents that use it lose its tools. Its token is removed from this Mac.") }
+            let command = mac.programs.first { $0.id == MacConnectors.name(connector) }?.command
+            Text(connector.isLocal ? command.map { $0.joined(separator: " ") } ?? "Set up on another Mac." : connector.place)
+                .font(.ll(.callout)).foregroundStyle(LL.muted).lineLimit(2).truncationMode(.middle).textSelection(.enabled)
+            users(connector)
+            result(connector)
+            HStack(spacing: 8) {
+                test(button: connector)
+                Button("Edit") {
+                    if connector.isLocal { program = mac.programs.first { $0.id == MacConnectors.name(connector) } } else { editing = connector }
+                }
+                .llButton().disabled(connector.isLocal && command == nil)
+                Button("Delete") { deleting = connector }.llButton()
+            }
+        }
+    }
+
+    private func enabled(_ connector: WFConnector) -> some View {
+        Toggle("Enabled", isOn: Binding(get: { connector.enabled }, set: { on in
+            var changed = connector
+            changed.enabled = on
+            workforce.store.save(changed)
+        }))
+        .toggleStyle(.switch).controlSize(.small).labelsHidden()
+        .accessibilityLabel("\(connector.name) enabled")
+    }
+
+    private func users(_ connector: WFConnector) -> some View {
+        let names = workforce.store.doc.members.filter { $0.connectorIds.contains(connector.id) }.map(\.displayName)
+        return Text(names.isEmpty ? "No agent uses it yet." : "Used by \(names.joined(separator: ", ")).").font(.ll(.caption)).foregroundStyle(LL.muted)
+    }
+
+    @ViewBuilder private func result(_ connector: WFConnector) -> some View {
+        if let result = results[connector.id] {
+            Text(result.text).font(.ll(.footnote)).foregroundStyle(result.works ? LL.ok : LL.danger).lineLimit(6).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private func test(button connector: WFConnector) -> some View {
+        Button(testing.contains(connector.id) ? "Testing…" : "Test") { test(connector) }.llButton().disabled(testing.contains(connector.id))
     }
 
     private func test(_ connector: WFConnector) {
         testing.insert(connector.id)
         results[connector.id] = nil
         Task {
-            var connector = connector
-            var token = workforce.store.secrets.secret(WFSecretKey.connector(connector.id))
-            let opened = connector.isLocal
-            defer { if opened { hermes.close(token) } }
             do {
-                if opened { (connector.url, token) = try await hermes.open(connector, for: "") }
-                let tools = try await WFMCPClient.make(connector: connector, token: token, http: workforce.engine.http).listTools()
-                results[connector.id] = (true, tools.isEmpty ? "Connected. The server offers no tools." : "Connected. \(tools.count) tool\(tools.count == 1 ? "" : "s"): \(tools.map(\.name).joined(separator: ", "))")
+                let names = connector.isLocal ? try await mac.tools(connector, fresh: true).map(\.name)
+                    : try await WFMCPClient.make(connector: connector, token: workforce.store.secrets.secret(WFSecretKey.connector(connector.id)), http: workforce.engine.http).listTools().map(\.name)
+                results[connector.id] = (true, names.isEmpty ? "Connected. The server offers no tools." : "Connected. \(names.count) tool\(names.count == 1 ? "" : "s"): \(names.joined(separator: ", "))")
             } catch {
                 results[connector.id] = (false, WorkforceEngine.text(of: error))
             }
             testing.remove(connector.id)
         }
+    }
+}
+
+/// A program on this Mac that serves tools: its name, command and keys.
+private struct MacProgramEditor: View {
+    @Environment(\.dismiss) private var dismiss
+    @State var program: MacProgram
+    @State private var command = ""
+    @State private var environment = ""
+
+    var body: some View {
+        WFSheet(title: program.id.isEmpty ? "New program" : program.title, canSave: !program.title.trimmingCharacters(in: .whitespaces).isEmpty && !MacProgram.split(command).isEmpty, save: save) {
+            Section {
+                TextField("Name", text: $program.title, prompt: Text("e.g. Files"))
+                TextField("Command", text: $command, prompt: Text("npx -y @modelcontextprotocol/server-filesystem ~/Documents"), axis: .vertical).lineLimit(1...4)
+            } footer: { Text("The program must speak MCP over its standard input and output. It runs as you, so add only programs you trust. It starts when an agent uses it.").font(.ll(.footnote)).foregroundStyle(LL.muted) }
+            Section {
+                TextField("Keys and settings", text: $environment, prompt: Text("API_KEY=…"), axis: .vertical).lineLimit(2...6)
+            } footer: { Text("One NAME=value per line. Kept in this Mac's Keychain.").font(.ll(.footnote)).foregroundStyle(LL.muted) }
+        }
+        .onAppear {
+            command = program.command.map { $0.contains(where: \.isWhitespace) ? "\"\($0)\"" : $0 }.joined(separator: " ")
+            environment = Workforce.shared.store.secrets.secret(program.environmentKey)
+        }
+    }
+
+    private func save() {
+        if program.id.isEmpty { program.id = "p" + UUID().uuidString.lowercased().prefix(8) }
+        let home = FileManager.default.homeDirectoryForCurrentUser.path
+        program.command = MacProgram.split(command).map { $0 == "~" || $0.hasPrefix("~/") ? home + $0.dropFirst() : $0 }
+        MacConnectors.shared.save(program, environment: environment)
+        dismiss()
+    }
+}
+
+/// Google asks every app for its own identity: an OAuth client of the type "Desktop app".
+private struct GoogleClientEditor: View {
+    @Environment(\.dismiss) private var dismiss
+    @State private var id = ""
+    @State private var secret = ""
+
+    var body: some View {
+        WFSheet(title: "Google app details", saveTitle: "Sign in", canSave: !id.isEmpty && !secret.isEmpty, save: {
+            GoogleAccount.shared.setClient(id: id.trimmingCharacters(in: .whitespacesAndNewlines), secret: secret.trimmingCharacters(in: .whitespacesAndNewlines))
+            dismiss()
+            Task { await GoogleAccount.shared.signIn() }
+        }) {
+            Section {
+                TextField("Client ID", text: $id, prompt: Text("….apps.googleusercontent.com"))
+                SecureField("Client secret", text: $secret)
+            } footer: {
+                Text("In Google Cloud Console, make an OAuth client of the type Desktop app, and switch on the Gmail, Calendar, Drive, Docs, Sheets and People APIs. [Open the console](https://console.cloud.google.com/auth/clients)")
+                    .font(.ll(.footnote)).foregroundStyle(LL.muted)
+            }
+        }
+    }
+}
+
+/// A small form in a sheet.
+struct WFSheet<Content: View>: View {
+    var title: String
+    var saveTitle = "Save"
+    var canSave: Bool
+    var save: () -> Void
+    @ViewBuilder var content: Content
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(title).font(.ll(size: 18, weight: .bold)).foregroundStyle(LL.ink).padding([.horizontal, .top], 20)
+            Form { content.listRowBackground(Theme.card) }
+                .formStyle(.grouped).scrollContentBackground(.hidden)
+            HStack {
+                Spacer()
+                Button("Cancel") { dismiss() }.llButton().keyboardShortcut(.cancelAction)
+                Button(saveTitle, action: save).llButton(prominent: true).disabled(!canSave).keyboardShortcut(.defaultAction)
+            }
+            .padding(20)
+        }
+        .frame(width: 520, height: 420)
+        .background(Theme.bg)
     }
 }
 
@@ -122,7 +301,7 @@ struct WFSkillsView: View {
 
     var body: some View {
         let doc = workforce.store.doc
-        WFPage(intro: "A skill is a set of instructions you write once and give to any number of agents.", add: "Add skill", id: "workforce.addSkill", action: { editing = WFSkill() }) {
+        WFPage(intro: "A skill is a set of instructions for a kind of task. Write one once and give it to any number of agents. Agents also write their own, when they work out a way of doing something that will be needed again.", add: "Add skill", id: "workforce.addSkill", action: { editing = WFSkill() }) {
             if doc.skills.isEmpty { WFPageCard { Text("No skills yet. A good first one is your house style for writing.").foregroundStyle(LL.muted) } }
             ForEach(doc.skills) { skill in
                 let count = doc.members.filter { $0.skillIds.contains(skill.id) }.count
@@ -130,12 +309,22 @@ struct WFSkillsView: View {
                     HStack(spacing: 8) {
                         Text(skill.name.isEmpty ? "Skill" : skill.name).font(.ll(.body, .semibold))
                         WFTag("\(count) agent\(count == 1 ? "" : "s")")
+                        if skill.isLearned { WFTag("Learned by \(doc.member(skill.learnedBy)?.displayName ?? "an agent")") }
                         Spacer()
                     }
                     if !skill.description.isEmpty { Text(skill.description).font(.ll(.callout)).foregroundStyle(LL.muted) }
                     HStack(spacing: 8) {
                         Button("Edit") { editing = skill }.llButton()
                         Button("Delete") { deleting = skill }.llButton()
+                        if skill.isLearned {
+                            Spacer()
+                            Toggle("Locked", isOn: Binding(get: { skill.locked }, set: { on in
+                                var changed = skill
+                                changed.locked = on
+                                workforce.store.save(changed)
+                            }))
+                            .toggleStyle(.switch).controlSize(.small).tint(LL.ember).help("A locked skill stays as it is. An unlocked one is improved by the agent that wrote it.")
+                        }
                     }
                 }
             }
@@ -151,11 +340,11 @@ struct WFSkillsView: View {
 }
 
 /// An introduction with an add button, and a list of cards.
-private struct WFPage<Content: View>: View {
+struct WFPage<Content: View>: View {
     var intro: String
-    var add: String
-    var id: String
-    var action: () -> Void
+    var add = ""
+    var id = ""
+    var action: () -> Void = {}
     @ViewBuilder var content: Content
 
     var body: some View {
@@ -164,7 +353,7 @@ private struct WFPage<Content: View>: View {
                 HStack(alignment: .top, spacing: 16) {
                     Text(intro).font(.ll(.callout)).foregroundStyle(LL.muted).fixedSize(horizontal: false, vertical: true).frame(maxWidth: 640, alignment: .leading)
                     Spacer(minLength: 0)
-                    Button(action: action) { Label(add, systemImage: "plus") }.llButton(prominent: true).accessibilityIdentifier(id)
+                    if !add.isEmpty { Button(action: action) { Label(add, systemImage: "plus") }.llButton(prominent: true).accessibilityIdentifier(id) }
                 }
                 .padding(.bottom, 4)
                 content
@@ -175,7 +364,7 @@ private struct WFPage<Content: View>: View {
     }
 }
 
-private struct WFPageCard<Content: View>: View {
+struct WFPageCard<Content: View>: View {
     @ViewBuilder var content: Content
     var body: some View {
         VStack(alignment: .leading, spacing: 8) { content }
@@ -185,7 +374,13 @@ private struct WFPageCard<Content: View>: View {
     }
 }
 
-private struct WFTag: View {
+struct WFPageHeader: View {
+    var text: String
+    init(_ text: String) { self.text = text }
+    var body: some View { Text(text).font(.ll(size: 15, weight: .semibold)).foregroundStyle(LL.ink).padding(.top, 8).accessibilityAddTraits(.isHeader) }
+}
+
+struct WFTag: View {
     var text: String
     init(_ text: String) { self.text = text }
     var body: some View {

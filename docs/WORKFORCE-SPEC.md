@@ -266,8 +266,9 @@ and ignore the rest. Timeouts: 20 s to connect, 120 s per call. A 404 on a reque
 id means the session ended: initialize again once and retry. Cache the tool list per connector for the
 length of one top-level run. "Test" in the connector editor runs steps 1–3 and shows the tool names.
 
-A connector URL that starts with `hermes://` names a connector of the Hermes Agent app on the owner's Mac. Only an
-app that runs beside Hermes can use it. Everywhere else it is kept in the file and reported as not available.
+A connector URL that starts with `mac://` names a connector that runs on the owner's Mac, with a login kept there. Only
+the Mac app that holds it can use it. Everywhere else it is kept in the file and reported as not available. (Files
+from before version 4.8 of the Mac app may still say `hermes://`; read it as the same thing.)
 
 ## 5. Collaboration modes: giving the team work
 
@@ -429,6 +430,9 @@ Import: a file with a manager cycle, a duplicate id, or the wrong `schema` is re
 a file with an unknown top-level field and an unknown member field exports with both still present.
 
 ## 11. Version 4.1: business profile, soul, memory, model choices, role templates
+
+**Memory, the system prompt and the "AI agents only" start are extended by sections 16 and 17.** An app that has not
+built those yet follows this section and keeps the new fields as unknown fields.
 
 Everything here is additive. A 4.0 app keeps these fields as unknown fields and ignores them. A 4.1 app
 **leaves a field out of the file when it is empty** (`about`, `soul`, `memory`), so a team that does not
@@ -720,3 +724,69 @@ company's own Mac app. The other apps keep the value and run that agent on its `
 - A second human group named ` staff ` is refused; an agent group named `Staff` is allowed.
 - Daily 08:00, last run yesterday 08:00, switched on again at 09:00 today: not due until tomorrow 08:00.
 - Every 60 minutes, last run days ago, switched on again at 07:30: due at 08:30.
+
+## 16. The CEO is a person, and only people make the org chart
+
+- **The CEO** is the first human member with `managerId: null`. An AI agent is never at the top.
+- An agent's `managerId` must name a member. Setting it to null is refused: `The CEO is always a person. <name> is an AI
+  agent, so it has to report to someone.` In the chart builder, dropping an agent on the top strip makes it report to the CEO.
+- The only person at the top cannot be moved below someone while the team has agents:
+  `<name> is the CEO. Put another person at the top first.`
+- After every load, import, sync and change, a team that has agents is repaired: with nobody at the top the first human
+  moves there; with no human at all a member `You` (role `CEO`) is added; agents without a known manager report to the CEO.
+- "AI agents only" (section 11) is no longer offered.
+- No agent can add, remove or move a member, and no tool for it is offered. An app never changes the chart by itself:
+  a list of staff or agents found on the device is read only when the owner asks for it.
+
+## 17. Memory, and agents that improve themselves
+
+Built for one person working with several agents: plain text in the team file that the owner can read and change, few
+entries, and the owner's words above everything else.
+
+### Team file
+- A memory entry (section 11) may also have `kind`: `instruction` (absent means a note), `why`: the reason, and `by`: the
+  name of the agent that saved it (absent when the owner wrote it). Each is left out when empty. An instruction is never
+  dropped to make room; at most 40 of the 100 entries can be instructions.
+- **The handbook** is the CEO's own `memory`: what holds for every agent.
+- `member.learns`: `false` switches off looking back for one agent. Absent means on.
+- `skill.learnedBy`: the id of the agent that wrote the skill. Absent for one the owner wrote. `skill.locked`: `true` keeps
+  agents from changing it. At most 15 learned skills per agent, 4 000 characters each.
+
+### System prompt (order)
+Parts 1 to 6 of section 11 with the vision of section 13 (part 6 without learned skills), then:
+1. `## Skills you learned`: one line each, name and description. The text is opened with `skill_read`.
+2. `## Working for <CEO>`: work out what they want to achieve, choose what they would choose where the request is open and
+   say what was assumed, ask only when a wrong guess is costly. Then the handbook: its instructions, then its notes.
+3. `## What <CEO> asked for`: for an agent that was handed a part, the owner's whole request (2 000 characters).
+4. `## Standing instructions for you`, then `## Your memory` (notes).
+5. `## Your last tasks`: five lines from the diary.
+6. The team, the collaboration text, `## Using your memory` (how and when to save), today's date.
+What the CEO says in the task wins over an agent's own instructions, these over the handbook, and later over earlier.
+
+### Tools (every agent, on every runner)
+- `remember {note, kind?, for?, why?, replaces?}`: `for` is `me` (default) or `everyone` (the handbook).
+- `forget {text}`: removes the one entry that contains the text.
+- `recall {query}`: words searched in the agent's memory, the handbook and its diary.
+- `skill_read {name}`, `skill_save {name, description, steps}`: refused for a skill the owner wrote or locked.
+
+**Only the owner's own words can become an instruction, a handbook entry or a skill**: a run with origin `task`, `chat`,
+`telegram` or `whatsapp`, and its look back. In every other run (webhook, card, schedule) `remember` saves a plain note
+for the agent itself. When the owner's message says "from now on", "remember that" and the like and the agent saved
+nothing, the app saves that sentence itself as an instruction.
+
+### The diary (on the device, not in the team file)
+Every finished task: when, where from, what was asked and the start of the answer. The newest 2 000 per agent.
+
+### Looking back (self-improvement)
+After a task that succeeded, one more run of the same agent (origin `review`) when: the owner corrected it or said how they
+like things; or it used 6 tools or more or took 3 minutes or more; or 10 tasks went by without one. At most 10 a day per
+agent, one at a time, after the owner has the answer. It gets the request, the names and inputs of the tools, and the answer,
+never what the tools returned. It has only the memory and skill tools: no board, connectors, files or shell. It can be
+switched off for all agents (device-local, default on) or for one.
+
+### Test vectors
+- An agent dropped at the top reports to the CEO; a file with agents alone gains `You` with the agents without a manager below.
+- Entries without `why`, `by` and `kind` are written exactly as in section 11.
+- The 41st instruction is refused; the 101st entry drops the oldest note and no instruction.
+- In a webhook run, `remember` with `kind: instruction, for: everyone` saves a plain note for the agent only.
+- `skill_save` on a locked skill, or on one the owner wrote, changes nothing and says so.

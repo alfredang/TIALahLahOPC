@@ -10,10 +10,12 @@ final class MacCommands {
     enum PlannerRequest { case newEntry, search }
     /// A page to open. The main window takes it and clears it.
     var page: SidebarItem?
+    /// One of the owner's own lists to open.
+    var list: UUID?
     /// For the planner page, which takes it and clears it.
     var planner: PlannerRequest?
 
-    static let keepRunningKey = "keepRunningInBackground"
+    nonisolated static let keepRunningKey = "keepRunningInBackground"
     /// Whether the app stays on (in the menu bar) after its window is closed. On unless switched off.
     nonisolated static var keepsRunning: Bool { UserDefaults.standard.object(forKey: keepRunningKey) as? Bool ?? true }
 

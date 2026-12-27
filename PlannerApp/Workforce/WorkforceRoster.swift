@@ -302,7 +302,7 @@ extension WorkforceDoc {
 }
 
 extension WorkforceDoc {
-    /// Brings in the connectors found in another app on this device and gives each one to every AI agent, once.
+    /// Brings in the connectors this Mac offers and gives each one to every AI agent, once.
     /// `seen` remembers what was brought in and handed out, so what the owner removes stays removed. With
     /// `restore`, connectors the owner deleted come back, for all agents. Returns whether anything changed.
     mutating func link(_ found: [WFConnector], seen: inout Set<String>, restore: Bool = false, now: Date = Date()) -> Bool {
@@ -317,7 +317,7 @@ extension WorkforceDoc {
             connectors.append(connector)
             changed = true
         }
-        for connector in connectors where connector.isLocal {
+        for connector in connectors where connector.isLocal || found.contains(where: { $0.id == connector.id }) {
             for index in members.indices where members[index].isAgent {
                 guard seen.insert("\(members[index].id)|\(connector.id)").inserted,
                       !members[index].connectorIds.contains(connector.id) else { continue }

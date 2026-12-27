@@ -103,8 +103,8 @@ CloudKit sync with the Mac edition; Mac notes are in `../tia_lahlahopc/CLAUDE.md
   `settings.newAgentModel` resolves it with a fallback to the app default, and a blank agent, a
   template, the starter teams and the sample company use it. "Use this model for all AI agents" is
   `WorkforceStore.useModelForAllAgents` (agents only, effort reset, each through `save`).
-- Mirrored members (`WorkforceRoster.swift`): a Mac adds its Claude Code staff agents and the
-  people in its HR roster to the team (reader and schedule in `../tia_lahlahopc/CLAUDE.md`). An
+- Mirrored members (`WorkforceRoster.swift`): when the owner asks, a Mac adds the people in its HR
+  roster and its Claude Code staff agents to the team (reader in `../tia_lahlahopc/CLAUDE.md`). An
   agent keeps `claudeAgent` and a copy of its file in `claudeProfile` (instructions, summary,
   model, tools, works-with, skills); a person keeps `hrSlug`, `department`, `employment`. These
   live in `extra`, so they survive the team file. The member editor shows them read-only, and a

@@ -1,9 +1,10 @@
 import Foundation
 import SwiftData
 
-/// Bridge between the embedded Hermes agent terminal and the planner's SwiftData store.
+/// Bridge between the AI assistant (Claude Code, Codex) and the planner's SwiftData store. The folder and
+/// the type keep their old name, from when Hermes Agent ran in the panel: scripts and jobs use that path.
 ///
-/// Hermes is an external CLI agent, so it can't touch SwiftData directly. Instead the app
+/// The assistant is an external CLI agent, so it can't touch SwiftData directly. Instead the app
 /// exposes a tiny local protocol inside the agent's workspace folder
 /// (`~/Library/Application Support/Planner/Hermes/`):
 ///
@@ -11,8 +12,8 @@ import SwiftData
 ///    data changes, which the agent reads with plain shell tools;
 ///  * a `planner://` URL command scheme the agent invokes via `open -g "planner://…"` to
 ///    add / complete / move / rename / reschedule / delete items and manage lists;
-///  * `AGENTS.md` — auto-generated instructions that `hermes chat` injects into its system
-///    prompt when started in the workspace, teaching it the two mechanisms above;
+///  * `AGENTS.md` — auto-generated instructions the agent reads when it is started in the
+///    workspace, teaching it the two mechanisms above;
 ///  * `planner-log.txt` — the result of each executed command, so the agent can verify.
 ///
 /// Everything stays on this Mac: the bridge is files + a local URL scheme, no network.
@@ -62,11 +63,8 @@ enum HermesBridge {
     private static var logURL: URL { workspaceURL.appendingPathComponent("planner-log.txt") }
     private static var agentsURL: URL { workspaceURL.appendingPathComponent("AGENTS.md") }
 
-    /// The bridge instructions installed as a Hermes skill, so the panel can preload them
-    /// with `hermes chat -s planner-app`. AGENTS.md alone is not enough: Hermes only reads
-    /// it from its working directory, and a `terminal.cwd` in ~/.hermes/config.yaml (e.g. an
-    /// Obsidian vault) overrides the folder the panel launches it in — the agent then never
-    /// sees the bridge and files "add an appointment" somewhere else entirely.
+    /// The same instructions as a skill of Hermes Agent. Only for the jobs that still run there; it goes
+    /// when they do.
     static let hermesSkillName = "planner-app"
 
     static var hermesSkillURL: URL {
@@ -720,7 +718,7 @@ enum HermesBridge {
     private static var workspacePathForDocs: String { workspaceURL.path }
 
     private static var agentsInstructions: String { """
-    # LahLah OPC — Hermes Agent Bridge
+    # LahLah OPC — agent bridge
 
     You are running inside the terminal panel of the **LahLah OPC** macOS app.
 
@@ -822,7 +820,7 @@ enum HermesBridge {
 
     ## Shared memory — read first, keep it current
 
-    Every agent that works for this user (Claude Code, Codex, Hermes, OpenClaw and the
+    Every agent that works for this user (Claude Code, Codex, OpenClaw and the
     scheduled Digital Workforce agents) shares one long-term memory:
     `\(workspacePathForDocs)/memory/`.
 

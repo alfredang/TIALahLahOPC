@@ -657,15 +657,16 @@ final class AgentTerminalView: LocalProcessTerminalView {
     /// Copied files, or a copied image saved as a PNG, as paths to put in a prompt; nil for
     /// plain text.
     static func pastedPaths(from pasteboard: NSPasteboard) -> String? {
+        // Escape spaces like Terminal.app does, so each path stays one token.
+        pastedFiles(from: pasteboard).map { $0.map { $0.path.replacingOccurrences(of: " ", with: "\\ ") }.joined(separator: " ") + " " }
+    }
+
+    static func pastedFiles(from pasteboard: NSPasteboard) -> [URL]? {
         let files = (pasteboard.readObjects(forClasses: [NSURL.self],
                                             options: [.urlReadingFileURLsOnly: true]) as? [URL]) ?? []
-        var paths = files.map(\.path)
-        if paths.isEmpty, pasteboard.string(forType: .string) == nil, let path = savePastedImage(from: pasteboard) {
-            paths = [path]
-        }
-        guard !paths.isEmpty else { return nil }
-        // Escape spaces like Terminal.app does, so each path stays one token.
-        return paths.map { $0.replacingOccurrences(of: " ", with: "\\ ") }.joined(separator: " ") + " "
+        if !files.isEmpty { return files }
+        guard pasteboard.string(forType: .string) == nil, let path = savePastedImage(from: pasteboard) else { return nil }
+        return [URL(fileURLWithPath: path)]
     }
 
     /// Writes the clipboard image to a PNG under the temp folder (a path without spaces, which

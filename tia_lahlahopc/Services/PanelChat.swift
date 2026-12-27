@@ -9,7 +9,7 @@ struct PanelChatThread: Codable, Identifiable {
     var messages: [PanelChatMessage] = []
 
     var title: String {
-        let first = messages.first { $0.role == .user }?.text ?? "New chat"
+        let first = messages.first { $0.role == .user }.map { ChatAttachments.split($0.text).text } ?? "New chat"
         let flat = first.split(whereSeparator: \.isWhitespace).joined(separator: " ")
         return flat.count > 48 ? String(flat.prefix(47)) + "…" : flat
     }
@@ -30,6 +30,8 @@ final class PanelChat: ObservableObject {
     @Published private(set) var running = false
     /// What is in the message box (kept here so it survives hiding the panel).
     @Published var draft = ""
+    /// The images and files that go with it.
+    let attachments = ChatAttachments()
 
     private var process: Process?
     private var turn: PanelChatTurn?
@@ -59,13 +61,14 @@ final class PanelChat: ObservableObject {
     // MARK: - Sending
 
     func send(_ text: String) {
-        let prompt = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !prompt.isEmpty else { return }
+        let typed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !typed.isEmpty || !attachments.files.isEmpty else { return }
         // A voice note that lands mid-reply waits in the box.
         guard !running else {
-            draft = draft.isEmpty ? prompt : "\(draft) \(prompt)"
+            draft = draft.isEmpty ? typed : "\(draft) \(typed)"
             return
         }
+        let prompt = attachments.attach(to: typed)
         thread.messages.append(PanelChatMessage(role: .user, text: prompt))
         turn = PanelChatTurn(messages: thread.messages + [PanelChatMessage(role: .agent, text: "", live: true)],
                              session: thread.session)
@@ -77,7 +80,8 @@ final class PanelChat: ObservableObject {
 
     private func start(prompt: String) {
         let arguments = PanelChatStream.arguments(claude: agent == .claude, access: access,
-                                                  model: model, session: thread.session)
+                                                  model: model, session: thread.session,
+                                                  images: ChatAttachments.split(prompt).files.filter(ChatAttachments.isImage).map(\.path))
         let process = Process()
         // A login shell, so the user's own PATH applies; the CLI and its arguments are passed
         // as positional parameters, never spliced into the command line.

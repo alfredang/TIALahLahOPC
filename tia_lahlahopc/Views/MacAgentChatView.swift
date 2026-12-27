@@ -4,6 +4,7 @@ struct MacAgentChatView: View {
     let agent: AgentProfile
     @ObservedObject private var chat: AgentChat
     @State private var draft = ""
+    @StateObject private var attachments = ChatAttachments()
     @FocusState private var composerFocused: Bool
 
     init(agent: AgentProfile) {
@@ -69,7 +70,10 @@ struct MacAgentChatView: View {
                 .onAppear { scroll.scrollTo(chat.messages.last?.id, anchor: .bottom) }
             }
             Divider()
+            if !attachments.files.isEmpty { AttachmentChips(files: attachments.files, remove: attachments.remove).padding(.horizontal, 16).padding(.top, 10) }
+            if let problem = attachments.problem { Text(problem).font(.ll(.callout)).foregroundStyle(LL.danger).padding(.horizontal, 16).padding(.top, 6) }
             HStack(alignment: .bottom, spacing: 10) {
+                AttachButton(attachments: attachments)
                 TextEditor(text: $draft)
                     .font(.ll(.body))
                     .scrollContentBackground(.hidden)
@@ -89,7 +93,7 @@ struct MacAgentChatView: View {
                 }
                 .buttonStyle(.plain)
                 .foregroundStyle(Theme.accent)
-                .disabled(chat.isReplying || draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                .disabled(chat.isReplying || isEmpty)
                 .help("Send to \(agent.displayName)")
                 .keyboardShortcut(.return, modifiers: .command)
                 .accessibilityLabel("Send to \(agent.displayName)")
@@ -97,12 +101,19 @@ struct MacAgentChatView: View {
             .padding(16)
         }
         .background(Theme.bg)
+        .dropDestination(for: URL.self) { urls, _ in
+            attachments.add(urls.filter(\.isFileURL))
+            return true
+        }
+        .onPasteCommand(of: [.fileURL, .image]) { _ in _ = attachments.paste() }
         .onAppear { composerFocused = true }
     }
 
+    private var isEmpty: Bool { draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && attachments.files.isEmpty }
+
     private func send() {
-        guard !chat.isReplying, !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
-        chat.send(draft)
+        guard !chat.isReplying, !isEmpty else { return }
+        chat.send(attachments.attach(to: draft))
         draft = ""
     }
 
@@ -113,7 +124,9 @@ struct MacAgentChatView: View {
             VStack(alignment: .leading, spacing: 6) {
                 Text(isUser ? "You" : agent.displayName).font(.ll(.caption, .semibold)).foregroundStyle(Theme.accent)
                 if isUser {
-                    Text(message.text).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
+                    let sent = ChatAttachments.split(message.text)
+                    Text(sent.text).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
+                    if !sent.files.isEmpty { AttachmentChips(files: sent.files) }
                 } else {
                     ChatMarkdown(text: message.text).textSelection(.enabled)
                         .frame(maxWidth: .infinity, alignment: .leading)

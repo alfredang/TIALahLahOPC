@@ -276,6 +276,19 @@ struct WFMemoryNote: Hashable, Sendable {
     }
 }
 
+extension WFRun {
+    /// What started a run, in words for the owner.
+    static func title(ofOrigin origin: String) -> String {
+        switch origin {
+        case "telegram": "Telegram"
+        case "whatsapp": "WhatsApp"
+        case "review": "Learning"
+        case "card": "Board card"
+        default: origin.capitalized
+        }
+    }
+}
+
 /// One finished task in an agent's diary, kept on the device that did it.
 struct WFDiaryEntry: Hashable, Sendable, Codable {
     var at = Date()

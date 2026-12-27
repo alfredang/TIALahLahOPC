@@ -587,6 +587,11 @@ struct WFSkillEditor: View {
                         TextField("What an agent with this skill should do, step by step.", text: $skill.instructions, axis: .vertical)
                             .lineLimit(6...24)
                     }
+                    if skill.isLearned {
+                        Section {
+                            Toggle("Lock this skill", isOn: $skill.locked).accessibilityIdentifier("workforce.skill.locked")
+                        } footer: { Text("\(workforce.store.doc.member(skill.learnedBy)?.displayName ?? "An agent") worked this out from its own tasks and keeps improving it. Lock it to keep it as it is now.") }
+                    }
                     if !isNew {
                         Section { Button("Delete skill", role: .destructive) { workforce.store.deleteSkill(skill.id); dismiss() } }
                     }

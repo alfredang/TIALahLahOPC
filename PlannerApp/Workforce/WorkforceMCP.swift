@@ -138,6 +138,11 @@ final class WFMCPClient {
         try await initialize()
         // On this device the answer may wait for the owner to allow it.
         let result = try await call("tools/call", ["name": .string(name), "arguments": arguments], timeout: url.host == "127.0.0.1" ? 900 : 120)
+        return WFMCPClient.answer(result)
+    }
+
+    /// The text of a `tools/call` result, and whether the server marked it as an error.
+    static func answer(_ result: JSONValue) -> (text: String, isError: Bool) {
         let parts = (result["content"].arrayValue ?? []).map { item -> String in
             if item["type"].stringValue == "text" { return item["text"].stringValue ?? "" }
             return "[\(item["type"].stringValue ?? "other") content]"
