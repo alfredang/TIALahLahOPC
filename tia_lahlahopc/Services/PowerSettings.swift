@@ -44,7 +44,7 @@ enum PowerSettings {
     /// this behaviour. After that the Settings toggle owns it, so switching it off sticks.
     static func registerLoginItemOnce() {
         let defaults = UserDefaults.standard
-        guard !defaults.bool(forKey: autoRegisteredKey) else { return }
+        guard !HermesBridge.isSampleRun, !defaults.bool(forKey: autoRegisteredKey) else { return }
         defaults.set(true, forKey: autoRegisteredKey)
         if SMAppService.mainApp.status != .enabled {
             try? SMAppService.mainApp.register()
