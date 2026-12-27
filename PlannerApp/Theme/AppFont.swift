@@ -6,7 +6,7 @@ import UIKit
 #endif
 
 /// The app's type. On the Mac it is Inter, as in LahLah Video (`--font` and its `cv11`, `ss03`
-/// letter forms; files in `PlannerAppMac/Fonts`). The iPhone keeps the system font.
+/// letter forms; files in `tia_lahlahopc/Fonts`). The iPhone keeps the system font.
 extension Font {
     static func ll(_ style: Font.TextStyle, _ weight: Font.Weight? = nil) -> Font {
         #if os(macOS)

@@ -5,7 +5,7 @@ import SwiftUI
 /// On the iPhone and iPad it is the app's home page and opens on Home, which holds the org chart.
 struct WorkforceHomeView: View {
     enum Area: String, CaseIterable, Identifiable {
-        case home, work, team, chart, runs, setup
+        case home, work, team, chart, runs, setup, company, connectors, skills
         var id: String { rawValue }
         var title: String {
             switch self {
@@ -15,6 +15,9 @@ struct WorkforceHomeView: View {
             case .chart: return "Org chart"
             case .runs: return "Runs"
             case .setup: return "Settings"
+            case .company: return "Company"
+            case .connectors: return "Connectors"
+            case .skills: return "Skills"
             }
         }
 
@@ -24,7 +27,7 @@ struct WorkforceHomeView: View {
             #if os(iOS)
             [.home, .work, .team, .runs, .setup]
             #else
-            [.work, .team, .chart, .runs, .setup]
+            [.company, .work, .team, .chart, .connectors, .skills]
             #endif
         }
     }
@@ -78,10 +81,17 @@ struct WorkforceHomeView: View {
                     #endif
                 case .runs: WFRunsView()
                 case .setup: WFSetupView()
+                #if os(macOS)
+                case .company: WFCompanyView()
+                case .connectors: WFConnectorsView()
+                case .skills: WFSkillsView()
+                #else
+                case .company, .connectors, .skills: WFSetupView()
+                #endif
                 }
             }
             .background(Theme.bg)
-            .navigationTitle(fixed == .setup ? "Models & Connectors" : fixed?.title ?? "Workforce")
+            .navigationTitle(fixed?.title ?? "Workforce")
             .navigationDestination(for: WFRunLink.self) { WFRunDetailView(runID: $0.id) }
             #if os(iOS)
             .toolbar {
@@ -173,7 +183,7 @@ struct WFConsentSheet: View {
             Text(WorkforceEngine.consentText)
                 .foregroundStyle(Theme.secondaryText)
                 .fixedSize(horizontal: false, vertical: true)
-            Text("The provider's own terms and privacy policy apply to what you send. You can withdraw this in Workforce ▸ Settings.")
+            Text("The provider's own terms and privacy policy apply to what you send. You can withdraw this in Settings.")
                 .font(.ll(.footnote))
                 .foregroundStyle(Theme.faintText)
                 .fixedSize(horizontal: false, vertical: true)
@@ -203,12 +213,25 @@ struct WFWorkView: View {
     @State private var task = ""
     @State private var target = ""
     @State private var showingConsent = false
+    /// The notice opened from the board, which sends nothing by itself.
+    @State private var reviewingConsent = false
     @State private var editingCard: WFCard?
     @State private var openRun: WFRunLink?
     @FocusState private var composing: Bool
     #if os(macOS)
-    /// Live team, or the list of runs (the board in Kanban).
-    @AppStorage("workforce.showsLiveTeam") private var showsLive = true
+    enum Look: String { case live, board, history }
+    /// The view last picked. Kanban opens on its board, the other modes on the live team.
+    @AppStorage("workforce.look") private var look = Look.live
+    @AppStorage("workforce.look.kanban") private var kanbanLook = Look.board
+    /// A task picked in History, to show on the live team.
+    @State private var shown: String?
+
+    private var view: Binding<Look> {
+        Binding(get: { doc.mode == .kanban ? kanbanLook : look == .board ? .live : look }, set: { picked in
+            shown = nil
+            if doc.mode == .kanban { kanbanLook = picked } else { look = picked }
+        })
+    }
     #endif
 
     private var doc: WorkforceDoc { workforce.store.doc }
@@ -223,8 +246,13 @@ struct WFWorkView: View {
                     modePicker
                     composer
                     #if os(macOS)
-                    LLSegmented(options: [(true, "Live team"), (false, doc.mode == .kanban ? "Board" : "List")], selection: $showsLive)
-                    if showsLive { WFLiveTeamView() } else { runsOrBoard }
+                    LLSegmented(options: [(.live, "Live team")] + (doc.mode == .kanban ? [(.board, "Board")] : []) + [(.history, "History")], selection: view)
+                        .accessibilityIdentifier("workforce.look")
+                    switch view.wrappedValue {
+                    case .live: WFLiveTeamView(show: shown).id(shown)
+                    case .board: board
+                    case .history: WFHistoryView { id in view.wrappedValue = .live; shown = id }
+                    }
                     #else
                     runsOrBoard
                     #endif
@@ -233,6 +261,7 @@ struct WFWorkView: View {
             .padding(18)
         }
         .sheet(isPresented: $showingConsent) { WFConsentSheet(onAgree: send) }
+        .background { Color.clear.sheet(isPresented: $reviewingConsent) { WFConsentSheet() } }
         .sheet(item: $editingCard) { WFCardEditor(card: $0) }
         .navigationDestination(item: $openRun) { WFRunDetailView(runID: $0.id) }
     }
@@ -288,6 +317,8 @@ struct WFWorkView: View {
                     Label(doc.mode == .kanban ? "Add card" : "Send", systemImage: doc.mode == .kanban ? "plus" : "paperplane.fill")
                 }
                 .llButton(prominent: true)
+                .keyboardShortcut(.return, modifiers: .command)
+                .help("Send (⌘Return)")
                 .disabled(task.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || (doc.mode != .kanban && doc.coordinator == nil))
                 .accessibilityIdentifier("workforce.send")
             }
@@ -308,9 +339,10 @@ struct WFWorkView: View {
         composing = false
         #if os(macOS)
         // The live view shows the new task where you are.
-        if showsLive { return }
-        #endif
+        if runID != nil { view.wrappedValue = .live }
+        #else
         if let runID { openRun = WFRunLink(id: runID) }
+        #endif
     }
 
     private var latestRuns: some View {
@@ -341,13 +373,27 @@ struct WFWorkView: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
                 WFHeader("Board")
+                #if os(iOS)
                 if !workforce.store.settings.runsAgentsHere {
                     Text("Agents run on your Mac")
                         .font(.ll(.caption))
                         .foregroundStyle(Theme.faintText)
                         .fixedSize()
                 }
+                #endif
             }
+            #if os(macOS)
+            if !workforce.store.settings.runsAgentsHere {
+                Text("Agents are switched off on this Mac, so cards wait. Turn on “Run agents on this Mac” in Settings.")
+                    .font(.ll(.footnote)).foregroundStyle(Theme.secondaryText)
+            } else if !workforce.store.settings.consented {
+                HStack(spacing: 6) {
+                    Text("Cards wait until you agree to send tasks to your model provider.").foregroundStyle(Theme.secondaryText)
+                    Button("Review and agree") { reviewingConsent = true }.buttonStyle(.link)
+                }
+                .font(.ll(.footnote))
+            }
+            #endif
             ScrollView(.horizontal) {
                 HStack(alignment: .top, spacing: 12) {
                     ForEach(WFCardStatus.allCases) { status in
@@ -413,14 +459,16 @@ struct WFEmptyTeam: View {
             }
             .llButton()
             .accessibilityIdentifier("workforce.starter.ai")
-            Button {
-                workforce.loadSampleCompany()
-            } label: {
-                Label("Load a sample company", systemImage: "birthday.cake")
+            ForEach(WFSample.all) { sample in
+                Button {
+                    workforce.loadSampleCompany(sample)
+                } label: {
+                    Label("Sample company: \(sample.title)", systemImage: sample.id == "kopi-kakis" ? "cup.and.saucer" : "film")
+                }
+                .llButton()
+                .accessibilityIdentifier("workforce.starter.sample.\(sample.id)")
             }
-            .llButton()
-            .accessibilityIdentifier("workforce.starter.sample")
-            Text("The sample is Sunrise Bakes, a home bakery: a team, a skill, a connector, a board and a few planner items to learn with. To start from scratch, add members yourself with Add agent and Add person.")
+            Text("A sample is a made-up company to learn with: \(WFSample.all.map { "\($0.title), \($0.summary)" }.joined(separator: "; ")). Each has a team, a skill, a connector, a board and a few planner items. To start from scratch, add members yourself with Add agent and Add person.")
                 .font(.ll(.footnote))
                 .foregroundStyle(Theme.secondaryText)
                 .fixedSize(horizontal: false, vertical: true)
@@ -468,6 +516,7 @@ struct WFCardEditor: View {
     @State var card: WFCard
     @State private var comment = ""
     @State private var confirmingDelete = false
+    @State private var reporting = false
 
     private var doc: WorkforceDoc { workforce.store.doc }
 
@@ -495,6 +544,12 @@ struct WFCardEditor: View {
                                     save()
                                 } label: { Label("Approve and mark done", systemImage: "checkmark.circle.fill") }
                             }
+                            Button { reporting = true } label: { Label("Report a problem with this result", systemImage: "flag") }
+                                .sheet(isPresented: $reporting) {
+                                    FeedbackView(title: "Problem with an AI result (card \(card.id8))",
+                                                 message: "Agent: \(doc.member(card.assigneeId)?.displayName ?? "Unassigned")\nWhat was wrong: ")
+                                        .wfSheetSize()
+                                }
                         }
                     }
                     Section("Comments") {

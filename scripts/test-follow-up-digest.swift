@@ -1,5 +1,5 @@
 // Regression tests for the critical and overdue alert: an in-memory store, and nothing is sent.
-// Run: xcrun swiftc -D DEBUG -parse-as-library PlannerApp/Models/{PlannerItem,PlannerList,FollowUpActions,PageLink,AppointmentComments}.swift PlannerApp/Services/SmartParser.swift PlannerAppMac/Services/FollowUpDigest.swift scripts/test-follow-up-digest.swift -o /tmp/planner-follow-up-digest-tests && /tmp/planner-follow-up-digest-tests
+// Run: xcrun swiftc -D DEBUG -parse-as-library PlannerApp/Models/{PlannerItem,PlannerList,FollowUpActions,PageLink,AppointmentComments}.swift PlannerApp/Services/SmartParser.swift tia_lahlahopc/Services/FollowUpDigest.swift scripts/test-follow-up-digest.swift -o /tmp/planner-follow-up-digest-tests && /tmp/planner-follow-up-digest-tests
 import Foundation
 import SwiftData
 

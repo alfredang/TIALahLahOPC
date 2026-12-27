@@ -68,8 +68,8 @@ enum WFProvider: String, CaseIterable, Identifiable, Sendable {
     var modelChoices: [(id: String, label: String)] {
         switch self {
         case .anthropic:
-            return [("claude-opus-5-6", "Claude Opus 5.6"), ("claude-sonnet-5-6", "Claude Sonnet 5.6"),
-                    ("claude-haiku-5-5", "Claude Haiku 5.5"), ("claude-fable-5-2", "Claude Fable 5.2")]
+            return [("claude-haiku-5-5", "Claude Haiku 5.5"), ("claude-opus-5-6", "Claude Opus 5.6"),
+                    ("claude-sonnet-5-6", "Claude Sonnet 5.6"), ("claude-fable-5-2", "Claude Fable 5.2")]
         case .openai:
             return [("gpt-6.2-sol", "GPT-6.2 Sol"), ("gpt-6.3-astra", "GPT-6.3 Astra"),
                     ("gpt-6.1-terra", "GPT-6.1 Terra"), ("gpt-6-luna", "GPT-6 Luna")]

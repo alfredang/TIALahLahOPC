@@ -104,6 +104,7 @@ struct WFSyncState: Equatable {
             out.metaAt = remote.metaAt
             out.doc.companyName = remote.doc.companyName
             out.doc.mission = remote.doc.mission
+            out.doc.vision = remote.doc.vision
             out.doc.about = remote.doc.about
             out.doc.companyExtra = remote.doc.companyExtra
             out.doc.mode = remote.doc.mode
@@ -149,7 +150,9 @@ struct WFSyncState: Equatable {
 
 /// Settings that belong to this device, not to the team.
 struct WFDeviceSettings: Equatable {
-    var consented = false
+    var consented = false { didSet { if consented != oldValue { consentedAt = consented ? Date() : nil } } }
+    /// When the notice was agreed; nil for one agreed before the app kept the date.
+    var consentedAt: Date?
     var runsAgentsHere = WFDeviceSettings.defaultRunsHere
     var baseURLs: [String: String] = [:]
     var webhookListenerOn = false
@@ -249,6 +252,7 @@ final class WorkforceStore {
         guard let stored = defaults.dictionary(forKey: WorkforceStore.settingsKey) else { return }
         var loaded = WFDeviceSettings()
         loaded.consented = stored["consented"] as? Bool ?? false
+        loaded.consentedAt = stored["consentedAt"] as? Date
         loaded.runsAgentsHere = stored["runsAgentsHere"] as? Bool ?? WFDeviceSettings.defaultRunsHere
         loaded.baseURLs = stored["baseURLs"] as? [String: String] ?? [:]
         loaded.webhookListenerOn = stored["webhookListenerOn"] as? Bool ?? false
@@ -262,7 +266,7 @@ final class WorkforceStore {
     }
 
     private func saveSettings() {
-        defaults.set([
+        var stored: [String: Any] = [
             "consented": settings.consented,
             "runsAgentsHere": settings.runsAgentsHere,
             "baseURLs": settings.baseURLs,
@@ -273,7 +277,9 @@ final class WorkforceStore {
             "firstSeen": settings.firstSeen,
             "defaultProvider": settings.defaultProvider,
             "defaultModel": settings.defaultModel,
-        ] as [String: Any], forKey: WorkforceStore.settingsKey)
+        ]
+        stored["consentedAt"] = settings.consentedAt
+        defaults.set(stored, forKey: WorkforceStore.settingsKey)
     }
 
     /// Notes when this device first saw each schedule, so one that was never run is due from then,
@@ -452,21 +458,17 @@ final class WorkforceStore {
         update { $0.cards.removeAll { $0.id == id } }
     }
 
-    /// Loads the sample company (spec section 11). Refused, changing nothing, when the team has members.
+    /// Loads a sample company (spec section 14) in place of the company profile, members, skills,
+    /// connectors and cards. Refused, changing nothing, when the team has members and `replace` is off.
     @discardableResult
-    func loadSampleCompany(now: Date = Date()) -> Bool {
-        guard doc.members.isEmpty else { return false }
-        let sample = WorkforceDoc.sampleCompany(model: settings.newAgentModel, now: now)
-        update(meta: true) { doc in
-            doc.companyName = sample.companyName
-            doc.mission = sample.mission
-            doc.about = sample.about
-            doc.members = sample.members
-            doc.coordinatorId = sample.coordinatorId
-            doc.skills += sample.skills
-            doc.connectors += sample.connectors
-            doc.cards += sample.cards
-        }
+    func loadSampleCompany(_ sample: WFSample = WFSample.all[0], replace: Bool = false, now: Date = Date()) -> Bool {
+        guard replace || doc.members.isEmpty else { return false }
+        // The roster mirror would put this Mac's own agents and staff back into the sample.
+        if !doc.members.isEmpty { settings.mirrorsRoster = false }
+        var next = WorkforceDoc.sampleCompany(sample, model: settings.newAgentModel, now: now)
+        next.mode = doc.mode
+        next.reviewBeforeDone = doc.reviewBeforeDone
+        put(next, now: now)
         return true
     }
 
@@ -507,8 +509,17 @@ final class WorkforceStore {
 
     /// Replaces the team with a file's. Throws, changing nothing, when the file is not usable.
     func importData(_ data: Data) throws {
-        let incoming = try WorkforceDoc(data: data)
         let now = Date()
+        var stamped = try WorkforceDoc(data: data)
+        for index in stamped.members.indices { stamped.members[index].updatedAt = now }
+        for index in stamped.connectors.indices { stamped.connectors[index].updatedAt = now }
+        for index in stamped.skills.indices { stamped.skills[index].updatedAt = now }
+        for index in stamped.cards.indices { stamped.cards[index].updatedAt = now }
+        put(stamped, now: now)
+    }
+
+    /// Puts another team in place of this one.
+    private func put(_ incoming: WorkforceDoc, now: Date) {
         // Everything the old team had and the new one lacks is a deletion, or sync brings it back.
         let kept = Set(incoming.members.map(\.id) + incoming.connectors.map(\.id) + incoming.skills.map(\.id) + incoming.cards.map(\.id))
         for id in doc.members.map(\.id) + doc.connectors.map(\.id) + doc.skills.map(\.id) + doc.cards.map(\.id)
@@ -516,12 +527,7 @@ final class WorkforceStore {
             deleted[id] = now
         }
         for id in kept { deleted[id] = nil }
-        var stamped = incoming
-        for index in stamped.members.indices { stamped.members[index].updatedAt = now }
-        for index in stamped.connectors.indices { stamped.connectors[index].updatedAt = now }
-        for index in stamped.skills.indices { stamped.skills[index].updatedAt = now }
-        for index in stamped.cards.indices { stamped.cards[index].updatedAt = now }
-        update(meta: true) { $0 = stamped }
+        update(meta: true) { $0 = incoming }
     }
 
     /// The company team of spec section 11, with a person at the top or agents only, its agents on

@@ -285,11 +285,15 @@ final class WFClaudeCodeRunner: WFExternalRunner {
 /// Wires the Mac's parts into the shared engine and keeps the incoming-webhook listener in step
 /// with its switch in Setup.
 @MainActor
+@Observable
 final class WorkforceMacSupport {
     static let shared = WorkforceMacSupport()
-    private var webhooks: WFLoopbackServer?
-    private var listening: (on: Bool, port: Int) = (false, 0)
-    private var started = false
+    /// What the incoming-webhook listener is doing, for Settings.
+    enum Listener: Equatable { case off, starting, on(port: Int), failed(String) }
+    private(set) var listener = Listener.off
+    @ObservationIgnored private var webhooks: WFLoopbackServer?
+    @ObservationIgnored private var listening: (on: Bool, port: Int) = (false, 0)
+    @ObservationIgnored private var started = false
 
     func start() {
         guard !started else { return }
@@ -308,7 +312,7 @@ final class WorkforceMacSupport {
     }
 
     private static let seenKey = "workforce.mirrorSeen"
-    private var rosterLoop: Task<Void, Never>?
+    @ObservationIgnored private var rosterLoop: Task<Void, Never>?
 
     /// Keeps the team in step with this Mac's Claude Code agents and HR roster, so the iPhone and
     /// iPad show the same org chart. Now, and every 15 minutes (the files change during the day).
@@ -351,10 +355,18 @@ final class WorkforceMacSupport {
         listening = (settings.webhookListenerOn, settings.webhookPort)
         webhooks?.stop()
         webhooks = nil
-        guard settings.webhookListenerOn, (1024...65_535).contains(settings.webhookPort) else { return }
+        guard settings.webhookListenerOn else { listener = .off; return }
+        let port = settings.webhookPort
+        guard (1024...65_535).contains(port) else { listener = .failed("Use a port from 1024 to 65535."); return }
+        listener = .starting
         let server = WFLoopbackServer { request in WorkforceMacSupport.receive(request) }
         webhooks = server
-        Task { _ = try? await server.start(port: UInt16(settings.webhookPort)) }
+        Task {
+            let result: Listener
+            do { result = .on(port: Int(try await server.start(port: UInt16(port)))) } catch { result = .failed("Port \(port) could not be opened. Another app may be using it: try another port.") }
+            // The switch or the port may have changed while this one was starting.
+            if webhooks === server { listener = result }
+        }
     }
 
     /// `POST /hooks/<webhook id>` with the webhook's secret as a bearer token starts a run.

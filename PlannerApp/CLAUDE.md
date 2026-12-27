@@ -3,11 +3,11 @@
 LahLah OPC (One Person Company; before that LahLah Plan and Tertiary Planner) is a planner plus an
 AI workforce: a team of agents and people, an org chart, and three ways to give work.
 
-Product purpose (goals and strategy for revenue and ROI, in-house and client projects, clients; visuals and HTML content): see "What this app is for" in `../PlannerAppMac/CLAUDE.md`.
+Product purpose (goals and strategy for revenue and ROI, in-house and client projects, clients; visuals and HTML content): see "What this app is for" in `../tia_lahlahopc/CLAUDE.md`.
 
 On the App Store (app id **6785397240**, bundle id
 `com.tertiaryinfotech.plannerapp`, team `GU9WTSTX9M`, iOS 17+, iPhone + iPad). SwiftData +
-CloudKit sync with the Mac edition; Mac notes are in `../PlannerAppMac/CLAUDE.md`.
+CloudKit sync with the Mac edition; Mac notes are in `../tia_lahlahopc/CLAUDE.md`.
 
 ## Project layout and code sharing
 
@@ -104,7 +104,7 @@ CloudKit sync with the Mac edition; Mac notes are in `../PlannerAppMac/CLAUDE.md
   template, the starter teams and the sample company use it. "Use this model for all AI agents" is
   `WorkforceStore.useModelForAllAgents` (agents only, effort reset, each through `save`).
 - Mirrored members (`WorkforceRoster.swift`): a Mac adds its Claude Code staff agents and the
-  people in its HR roster to the team (reader and schedule in `../PlannerAppMac/CLAUDE.md`). An
+  people in its HR roster to the team (reader and schedule in `../tia_lahlahopc/CLAUDE.md`). An
   agent keeps `claudeAgent` and a copy of its file in `claudeProfile` (instructions, summary,
   model, tools, works-with, skills); a person keeps `hrSlug`, `department`, `employment`. These
   live in `extra`, so they survive the team file. The member editor shows them read-only, and a
@@ -170,7 +170,7 @@ xcodebuild test -project PlannerApp.xcodeproj -scheme PlannerApp \
 - **SwiftData model change ⇒ CloudKit schema first.** A field missing from Production makes
   exports fail with CKError partialFailure and wedges the export queue permanently
   (iPhone↔Mac stop syncing). Initialize the Development schema with the **Mac** Debug build
-  (`-initCloudKitSchema`, recipe in `../PlannerAppMac/CLAUDE.md`; the simulator path in
+  (`-initCloudKitSchema`, recipe in `../tia_lahlahopc/CLAUDE.md`; the simulator path in
   `PlannerApp.swift` fails without an iCloud account), then deploy Dev → Production in the
   CloudKit Console **before shipping** (or add the `CD_<field>` by hand there). All
   properties need defaults or must be optional; relationships optional. Prefer storing small

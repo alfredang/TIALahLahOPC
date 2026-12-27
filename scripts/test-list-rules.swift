@@ -1,6 +1,6 @@
 // Regression tests for ATO folder parents and the bridge's list name rules: an in-memory store, so
 // nothing real is touched or synced.
-// Run: xcrun swiftc -D DEBUG -parse-as-library PlannerApp/Models/{PlannerItem,PlannerList,FollowUpActions,PageLink,AppointmentComments}.swift PlannerApp/Services/SmartParser.swift PlannerAppMac/Services/ATOStatus.swift PlannerAppMac/Services/ListNames.swift scripts/test-list-rules.swift -o /tmp/planner-list-rules-tests && /tmp/planner-list-rules-tests
+// Run: xcrun swiftc -D DEBUG -parse-as-library PlannerApp/Models/{PlannerItem,PlannerList,FollowUpActions,PageLink,AppointmentComments}.swift PlannerApp/Services/SmartParser.swift tia_lahlahopc/Services/ATOStatus.swift tia_lahlahopc/Services/ListNames.swift scripts/test-list-rules.swift -o /tmp/planner-list-rules-tests && /tmp/planner-list-rules-tests
 import Foundation
 import SwiftData
 

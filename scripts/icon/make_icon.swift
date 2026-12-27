@@ -109,5 +109,5 @@ write(render(size: 1024, rounded: false), to: "PlannerApp/Assets.xcassets/AppIco
 // A square copy for the Android and Windows apps to derive their icons from.
 if CommandLine.arguments.count > 1 { write(render(size: 1024, rounded: false), to: CommandLine.arguments[1]) }
 for size in [16, 32, 64, 128, 256, 512, 1024] {
-    write(render(size: size, rounded: true), to: "PlannerAppMac/Assets.xcassets/AppIconMac.appiconset/icon_\(size).png")
+    write(render(size: size, rounded: true), to: "tia_lahlahopc/Assets.xcassets/AppIconMac.appiconset/icon_\(size).png")
 }

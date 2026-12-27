@@ -22,6 +22,22 @@ enum HermesBridge {
 
     /// The Hermes working directory. Created on demand.
     static var workspaceURL: URL {
+        #if DEBUG
+        // A run on sample data must not write its empty planner over the snapshot the agents read,
+        // nor take their commands from the inbox.
+        if isSampleRun { return FileManager.default.temporaryDirectory.appendingPathComponent("lahlah-sample-workspace", isDirectory: true) }
+        #endif
+        return liveWorkspaceURL
+    }
+
+    #if DEBUG
+    static let isSampleRun = CommandLine.arguments.contains("-seedSampleData")
+    #else
+    static let isSampleRun = false
+    #endif
+
+    /// The real workspace, also in a sample run. For reading only.
+    static var liveWorkspaceURL: URL {
         FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("Planner/Hermes", isDirectory: true)
     }
@@ -83,7 +99,7 @@ enum HermesBridge {
         prepareMemory()
         // Claude Code reads CLAUDE.md, not AGENTS.md (Codex reads AGENTS.md natively).
         try? "@AGENTS.md\n".data(using: .utf8)?.write(to: workspaceURL.appendingPathComponent("CLAUDE.md"))
-        if hermesHomeExists {
+        if hermesHomeExists, !isSampleRun {
             let skill = """
             ---
             name: \(hermesSkillName)

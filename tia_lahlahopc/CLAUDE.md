@@ -1,4 +1,4 @@
-# TIA LahLah OPC for Mac (PlannerAppMac target)
+# TIA LahLah OPC for Mac (`tia_lahlahopc/project.yml`, target and scheme `TIALahLahOPC`)
 
 **Two Mac apps since 27 Dec 2026.** This one, **TIA LahLah OPC**, is the company's own app for the owner's Mac.
 **Never publish it**: no GitHub release, no download link. Learners get **LahLah OPC**, the training edition: the
@@ -57,21 +57,21 @@ the workspace `memory/` folder.
 
 - XcodeGen: `project.yml` is the source of truth; `PlannerApp.xcodeproj/` is generated and
   gitignored. Run `xcodegen generate` after adding/removing files or changing settings.
-- The Mac target compiles `PlannerAppMac/` **plus** all of `PlannerApp/Models`,
+- The Mac target compiles `tia_lahlahopc/` **plus** all of `PlannerApp/Models`,
   `PlannerApp/Services`, `PlannerApp/Theme`, `PlannerApp/Workforce`, `PlannerApp/Assets.xcassets`, and eight
   hand-listed iOS views (`ItemRow`, `FollowUpActionsView`, `AddItemView`, `ListsManagerView`,
   `ArchiveView`, `FeedbackView`, `AboutView`, `RemindersSettingsView`).
   - Any new file in those shared folders must build on macOS too (guard with `#if os(iOS)`).
-  - Sharing another iOS view means adding it to the `PlannerAppMac` sources in `project.yml`.
+  - Sharing another iOS view means adding it to the sources in `tia_lahlahopc/project.yml`.
 - `PRODUCT_NAME: TIA LahLah OPC` → the app is `TIA LahLah OPC.app`, binary `Contents/MacOS/TIA LahLah OPC`
   (`PRODUCT_MODULE_NAME` stays `Planner`).
 - Look: LahLah family tokens in `Views/LahLahStyle.swift` (`LL`, matching LahLah Video's
   `tokens.css`); accent is ember.
-  Type is Inter (`PlannerAppMac/Fonts`, OFL) through `Font.ll` in `PlannerApp/Theme/AppFont.swift`;
+  Type is Inter (`tia_lahlahopc/Fonts`, OFL) through `Font.ll` in `PlannerApp/Theme/AppFont.swift`;
   use it, not `.font(.caption)`, in views the Mac compiles (it is the system font on iPhone).
   Buttons and switches: `llButton()`, `LLSegmented`. Icons: `swift scripts/icon/make_icon.swift`.
 - Bundle id `com.tertiaryinfotech.plannerapp` (same as iOS), team `GU9WTSTX9M`, macOS 14+.
-- Mac overrides `CURRENT_PROJECT_VERSION` (currently "77") and `MARKETING_VERSION` ("4.3")
+- Mac overrides `CURRENT_PROJECT_VERSION` (currently "79") and `MARKETING_VERSION` ("4.5")
   separately from the iOS base values.
 - SwiftTerm is pinned `exactVersion: 1.11.2` — 1.12+ needs the Xcode Metal toolchain. Don't bump.
 
@@ -100,7 +100,8 @@ the workspace `memory/` folder.
   `MacResearchPagesView`: one tab per item, the selected one's page rendered in the pane through an
   embedded `AgentBrowser`, so Reply boxes work and links open in the page window), `MacCalendarPane`, `MacUpdatesPane`,
   `MacSchedulePane` (workforce LaunchAgents `com.alfred.workforce.*`, Hermes/OpenClaw cron),
-  `MacSettingsPane` (Settings scene, ⌘,), `MacAgentProfileView`/`MacAgentChatView`/
+  `MacSettingsPane` (Settings scene, ⌘,: AI models with keys and the default model, appearance, agents on this Mac,
+  webhooks, team file, then the planner's own settings; the shared sections are in `WorkforceSetupViews.swift`), `MacAgentProfileView`/`MacAgentChatView`/
   `DigitalWorkforceArtifactView`.
 - `Views/MacTerminalPanel.swift` — right-hand agent panel (⌥⌘T, `hermesPanelVisible`):
   styled like LahLah Video's AI panel, a segmented switch over `TerminalAgent` = claude / codex (front one in
@@ -118,9 +119,11 @@ the workspace `memory/` folder.
   is the separate page window (`PageWindow`, `AgentBrowser.shared`) where reports
   (`<workspace>/reports/`), item pages and `planner://browse` open, with working Reply boxes;
   web links clicked in a terminal open in the default browser.
-- Workforce (Sidebar ▸ Workforce ▸ **Work, Team, Org chart, Runs, Models & Connectors**, `SidebarItem.teamBuilder` → shared
+- Workforce (Sidebar ▸ Workforce ▸ **Work, Team, Org chart, Connectors, Skills**, `SidebarItem.teamBuilder`, and the **Company** section above it → shared
   `WorkforceHomeView(area)`; module notes in `../PlannerApp/CLAUDE.md`). Mac-only screens, ported from the training edition:
-  `Views/WFLiveTeamView.swift` (Work ▸ Live team: figures from `WFRobotView.swift`, flying notes, steps, answer, activity) and
+  `Views/WFLiveTeamView.swift` (Work ▸ Live team: figures from `WFRobotView.swift`, flying notes, answer, activity),
+  `Views/WFFlowView.swift` (who gave which task to whom, and each answer going back to the one who asked),
+  `Views/WFHistoryView.swift` (Work ▸ History: the runs, with their flow), `Views/WFCompanyViews.swift` (Company, Connectors, Skills) and
   `Views/WFOrgBuilderView.swift` (drag to build the chart, + to add or draw a line, connector chips). Their rules are in the
   shared, tested `PlannerApp/Workforce/WorkforceLive.swift`. The chart must fill its scroll area (`minWidth`/`minHeight`):
   SwiftUI centres a smaller one by shifting the scroll view, and clicks and drops then miss the boxes. People from the staff
@@ -132,7 +135,7 @@ the workspace `memory/` folder.
   access), `WFLoopbackServer` + incoming webhooks (`POST /hooks/<id>` on 127.0.0.1 with a Bearer
   secret → 202, anything else 404), and `WFClaudeAgentImportView` (import `~/.claude/agents`).
   **Roster mirror** (`WorkforceMacSupport.mirrorRoster`, at start and every 15 min, switch
-  `mirrorsRoster` in Models & Connectors, default on): `Services/WorkforceRosterReader.swift` reads
+  `mirrorsRoster` in Settings ▸ Agents on this Mac, default on; loading a sample company over a team switches it off): `Services/WorkforceRosterReader.swift` reads
   the staff agents (`AgentRoster.staffIDs`, reporting lines from COMPANY.md) and the HR roster
   `<workspace>/human-workforce.json`, and the shared `WorkforceDoc.mirror`
   (`../PlannerApp/Workforce/WorkforceRoster.swift`) adds them to the team, which iCloud carries to the
@@ -154,6 +157,12 @@ the workspace `memory/` folder.
   launch `PlannerKind.migrateContentToPages` turns "… Overview" to-dos with a page link into
   pages and restores pages checked off on old iPhone builds. `delete` archives and `deletelist` is refused unless
   `hermes.allowsAgentDeletion` is on (Settings ▸ Agent safety).
+- `Services/MacCommands.swift`: what menus, the menu bar item and links between pages ask of the main window (⌘N, ⌘F,
+  open a page); `keepRunningInBackground` (Settings ▸ Run in background, default on) keeps the app in the menu bar.
+- `Services/PlannerBackup.swift` (Settings ▸ Planner backup): one JSON file; a restore only adds what is missing and never
+  changes or deletes a live item. Tests: `scripts/test-planner-backup.swift`.
+- `Services/MacAppointmentAlerts.swift`: notifications before the owner's appointments (`TodayAlerts`, off by default on the
+  Mac; the advance reminders and the morning summary stay iPhone-only).
 - `Services/UpdatesSync.swift` — every 60 s: `reports/index.json` pages → `AgentReport`
   (re-saved on hash change; off the main thread in its own `ModelContext`, since it reads every
   report file and stored HTML); each `ReportReply` appended once to
@@ -205,7 +214,7 @@ the workspace `memory/` folder.
 ```bash
 xcodegen generate
 # Debug build
-xcodebuild -project PlannerApp.xcodeproj -scheme PlannerAppMac -configuration Debug \
+xcodebuild -project TIALahLahOPC.xcodeproj -scheme TIALahLahOPC -configuration Debug \
   -derivedDataPath build/mac-dev -allowProvisioningUpdates build
 open "build/mac-dev/Build/Products/Debug/TIA LahLah OPC.app" --args -debugSidebar calendar -appearanceMode light
 ```
@@ -236,7 +245,7 @@ open "build/mac-dev/Build/Products/Debug/TIA LahLah OPC.app" --args -debugSideba
 
 ## Install and release
 
-- `./scripts/build-macos-dmg.sh` → `dist/TIA LahLah OPC-<MARKETING_VERSION>.dmg`: Release build signed
+- `./tia_lahlahopc/build-dmg.sh` → `tia_lahlahopc/dist/TIA LahLah OPC-<MARKETING_VERSION>.dmg`: Release build signed
   with Developer ID (profile "LahLah OPC Developer ID", `PlannerAppMacDevID.entitlements`),
   DMG signed, notarized with the ASC API key, stapled. Timestamp errors → just rerun.
 - Plain `xcodebuild build` injects `get-task-allow` and notarization fails; the script passes
@@ -267,6 +276,8 @@ open "build/mac-dev/Build/Products/Debug/TIA LahLah OPC.app" --args -debugSideba
   run with `-seedSampleData` (in-memory store) and `HOME` + `CFFIXED_USER_HOME` set to a folder outside `/tmp`
   (WebKit refuses files there). Drive it by pid with the Accessibility API: System Events finds processes by
   name and will type into the live app.
+- **Sample runs stay apart.** `-seedSampleData` (DEBUG) uses an in-memory store and its own temporary workspace. Before 4.5 it wrote an
+  empty `planner-state.json` over the live one the agents read; the installed app writes it again when it opens.
 - **Live data in dev.** All entitlements except `PlannerAppMacDev.entitlements` pin
   `icloud-container-environment = Production`; every Debug build reads/writes the LIVE
   CloudKit data shared with the App Store iPhone app.
@@ -275,9 +286,9 @@ open "build/mac-dev/Build/Products/Debug/TIA LahLah OPC.app" --args -debugSideba
   partialFailure (2) and the export queue wedges permanently (iPhone↔Mac stop syncing).
   1. Init the Development schema (the iOS simulator can't — no iCloud account):
      ```bash
-     xcodebuild -project PlannerApp.xcodeproj -scheme PlannerAppMac -configuration Debug \
+     xcodebuild -project TIALahLahOPC.xcodeproj -scheme TIALahLahOPC -configuration Debug \
        -derivedDataPath build/mac-schema -allowProvisioningUpdates \
-       CODE_SIGN_ENTITLEMENTS=PlannerAppMac/PlannerAppMacDev.entitlements build
+       CODE_SIGN_ENTITLEMENTS=tia_lahlahopc/PlannerAppMacDev.entitlements build
      script -q /dev/null "build/mac-schema/Build/Products/Debug/TIA LahLah OPC.app/Contents/MacOS/TIA LahLah OPC" -initCloudKitSchema
      ```
      (PTY needed or stdout is lost; look for `CK-SCHEMA: SUCCESS`; the run uses an in-memory

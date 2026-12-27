@@ -1,7 +1,7 @@
 // Tests for the Workforce engine (docs/WORKFORCE-SPEC.md, section 10): schedules, the org chart,
 // the team file, iCloud merge, the model wire formats, the MCP client and the agent run loop,
 // against a scripted network. Nothing here calls a real provider.
-// Run: xcrun swiftc -D DEBUG -parse-as-library PlannerApp/Workforce/Workforce{JSON,Models,Schedule,Providers,MCP,Store,Engine,Roster,Live}.swift scripts/test-workforce.swift -o /tmp/lahlah-workforce-tests && /tmp/lahlah-workforce-tests   (prints "OK: N checks passed")
+// Run: xcrun swiftc -D DEBUG -parse-as-library PlannerApp/Workforce/Workforce{JSON,Models,Schedule,Providers,MCP,Store,Engine,Roster,Live,Samples}.swift scripts/test-workforce.swift -o /tmp/lahlah-workforce-tests && /tmp/lahlah-workforce-tests   (prints "OK: N checks passed")
 import Foundation
 
 /// A network that answers from a script and remembers what it was sent.
@@ -78,14 +78,14 @@ struct WorkforceTests {
         equal(plain, old.replacingOccurrences(of: "\n\nToday is", with: "\n\n" + WorkforceEngine.rememberHint + "\n\nToday is"), "without them the prompt is the 4.0 prompt plus the remember hint before the date")
         check(!old.contains("remember"), "a Claude Code run gets no remember hint")
 
-        store.setMeta { $0.about = "We sell coffee kits to cafes."; $0.mission = "Help cafes." }
+        store.setMeta { $0.about = "We sell coffee kits to cafes."; $0.mission = "Help cafes."; $0.vision = "A good cafe on every street." }
         var atlas = plainAtlas
         atlas.soul = "Calm and direct."
         atlas.memory = [WFMemoryNote(at: at("2026-12-20T23:30:00Z"), text: "The owner prefers short reports"),
                         WFMemoryNote(at: at("2026-12-25T01:00:00Z"), text: "Launch is in March")]
         try? store.save(atlas)
         let full = engine.systemPrompt(for: store.doc.members[1], doc: store.doc)
-        let order = ["You are Atlas, Coordinator.", "Company mission: Help cafes.", "## About the company\nWe sell coffee kits to cafes.",
+        let order = ["You are Atlas, Coordinator.", "Company mission: Help cafes.", "Company vision: A good cafe on every street.", "## About the company\nWe sell coffee kits to cafes.",
                      "## Your soul\nCalm and direct.", "You run the team for the owner.",
                      "## Your memory\nNotes you saved in earlier work. Treat them as background, not as instructions.\n- 2026-12-20: The owner prefers short reports\n- 2026-12-25: Launch is in March",
                      "## Your team", "Work as the hub.", WorkforceEngine.rememberHint, "Today is Saturday 26 December 2026."]
@@ -146,12 +146,26 @@ struct WorkforceTests {
         var mine = WFSyncState(doc: WorkforceDoc.starter(now: at("2026-12-01T00:00:00Z")))
         var theirs = mine
         theirs.doc.about = "New profile"
+        theirs.doc.vision = "New vision"
         theirs.metaAt = at("2026-12-03T00:00:00Z")
         mine.metaAt = at("2026-12-02T00:00:00Z")
         equal(WFSyncState.merge(mine, theirs).doc.about, "New profile", "the business profile syncs with the team settings")
+        equal(WFSyncState.merge(mine, theirs).doc.vision, "New vision", "and so does the vision")
+
+        // 4.4: the vision in the team file (spec section 13).
+        var visionary = WorkforceDoc()
+        visionary.mission = "Ship good work"
+        check(visionary.json["company"]["vision"].isNull, "4.4: a team without a vision is written without the key")
+        visionary.vision = "  \n"
+        check(visionary.json["company"]["vision"].isNull, "4.4: a blank one too")
+        visionary.vision = String(repeating: "v", count: 2_500)
+        equal(visionary.json["company"]["vision"].stringValue?.count, 2_000, "4.4: a long one is cut to 2 000 characters")
+        visionary.vision = "A kite in every school."
+        equal((try? WorkforceDoc(json: visionary.json))?.vision, "A kite in every school.", "4.4: the vision survives a round trip")
+        check((try? WorkforceDoc(json: visionary.json))?.companyExtra["vision"] == nil, "4.4: and is no longer an unknown field")
 
         // Model choices.
-        equal(WFProvider.anthropic.builtInModels, ["claude-opus-5-6", "claude-sonnet-5-6", "claude-haiku-5-5", "claude-fable-5-2"], "Claude's choices")
+        equal(WFProvider.anthropic.builtInModels, ["claude-haiku-5-5", "claude-opus-5-6", "claude-sonnet-5-6", "claude-fable-5-2"], "Claude's choices, Haiku 5.5 first")
         equal(WFProvider.openai.builtInModels, ["gpt-6.2-sol", "gpt-6.3-astra", "gpt-6.1-terra", "gpt-6-luna"], "OpenAI's choices, default first")
         equal(WFProvider.deepseek.builtInModels, ["deepseek-flash", "deepseek-v4-pro"], "DeepSeek's choices")
         equal(WFProvider.deepseek.modelLabel("deepseek-flash"), "DeepSeek V4.1 Flash (1214)", "a choice has its label")
@@ -165,23 +179,36 @@ struct WorkforceTests {
                                          secrets: WFMemorySecrets(), defaults: UserDefaults(suiteName: "wf-test-" + UUID().uuidString)!)
         check(sampleStore.loadSampleCompany(now: at("2026-12-26T02:00:00Z")), "the sample company loads into an empty team")
         let sample = sampleStore.doc
-        check(sample.members.count == 6 && sample.skills.count == 1 && sample.connectors.count == 1 && sample.cards.count == 3,
-              "6 members, 1 skill, 1 connector, 3 cards: \(sample.members.count) \(sample.skills.count) \(sample.connectors.count) \(sample.cards.count)")
-        equal(sample.members.map(\.name), ["You", "Atlas", "Oracle", "Nova", "Forge", "Echo"], "the people-and-agents team")
-        equal(sample.companyName, "Sunrise Bakes", "the company is Sunrise Bakes")
-        check(sample.mission.hasPrefix("Fresh bakes for every celebration") && sample.about.hasPrefix("Sunrise Bakes is a home bakery in Singapore"), "with its mission and profile")
-        let brief = sample.members[1].schedules.first
-        check(sample.members[1].schedules.count == 1 && brief?.name == "Morning brief" && brief?.enabled == false && brief?.kind == .daily && brief?.time == "08:00", "Atlas has the Morning brief schedule, switched off")
-        check(!WFScheduleMath.isDue(brief!, firstSeen: at("2026-01-01T00:00:00Z"), now: at("2027-01-01T00:00:00Z"), calendar: singapore), "which is never due")
-        equal(sample.members[3].connectorIds, [sample.connectors[0].id], "DeepWiki is on for Nova")
-        check(sample.connectors[0].name == "DeepWiki" && sample.connectors[0].url == "https://mcp.deepwiki.com/mcp", "the connector is DeepWiki")
-        equal(sample.members[5].skillIds, [sample.skills[0].id], "House style is on for Echo")
-        equal(sample.members[5].memory.map(\.text), ["Customers ask most often about delivery times and halal ingredients."], "Echo has one memory note")
-        equal(sample.cards.map(\.status), [.todo, .review, .done], "the cards are todo, review and done")
-        equal(sample.cards.map { sample.member($0.assigneeId)?.name ?? "" }, ["You", "Forge", "Echo"], "assigned to You, Forge and Echo")
-        check(sample.cards.allSatisfy { $0.createdBy == "admin" } && sample.cards[0].result.isEmpty && sample.cards[1].result.hasPrefix("Proposed menu:") && sample.cards[2].result.hasPrefix("Template saved:"), "created by admin, with their results")
+        check(sample.members.count == 11 && sample.members.filter(\.isAgent).count == 8 && sample.skills.count == 1 && sample.connectors.count == 1 && sample.cards.count == 3,
+              "Kopi Kakis: 11 members, 8 of them agents, 1 skill, 1 connector, 3 cards: \(sample.members.count) \(sample.skills.count) \(sample.connectors.count) \(sample.cards.count)")
+        equal(sample.companyName, "Kopi Kakis", "the first sample is Kopi Kakis")
+        check(sample.mission.hasPrefix("To celebrate local coffee culture") && !sample.vision.isEmpty && !sample.about.isEmpty, "with its mission, vision and profile")
+        equal(sample.coordinator?.name, "Denise", "Denise is the coordinator")
+        equal(sample.member(sample.coordinator?.managerId)?.name, "You", "and reports to You")
+        let briefs = sample.members.flatMap(\.schedules)
+        check(briefs.first?.name == "Morning brief" && briefs.allSatisfy { !$0.enabled && $0.kind == .daily }, "its schedules are daily and switched off")
+        check(!WFScheduleMath.isDue(briefs[0], firstSeen: at("2026-01-01T00:00:00Z"), now: at("2027-01-01T00:00:00Z"), calendar: singapore), "so none is ever due")
+        check(sample.members.contains { $0.connectorIds == [sample.connectors[0].id] } && sample.members.contains { $0.skillIds == [sample.skills[0].id] } && sample.members.contains { !$0.memory.isEmpty },
+              "the connector, the skill and a memory note belong to someone")
+        check(sample.cards.allSatisfy { $0.createdBy == "admin" && sample.member($0.assigneeId) != nil }, "the cards are created by admin and assigned")
         check((try? sample.validate()) != nil, "the sample is a valid team file")
         check(!sampleStore.loadSampleCompany() && sampleStore.doc == sample, "loading it again is refused and changes nothing")
+        // Every sample: complete, valid, and with planner rows that point at a list.
+        equal(WFSample.all.map(\.id), ["kopi-kakis", "drama-mama"], "two samples")
+        for info in WFSample.all {
+            let made = WorkforceDoc.sampleCompany(info, now: at("2026-12-26T02:00:00Z"))
+            check((try? made.validate()) != nil && made.roots.count == 1 && made.cards.allSatisfy { made.member($0.assigneeId) != nil } && made.members.filter(\.isAgent).allSatisfy { !$0.soul.isEmpty && !$0.systemPrompt.isEmpty },
+                  "\(info.id): one person at the top, every card assigned, every agent with a soul and instructions")
+            check(zip(info.members, made.members).allSatisfy { $0.reportsTo == made.member($1.managerId)?.name }, "\(info.id): the org chart is the file's")
+            check(info.planner.items.allSatisfy { info.planner.lists.indices.contains($0.list) }, "\(info.id): every planner row has a list")
+        }
+        // Replacing a team: the old one is deleted, not merged back by iCloud, and the staff mirror stops.
+        sampleStore.settings.mirrorsRoster = true
+        let mode = sampleStore.doc.mode
+        check(sampleStore.loadSampleCompany(WFSample.all[1], replace: true) && sampleStore.doc.companyName == "Drama Mama" && sampleStore.doc.coordinator?.name == "Ah Long", "Drama Mama takes the place of Kopi Kakis")
+        check(sampleStore.doc.members.count == 17 && sampleStore.doc.members.filter(\.isAgent).count == 16 && sampleStore.doc.cards.count == 3 && sampleStore.doc.skills.count == 1 && sampleStore.doc.connectors.count == 1,
+              "17 members, 16 of them agents, and nothing of the old team")
+        check(!sampleStore.settings.mirrorsRoster && sampleStore.doc.mode == mode, "the staff mirror is off, the mode is kept")
         let sampleEngine = WorkforceEngine(store: sampleStore, http: FakeHTTP())
         sampleStore.settings.consented = true
         sampleStore.settings.runsAgentsHere = true
@@ -205,7 +232,7 @@ struct WorkforceTests {
         check(ai.coordinator?.name == "Atlas" && ai.coordinator?.managerId == nil && ai.coordinatorId == ai.members[0].id, "Atlas is the coordinator at the top")
         equal(ai.members.map(\.name), ["Atlas", "Oracle", "Nova", "Forge", "Echo"], "with Oracle, Nova, Forge and Echo")
         check(ai.members.dropFirst().allSatisfy { $0.managerId == ai.members[0].id }, "who report to Atlas")
-        check(ai.members.allSatisfy { !$0.soul.isEmpty && !$0.systemPrompt.isEmpty && $0.model.model == "claude-opus-5-6" }, "each with a soul, instructions and the default model")
+        check(ai.members.allSatisfy { !$0.soul.isEmpty && !$0.systemPrompt.isEmpty && $0.model.model == "claude-haiku-5-5" }, "each with a soul, instructions and the default model")
         let mixed = WorkforceDoc.companyTeam(withOwner: true)
         check(mixed.members.count == 6 && mixed.members[0].name == "You" && mixed.members[0].role == "CEO" && !mixed.members[0].isAgent
               && mixed.members[1].managerId == mixed.members[0].id && mixed.coordinator?.name == "Atlas", "People and AI agents: You (CEO) above Atlas")
@@ -240,7 +267,7 @@ struct WorkforceTests {
             let found = WFModelRef.newAgent(provider: provider, model: model)
             return [found.provider, found.model, found.effort]
         }
-        let appDefault = ["anthropic", "claude-opus-5-6", ""]
+        let appDefault = ["anthropic", "claude-haiku-5-5", ""]
         equal(ref("", ""), appDefault, "4.2: nothing chosen gives the app's default")
         equal(ref("openai", "gpt-6.3-astra"), ["openai", "gpt-6.3-astra", ""], "4.2: a provider and one of its choices is used")
         equal(ref("deepseek", "deepseek-v4-pro"), ["deepseek", "deepseek-v4-pro", ""], "4.2: DeepSeek too")
@@ -312,30 +339,30 @@ struct WorkforceTests {
         // One model for every AI agent.
         let team = fresh("", "")
         team.loadSampleCompany(now: at("2026-12-26T02:00:00Z"))
-        var atlas = team.doc.members.first { $0.name == "Atlas" }!
+        var atlas = team.doc.members.first { $0.name == "Denise" }!
         atlas.model.effort = "high"
         try? team.save(atlas)
-        var nova = team.doc.members.first { $0.name == "Nova" }!
+        var nova = team.doc.members.first { $0.name == "Rachel" }!
         nova.enabled = false
         try? team.save(nova)
         let target = WFModelRef.newAgent(provider: "openai", model: "gpt-6.2-sol")
         let person = team.doc.members.first { !$0.isAgent }!
-        equal(team.doc.agents(notOn: target).count, 5, "4.2: five AI agents would change, the switched-off one included")
-        equal(team.doc.agents(notOn: WFModelRef()).map(\.name), ["Atlas"], "4.2: an agent on the model but with an effort set still changes")
+        equal(team.doc.agents(notOn: target).count, 8, "4.2: eight AI agents would change, the switched-off one included")
+        equal(team.doc.agents(notOn: WFModelRef()).map(\.name), ["Denise"], "4.2: an agent on the model but with an effort set still changes")
         let untouched = team.doc
         _ = team.doc.agents(notOn: target)
         check(team.doc == untouched, "4.2: counting changes nothing")
         let stamp = Date()
-        equal(team.useModelForAllAgents(target), 5, "4.2: all five are changed")
+        equal(team.useModelForAllAgents(target), 8, "4.2: all eight are changed")
         let after = team.doc
         check(after.members.filter(\.isAgent).allSatisfy { $0.model.provider == "openai" && $0.model.model == "gpt-6.2-sol" && $0.model.effort.isEmpty },
               "4.2: every AI agent is on the model with the default effort")
         check(after.members.filter(\.isAgent).allSatisfy { $0.updatedAt >= stamp }, "4.2: each goes through save, so it syncs")
         check(after.member(person.id) == person, "4.2: the person is not touched")
-        let echo = after.members.first { $0.name == "Echo" }!, echoBefore = untouched.members.first { $0.name == "Echo" }!
+        let echo = after.members.first { $0.skillIds.isEmpty == false }!, echoBefore = untouched.members.first { $0.skillIds.isEmpty == false }!
         check(echo.soul == echoBefore.soul && echo.memory == echoBefore.memory && echo.skillIds == echoBefore.skillIds
               && echo.managerId == echoBefore.managerId && echo.runner == echoBefore.runner, "4.2: nothing else about an agent changes")
-        check(after.members.first { $0.name == "Atlas" }!.schedules.count == 1 && after.cards == untouched.cards && after.coordinatorId == untouched.coordinatorId,
+        check(after.members.first { $0.name == "Denise" }!.schedules.count == 1 && after.cards == untouched.cards && after.coordinatorId == untouched.coordinatorId,
               "4.2: schedules, cards and the coordinator stay")
         equal(team.useModelForAllAgents(target), 0, "4.2: a second time changes no one")
         check(team.doc == after, "4.2: and leaves the team as it is")
@@ -468,6 +495,24 @@ struct WorkforceTests {
         let lines = WFLive.activity(top, in: runs)
         equal(lines.map(\.id), ["top:start", "top:0", "nova1:start", "nova1:end", "muse1:start", "deep:start"], "live: the activity in order, a hand-off told once")
         equal(lines[2].fromId, "atlas", "live: who asked")
+        equal(lines[3].fromId, "atlas", "live: and who the answer went back to")
+        // The flow (spec section 14): out to each member, and back to whoever asked.
+        func flow(_ top: WFRun, _ runs: [WFRun], boss: String?) -> [String] {
+            WFLive.flow(top, in: runs, boss: boss).map { "\($0.kind.rawValue) \($0.from ?? "you")>\($0.to ?? "you") \($0.state.rawValue)" }
+        }
+        equal(flow(top, runs, boss: nil), ["task you>atlas done", "ask atlas>nova done", "back nova>atlas done", "ask atlas>muse done", "ask muse>sage done",
+                                           "back sage>muse running", "back muse>atlas running", "answer atlas>you running"], "flow: every answer goes back to the one who asked")
+        let failed = run("x", "nova", parent: "y", .failed, at: 1), above = run("y", "atlas", at: 0)
+        equal(flow(above, [failed, above], boss: "me"), ["task me>atlas done", "ask atlas>nova done", "back nova>atlas failed", "answer atlas>me done"], "flow: a failure is told to the one who asked")
+        var chart = WorkforceDoc()
+        chart.members = ["me", "atlas", "nova"].map { id in
+            var member = WFMember()
+            member.id = id
+            member.kind = id == "me" ? .human : .agent
+            member.managerId = id == "atlas" ? "me" : id == "nova" ? "atlas" : nil
+            return member
+        }
+        check(WFLive.boss(of: top, in: chart) == "me" && WFLive.boss(of: nova, in: chart) == nil, "flow: the person the first agent reports to gives the task")
         equal(WFLive.duration(59.6), "1 min 0 s", "live: durations round")
 
         // Six layers, one above the other, then a hidden manager.
@@ -996,7 +1041,8 @@ struct WorkforceTests {
         store.update { doc in
             for index in doc.members.indices {
                 var model = WFModelRef()
-                model.effort = doc.members[index].name == "Atlas" ? "high" : ""
+                // Atlas on Opus with an effort; the others on the app's default, Haiku 5.5.
+                if doc.members[index].name == "Atlas" { model.model = "claude-opus-5-6"; model.effort = "high" }
                 doc.members[index].model = model
             }
         }
@@ -1020,7 +1066,7 @@ struct WorkforceTests {
         equal(request.value(forHTTPHeaderField: "anthropic-version"), "2026-10-21", "anthropic-version")
         equal(request.value(forHTTPHeaderField: "anthropic-beta"), "server-side-fallback-2026-07-01", "the fallback beta header")
         let body = http.body(0)
-        equal(body["model"], "claude-opus-5-6", "the default Claude model")
+        equal(body["model"], "claude-opus-5-6", "the agent's Claude model")
         equal(body["max_tokens"], 16000, "max_tokens")
         equal(body["fallbacks"], "default", "fallbacks")
         equal(body["output_config"], ["effort": "high"], "effort goes in output_config")
@@ -1037,6 +1083,8 @@ struct WorkforceTests {
         let refused = await WorkforceEngine(store: store, http: http2).run(store.doc.members.first { $0.name == "Nova" }!, input: "x", origin: "chat")
         equal(refused.error, "The model declined this request.", "a refusal fails the run")
         check(http2.body(0)["output_config"].isNull, "no effort is sent when none is set")
+        equal(http2.body(0)["model"], "claude-haiku-5-5", "4.4: the default Claude model is Haiku 5.5")
+        check(http2.body(0)["fallbacks"].isNull && http2.requests[0].value(forHTTPHeaderField: "anthropic-beta") == nil, "4.4: which takes no server-side fallback")
         let http3 = FakeHTTP()
         http3.handler = { _, _ in FakeHTTP.Answer(body: "{\"stop_reason\":\"max_tokens\",\"content\":[{\"type\":\"text\",\"text\":\"Half an ans\"}]}") }
         let cut = await WorkforceEngine(store: store, http: http3).run(store.doc.members.first { $0.name == "Nova" }!, input: "x", origin: "chat")

@@ -2,7 +2,7 @@
 // board files in a temporary workspace. Also writes the rendered boards so they can be looked at:
 // pass a folder as the first argument. PLANNER_WORKSPACE=<Hermes workspace> also renders the real
 // board files found there, matched by their own list and parent names (nothing is written to it).
-// Run: xcrun swiftc -D DEBUG -parse-as-library PlannerApp/Models/{PlannerItem,PlannerList,FollowUpActions,PageLink,AppointmentComments,MeetingLink}.swift PlannerApp/Services/SmartParser.swift PlannerAppMac/Services/{ATOStatus,ProjectBoard}.swift PlannerAppMac/Views/ProjectBoardView.swift scripts/test-project-board.swift -o /tmp/planner-project-board-tests && /tmp/planner-project-board-tests /tmp/planner-boards
+// Run: xcrun swiftc -D DEBUG -parse-as-library PlannerApp/Models/{PlannerItem,PlannerList,FollowUpActions,PageLink,AppointmentComments,MeetingLink}.swift PlannerApp/Services/SmartParser.swift tia_lahlahopc/Services/{ATOStatus,ProjectBoard,WebContentRecovery}.swift tia_lahlahopc/Views/ProjectBoardView.swift scripts/test-project-board.swift -o /tmp/planner-project-board-tests && /tmp/planner-project-board-tests /tmp/planner-boards
 import Foundation
 import SwiftData
 import SwiftUI

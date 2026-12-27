@@ -1,5 +1,16 @@
 # Changelog
 
+## [Mac 4.5.0] — 2026-12-27
+
+Mac and Windows, the same app. iPhone, iPad and Android are unchanged.
+
+- **Company** has its own section above Workforce: name, mission, vision and what the business does
+- **Settings** opens on AI models, API keys and the theme
+- New agents start on **Claude Haiku 5.5**
+- **Runs** are now part of **Work**: Live team shows the task as it happens, and History draws who gave which task to whom and each answer going back to the agent that asked
+- Two sample companies: **Kopi Kakis**, a coffee brand, and **Drama Mama**, a micro drama studio
+- 4.4.0 was released for Windows only
+
 ## [Mac 4.3.1] — 2026-12-27
 
 - The Mac download is now the same app as on Windows, with the live team view and the org chart you build by dragging. Its source is in [lahlahopc_windows](https://github.com/alfredang/lahlahopc_windows)

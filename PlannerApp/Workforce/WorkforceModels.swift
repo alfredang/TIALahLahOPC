@@ -46,7 +46,8 @@ enum WFCardStatus: String, CaseIterable, Identifiable, Sendable {
 
 struct WFModelRef: Hashable, Sendable {
     var provider = "anthropic"
-    var model = "claude-opus-5-6"
+    /// The app's default for a new agent when this device has none of its own (spec section 13).
+    var model = "claude-haiku-5-5"
     /// Claude only: "", low, medium, high, xhigh or max. Empty means the model's own default.
     var effort = ""
     var extra: [String: JSONValue] = [:]
@@ -534,9 +535,12 @@ enum WFImportError: LocalizedError, Equatable {
 struct WorkforceDoc: Hashable, Sendable {
     static let schemaID = "lahlah.workforce/1"
     static let cardLimit = 300
+    static let visionLimit = 2_000
 
     var companyName = ""
     var mission = ""
+    /// What the company wants to become. Left out of the file when empty, like `about`.
+    var vision = ""
     /// The business profile agents read: what the company sells, to whom, how it earns. Left out when empty.
     var about = ""
     var companyExtra: [String: JSONValue] = [:]
@@ -560,6 +564,7 @@ struct WorkforceDoc: Hashable, Sendable {
         var company = JSONReader(reader.take("company"))
         companyName = company.string("name")
         mission = company.string("mission")
+        vision = WorkforceDoc.tidyVision(company.string("vision"))
         about = company.string("about")
         companyExtra = company.rest
         mode = WFMode(rawValue: reader.string("mode")) ?? .hub
@@ -578,12 +583,19 @@ struct WorkforceDoc: Hashable, Sendable {
         try self.init(json: json)
     }
 
+    /// Cut to the limit; a blank one counts as none.
+    static func tidyVision(_ text: String) -> String {
+        text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "" : String(text.prefix(visionLimit))
+    }
+
     var json: JSONValue {
         var object = extra
         object["schema"] = .string(WorkforceDoc.schemaID)
         var company = companyExtra
         company["name"] = .string(companyName)
         company["mission"] = .string(mission)
+        let vision = WorkforceDoc.tidyVision(vision)
+        if !vision.isEmpty { company["vision"] = .string(vision) }
         if !about.isEmpty { company["about"] = .string(about) }
         object["company"] = .object(company)
         object["mode"] = .string(mode.rawValue)
@@ -739,56 +751,70 @@ struct WorkforceDoc: Hashable, Sendable {
         return doc
     }
 
-    /// The sample company of spec section 11 (Sunrise Bakes): the people-and-agents team with a
-    /// skill, a connector, a switched-off schedule, one memory note and three board cards.
-    static func sampleCompany(model: WFModelRef = WFModelRef(), now: Date = Date()) -> WorkforceDoc {
-        var doc = companyTeam(withOwner: true, model: model, now: now)
-        doc.companyName = "Sunrise Bakes"
-        doc.mission = "Fresh bakes for every celebration, ordered online and delivered the same day."
-        doc.about = "Sunrise Bakes is a home bakery in Singapore run by one owner. We sell celebration cakes, cookies and festive gift boxes through our website and Instagram, and deliver island-wide. Most orders come from families and small offices. Revenue is highest before Chinese New Year, Hari Raya, Deepavali and Christmas. This quarter we are working on a new website with online payment, corporate gift boxes, and faster replies to customer messages."
-
-        var skill = WFSkill()
-        skill.name = "House style"
-        skill.description = "How Sunrise Bakes writes to customers."
-        skill.instructions = "Write in plain, warm English. Keep replies under 120 words. Give prices in Singapore dollars. Never promise a delivery time the owner has not confirmed."
-        skill.updatedAt = now
-        doc.skills = [skill]
-
-        var connector = WFConnector()
-        connector.name = "DeepWiki"
-        connector.url = "https://mcp.deepwiki.com/mcp"
-        connector.updatedAt = now
-        doc.connectors = [connector]
-
-        func index(_ name: String) -> Int { doc.members.firstIndex { $0.name == name }! }
-        var brief = WFSchedule()
-        brief.name = "Morning brief"
-        brief.kind = .daily
-        brief.time = "08:00"
-        brief.enabled = false
-        brief.prompt = "Look at the planner and the board, then give me today's three priorities and anything overdue."
-        doc.members[index("Atlas")].schedules = [brief]
-        doc.members[index("Nova")].connectorIds = [connector.id]
-        doc.members[index("Echo")].skillIds = [skill.id]
-        doc.members[index("Echo")].memory = [WFMemoryNote(at: now, text: "Customers ask most often about delivery times and halal ingredients.")]
-
-        func card(_ title: String, _ status: WFCardStatus, _ assignee: String, _ result: String, age: TimeInterval) -> WFCard {
+    /// A sample company to explore (spec section 14): the whole team with a business profile, a skill,
+    /// a connector, a switched-off schedule, a memory note and three board cards.
+    static func sampleCompany(_ sample: WFSample = WFSample.all[0], model: WFModelRef = WFModelRef(), now: Date = Date()) -> WorkforceDoc {
+        var doc = WorkforceDoc()
+        doc.companyName = sample.company.name
+        doc.mission = sample.company.mission
+        doc.vision = sample.company.vision
+        doc.about = sample.company.about
+        doc.skills = sample.skills.map { info in
+            var skill = WFSkill()
+            skill.name = info.name
+            skill.description = info.description
+            skill.instructions = info.instructions
+            skill.updatedAt = now
+            return skill
+        }
+        doc.connectors = sample.connectors.map { info in
+            var connector = WFConnector()
+            connector.name = info.name
+            connector.url = info.url
+            connector.updatedAt = now
+            return connector
+        }
+        doc.members = sample.members.map { info in
+            var member = WFMember()
+            member.name = info.name
+            member.role = info.role
+            member.updatedAt = now
+            guard info.kind != "human" else {
+                member.kind = .human
+                member.builtinTools = []
+                return member
+            }
+            member.model = model
+            member.soul = info.soul ?? ""
+            member.systemPrompt = info.systemPrompt ?? ""
+            member.schedules = (info.schedules ?? []).map { row in
+                var schedule = WFSchedule()
+                schedule.name = row.name
+                schedule.kind = .daily
+                schedule.time = row.time
+                schedule.prompt = row.prompt
+                schedule.enabled = false
+                return schedule
+            }
+            member.memory = (info.memory ?? []).map { WFMemoryNote(at: now, text: $0) }
+            member.skillIds = doc.skills.filter { (info.skills ?? []).contains($0.name) }.map(\.id)
+            member.connectorIds = doc.connectors.filter { (info.connectors ?? []).contains($0.name) }.map(\.id)
+            return member
+        }
+        func id(_ name: String?) -> String? { doc.members.first { $0.name == name }?.id }
+        let managers = sample.members.map { id($0.reportsTo) }
+        for (index, manager) in managers.enumerated() { doc.members[index].managerId = manager }
+        doc.coordinatorId = id(sample.coordinator)
+        doc.cards = sample.cards.enumerated().map { index, info in
             var card = WFCard()
-            card.title = title
-            card.status = status
-            card.assigneeId = doc.members[index(assignee)].id
-            card.result = result
-            card.createdAt = now.addingTimeInterval(-age)
+            card.title = info.title
+            card.status = WFCardStatus(rawValue: info.status) ?? .triage
+            card.assigneeId = id(info.assignee)
+            card.result = info.result
+            card.createdAt = now.addingTimeInterval(-60 * Double(sample.cards.count - index))
             card.updatedAt = card.createdAt
             return card
         }
-        doc.cards = [
-            card("Shortlist three packaging suppliers", .todo, "You", "", age: 180),
-            card("Draft the Chinese New Year gift box menu", .review, "Forge",
-                 "Proposed menu: pineapple tarts, almond cookies, kueh bangkit and a small orange butter cake. Three box sizes: S$38, S$58 and S$88.", age: 120),
-            card("Reply template for late-delivery complaints", .done, "Echo",
-                 "Template saved: apologise, give the new delivery time, offer a 10% voucher, and ask the owner before any refund.", age: 60),
-        ]
         return doc
     }
 
@@ -806,6 +832,39 @@ struct WorkforceDoc: Hashable, Sendable {
         members.append(member)
         return member
     }
+}
+
+/// A made-up company to load and learn with. The data is `WFSample.json` (WorkforceSamples.swift).
+struct WFSample: Decodable, Identifiable, Sendable {
+    struct Company: Decodable, Sendable { var name, mission, vision, about: String }
+    struct Schedule: Decodable, Sendable { var name, time, prompt: String }
+    struct Member: Decodable, Sendable {
+        var name, role, kind: String
+        var reportsTo, soul, systemPrompt: String?
+        var schedules: [Schedule]?
+        var memory, skills, connectors: [String]?
+    }
+    struct Skill: Decodable, Sendable { var name, description, instructions: String }
+    struct Connector: Decodable, Sendable { var name, url: String }
+    struct Card: Decodable, Sendable { var title, status, assignee, result: String }
+    struct Item: Decodable, Sendable { var title, kind: String; var list: Int; var days, hour: Int? }
+    struct Planner: Decodable, Sendable { var lists: [String]; var items: [Item] }
+
+    var id, title, summary: String
+    var company: Company
+    var coordinator: String
+    var members: [Member]
+    var skills: [Skill]
+    var connectors: [Connector]
+    var cards: [Card]
+    var planner: Planner
+
+    /// The first is the one a new user is offered first.
+    static let all: [WFSample] = {
+        // Generated and covered by scripts/test-workforce.swift, so this cannot fail in a shipped app.
+        // swiftlint:disable:next force_try
+        try! JSONDecoder().decode([WFSample].self, from: Data(json.utf8))
+    }()
 }
 
 /// A ready-made agent: name, role, soul and instructions.

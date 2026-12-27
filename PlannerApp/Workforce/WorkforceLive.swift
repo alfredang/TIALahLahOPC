@@ -20,10 +20,24 @@ struct WFActivity: Identifiable, Equatable {
     var at: Date
     var kind: Kind
     var memberId: String
-    /// Who gave the work; nil for the task itself.
+    /// Who gave the work, and gets the answer; nil for the task itself.
     var fromId: String?
     var text = ""
     var detail = ""
+}
+
+/// One hand-over of a task (spec section 14): the task comes in, each piece of work goes out (`ask`) and its
+/// answer comes back to whoever asked (`back`), and the first agent gives the final answer.
+/// `from` and `to` are member ids; nil is the person or the trigger outside the team.
+struct WFFlowStep: Identifiable, Equatable {
+    enum Kind: String { case task, ask, back, answer }
+    enum State: String { case done, running, failed }
+    var kind: Kind
+    var run: WFRun
+    var from: String?
+    var to: String?
+    var state = State.done
+    var id: String { "\(run.id):\(kind.rawValue)" }
 }
 
 /// Where a member stands on the floor: the org chart as rows, each manager above the middle of its reports.
@@ -73,6 +87,25 @@ enum WFLive {
         return WFLiveStatus()
     }
 
+    /// How a task moved through the team, one line per hand-over.
+    static func flow(_ top: WFRun, in runs: [WFRun], boss: String?) -> [WFFlowStep] {
+        func ended(_ run: WFRun) -> WFFlowStep.State { run.status == .running ? .running : run.status == .failed ? .failed : .done }
+        var seen: Set<String> = [top.id]
+        func under(_ run: WFRun) -> [WFFlowStep] {
+            children(of: run.id, in: runs).filter { seen.insert($0.id).inserted }.flatMap { child in
+                [WFFlowStep(kind: .ask, run: child, from: run.memberId, to: child.memberId)] + under(child)
+                    + [WFFlowStep(kind: .back, run: child, from: child.memberId, to: run.memberId, state: ended(child))]
+            }
+        }
+        return [WFFlowStep(kind: .task, run: top, from: boss, to: top.memberId)] + under(top)
+            + [WFFlowStep(kind: .answer, run: top, from: top.memberId, to: boss, state: ended(top))]
+    }
+
+    /// The person the first agent reports to, who gave the task and gets the answer.
+    static func boss(of top: WFRun, in doc: WorkforceDoc) -> String? {
+        doc.member(doc.member(top.memberId)?.managerId).flatMap { $0.isAgent ? nil : $0.id }
+    }
+
     /// Everything that happened in a task, in order. A hand-off is told by the run it started, not twice.
     static func activity(_ top: WFRun, in runs: [WFRun]) -> [WFActivity] {
         var out: [WFActivity] = []
@@ -90,7 +123,7 @@ enum WFLive {
             for child in waiting { walk(child, from: run.memberId) }
             if run.status != .running {
                 out.append(WFActivity(id: "\(run.id):end", at: run.endedAt ?? run.startedAt, kind: run.status == .failed ? .failed : .done,
-                                      memberId: run.memberId, detail: run.error))
+                                      memberId: run.memberId, fromId: from, detail: run.error))
             }
         }
         walk(top, from: nil)
@@ -184,7 +217,7 @@ extension WorkforceStore {
         guard var member = doc.member(id), id != managerId, member.managerId != managerId else { return .done }
         // The roster mirror would put them back within 15 minutes.
         if member.hrSlug != nil, settings.mirrorsRoster {
-            return .problem("\(member.displayName) comes from the staff list, which sets who they report to. Change it there, or switch off “Keep the team in step with this Mac's agents and staff” in Models & Connectors.")
+            return .problem("\(member.displayName) comes from the staff list, which sets who they report to. Change it there, or switch off “Keep the team in step with this Mac's agents and staff” in Settings.")
         }
         member.managerId = managerId
         do { try save(member) } catch { return .problem((error as? LocalizedError)?.errorDescription ?? error.localizedDescription) }

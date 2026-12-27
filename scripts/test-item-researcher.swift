@@ -1,6 +1,6 @@
 // Regression tests for goal and idea research (ItemResearcher): an in-memory store and a fake
 // research script, so nothing real is researched, published or synced.
-// Run: xcrun swiftc -D DEBUG -parse-as-library PlannerApp/Models/{PlannerItem,PlannerList,FollowUpActions,PageLink,AppointmentComments}.swift PlannerApp/Services/SmartParser.swift PlannerAppMac/Services/ItemResearcher.swift scripts/test-item-researcher.swift -o /tmp/planner-item-researcher-tests && /tmp/planner-item-researcher-tests
+// Run: xcrun swiftc -D DEBUG -parse-as-library PlannerApp/Models/{PlannerItem,PlannerList,FollowUpActions,PageLink,AppointmentComments}.swift PlannerApp/Services/SmartParser.swift tia_lahlahopc/Services/ItemResearcher.swift scripts/test-item-researcher.swift -o /tmp/planner-item-researcher-tests && /tmp/planner-item-researcher-tests
 import Foundation
 import SwiftData
 

@@ -10,6 +10,8 @@ struct PlannerMacApp: App {
     /// Mirrors the terminal panel visibility used by `MacRootView`, so the View-menu
     /// command below and the toolbar button stay in sync via UserDefaults.
     @AppStorage("hermesPanelVisible") private var hermesVisible = true
+    /// Settings ▸ Run in background: the menu bar item, and staying on with the window closed.
+    @AppStorage(MacCommands.keepRunningKey) private var keepsRunning = true
 
     /// Applies the saved Light/Dark/System default before the first window draws.
     @NSApplicationDelegateAdaptor(PlannerMacAppDelegate.self) private var appDelegate
@@ -99,7 +101,7 @@ struct PlannerMacApp: App {
     #endif
 
     var body: some Scene {
-        WindowGroup {
+        WindowGroup(id: MacCommands.windowID) {
             MacRootView()
                 .environment(\.font, .ll(.body))
                 .tint(Theme.accent)
@@ -122,6 +124,7 @@ struct PlannerMacApp: App {
                     // The team of people and AI agents; on the Mac they can run on Claude Code.
                     Workforce.shared.attach(container: container)
                     WorkforceMacSupport.shared.start()
+                    MacAppointmentAlerts.start(container: container)
                 }
                 // Route planner:// URL events (the Hermes bridge) into THIS window.
                 // Without this, every external URL spawns a brand-new window.
@@ -132,6 +135,15 @@ struct PlannerMacApp: App {
         .defaultSize(width: 1080, height: 700)
         .commands {
             SidebarCommands()   // View > Toggle Sidebar
+            CommandGroup(replacing: .newItem) {
+                Button("New Entry") { MacCommands.shared.planner = .newEntry }
+                    .keyboardShortcut("n")
+                NewWindowButton()
+            }
+            CommandGroup(after: .textEditing) {
+                Button("Search Planner") { MacCommands.shared.planner = .search }
+                    .keyboardShortcut("f")
+            }
             CommandGroup(after: .sidebar) {
                 Button(hermesVisible ? "Collapse AI Assistant" : "Open AI Assistant") {
                     hermesVisible.toggle()
@@ -147,11 +159,23 @@ struct PlannerMacApp: App {
         Settings {
             MacSettingsPane()
                 .environment(\.font, .ll(.body))
-                .frame(width: 480)
+                .frame(width: 520)
+                .environment(Workforce.shared)
                 // The Settings scene is separate from the WindowGroup, so it needs the
                 // container too — without it any @Query here silently returns nothing.
                 .modelContainer(container)
         }
+
+        MenuBarExtra("LahLah OPC", systemImage: "person.3.sequence.fill", isInserted: $keepsRunning) {
+            MacMenuBarItems()
+        }
+    }
+}
+
+private struct NewWindowButton: View {
+    @Environment(\.openWindow) private var openWindow
+    var body: some View {
+        Button("New Window") { openWindow(id: MacCommands.windowID) }.keyboardShortcut("n", modifiers: [.command, .shift])
     }
 }
 
@@ -159,8 +183,9 @@ struct PlannerMacApp: App {
 /// window opens already in the right mode instead of flashing the system one.
 final class PlannerMacAppDelegate: NSObject, NSApplicationDelegate {
     /// Closing the window must not quit Planner — reminders, the agent bridge and the
-    /// background jobs keep running; the Dock icon reopens the window.
-    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
+    /// background jobs keep running; the Dock icon and the menu bar item reopen the window.
+    /// Settings ▸ Run in background can switch that off.
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { !MacCommands.keepsRunning }
 
     func applicationWillFinishLaunching(_ notification: Notification) {
         MainActor.assumeIsolated { AppearanceController.shared.apply() }
@@ -193,6 +218,12 @@ final class PlannerMacAppDelegate: NSObject, NSApplicationDelegate {
             if let event = NSEvent.mouseEvent(with: type, location: target.convertPoint(fromScreen: screen), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
                                               windowNumber: target.windowNumber, context: nil, eventNumber: Self.eventNumber, clickCount: 1, pressure: 1) { target.sendEvent(event) }
         }
+        if step.last == "type" {
+            // `x,y,words to type,type` types into the field that has the focus; ⌘N first, so there is one.
+            MacCommands.shared.planner = .newEntry
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { (target.firstResponder as? NSTextView)?.insertText(String(step[2]), replacementRange: NSRange(location: NSNotFound, length: 0)) }
+            return
+        }
         if step.last == "scroll" {
             // `x,y,<points down>,scroll` scrolls whatever is under the point.
             let inside = target.convertPoint(fromScreen: window.convertPoint(toScreen: CGPoint(x: from.x, y: window.frame.height - from.y)))
@@ -222,6 +253,21 @@ final class PlannerMacAppDelegate: NSObject, NSApplicationDelegate {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.05 * Double(moves + 2)) { send(.leftMouseUp, to) }
     }
 
+    /// The app's own window as the window server shows it, sheets included. `cacheDisplay` alone leaves
+    /// scrolling content blank on macOS 26. (The call is hidden from newer SDKs but allowed for own windows.)
+    @MainActor
+    private static func picture(of window: NSWindow) -> NSBitmapImageRep? {
+        typealias Grab = @convention(c) (CGRect, UInt32, UInt32, UInt32) -> Unmanaged<CGImage>?
+        let shown = window.attachedSheet ?? window
+        if let symbol = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "CGWindowListCreateImage"),
+           let image = unsafeBitCast(symbol, to: Grab.self)(.null, CGWindowListOption.optionIncludingWindow.rawValue, UInt32(shown.windowNumber), CGWindowImageOption.boundsIgnoreFraming.rawValue)?.takeRetainedValue() {
+            return NSBitmapImageRep(cgImage: image)
+        }
+        guard let frame = window.contentView?.superview, let bitmap = frame.bitmapImageRepForCachingDisplay(in: frame.bounds) else { return nil }
+        frame.cacheDisplay(in: frame.bounds, to: bitmap)
+        return bitmap
+    }
+
     /// `-debugSnapshot <file.png>` saves a picture of the main window after ten seconds and quits,
     /// so a screen can be checked without screen-recording permission.
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -245,11 +291,8 @@ final class PlannerMacAppDelegate: NSObject, NSApplicationDelegate {
         }
         if let path = UserDefaults.standard.string(forKey: "debugSnapshot") {
             DispatchQueue.main.asyncAfter(deadline: .now() + 10 + Double(drags.count) * 2) {
-                if let window = NSApp.windows.first(where: { $0.isVisible && $0.frame.height > 300 }),
-                   let frame = window.contentView?.superview ?? window.contentView,
-                   let bitmap = frame.bitmapImageRepForCachingDisplay(in: frame.bounds) {
-                    frame.cacheDisplay(in: frame.bounds, to: bitmap)
-                    try? bitmap.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
+                if let window = NSApp.windows.first(where: { $0.isVisible && $0.frame.height > 300 }) {
+                    MainActor.assumeIsolated { Self.picture(of: window) }.flatMap { try? $0.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path)) }
                 }
                 NSApp.terminate(nil)
             }

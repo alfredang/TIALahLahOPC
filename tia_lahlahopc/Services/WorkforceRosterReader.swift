@@ -8,7 +8,7 @@ import Foundation
 /// roster it takes only each person's name, job title, department, kind of employment and manager:
 /// nothing else in that file (dates, schools, leave, HRMS links) leaves this Mac.
 enum WFRosterReader {
-    static var hrURL: URL { HermesBridge.workspaceURL.appendingPathComponent("human-workforce.json") }
+    static var hrURL: URL { HermesBridge.liveWorkspaceURL.appendingPathComponent("human-workforce.json") }
 
     /// The roster entry for one agent file.
     static func entry(for agent: AgentProfile, manager: String?) -> WFRoster.Agent {

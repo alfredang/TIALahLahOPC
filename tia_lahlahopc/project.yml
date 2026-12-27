@@ -1,0 +1,72 @@
+name: TIALahLahOPC
+# TIA LahLah OPC: the company's own Mac app. Never published (see CLAUDE.md).
+# Generate and build from this folder: xcodegen generate, or ./build-dmg.sh for the installer.
+options:
+  bundleIdPrefix: com.tertiaryinfotech
+  deploymentTarget:
+    macOS: "14.0"
+  createIntermediateGroups: true
+
+packages:
+  # The terminal in the AI assistant panel. Pinned to 1.11.2: 1.12.0 added a Metal GPU backend that
+  # needs the (multi-GB, often uninstalled) Xcode Metal toolchain; the CPU renderer is plenty here.
+  SwiftTerm:
+    url: https://github.com/migueldeicaza/SwiftTerm
+    exactVersion: 1.11.2
+  # On-device Whisper speech-to-text for the assistant's voice notes, as in Wiki LLM.
+  WhisperKit:
+    url: https://github.com/argmaxinc/argmax-oss-swift
+    from: 1.1.1
+
+settings:
+  base:
+    MARKETING_VERSION: "4.5"
+    CURRENT_PROJECT_VERSION: "79"
+    SWIFT_VERSION: "5.0"
+    DEVELOPMENT_TEAM: GU9WTSTX9M
+    CODE_SIGN_STYLE: Automatic
+
+targets:
+  TIALahLahOPC:
+    type: application
+    platform: macOS
+    deploymentTarget: "14.0"
+    sources:
+      - path: App
+      - path: Services
+      - path: Views
+      - path: Fonts
+      - path: Assets.xcassets
+      # Shared with the iPhone and iPad app. A change here changes both apps.
+      - path: ../PlannerApp/Models
+      - path: ../PlannerApp/Services
+        name: Shared services
+      - path: ../PlannerApp/Theme
+      - path: ../PlannerApp/Workforce
+      - path: ../PlannerApp/Assets.xcassets
+      - path: ../PlannerApp/Views/ItemRow.swift
+      - path: ../PlannerApp/Views/FollowUpActionsView.swift
+      - path: ../PlannerApp/Views/AddItemView.swift
+      - path: ../PlannerApp/Views/ListsManagerView.swift
+      - path: ../PlannerApp/Views/ArchiveView.swift
+      - path: ../PlannerApp/Views/FeedbackView.swift
+      - path: ../PlannerApp/Views/AboutView.swift
+      - path: ../PlannerApp/Views/RemindersSettingsView.swift
+      - path: ../PlannerApp/Views/CalendarSyncSection.swift
+    dependencies:
+      - package: SwiftTerm
+      - package: WhisperKit
+        product: WhisperKit
+    settings:
+      base:
+        PRODUCT_NAME: TIA LahLah OPC
+        PRODUCT_MODULE_NAME: Planner
+        # The same id as the iPhone app, so both share one iCloud database.
+        PRODUCT_BUNDLE_IDENTIFIER: com.tertiaryinfotech.plannerapp
+        INFOPLIST_FILE: Info.plist
+        CODE_SIGN_ENTITLEMENTS: PlannerAppMac.entitlements
+        GENERATE_INFOPLIST_FILE: NO
+        ENABLE_PREVIEWS: YES
+        ENABLE_HARDENED_RUNTIME: YES
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIconMac
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor

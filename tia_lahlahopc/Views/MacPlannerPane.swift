@@ -37,6 +37,10 @@ struct MacPlannerPane: View {
     /// Keyword filter over active items (archived items are never searched).
     @State private var searchText = ""
     @FocusState private var inputFocused: Bool
+    @FocusState private var searchFocused: Bool
+    @Environment(\.controlActiveState) private var windowState
+    /// Fills the full form from what is typed in the capture bar.
+    @State private var draft: DraftEntry?
 
     private var isListening: Bool { speech?.isListening ?? false }
 
@@ -322,6 +326,7 @@ struct MacPlannerPane: View {
             TextField("Search to-dos, appointments and pages", text: $searchText)
                 .textFieldStyle(.plain)
                 .font(.ll(.body))
+                .focused($searchFocused)
                 .onSubmit { }
             if isSearching {
                 Button {
@@ -339,6 +344,7 @@ struct MacPlannerPane: View {
         .padding(.horizontal, 14)
         .padding(.vertical, 8)
         .background(.bar)
+        .overlay(alignment: .bottom) { Rectangle().fill(searchFocused ? LL.ember : .clear).frame(height: 2) }
     }
 
     /// Same-list-same-title-same-day clusters among the rows on screen (multi-day courses are not
@@ -418,6 +424,11 @@ struct MacPlannerPane: View {
                 Divider()
                 captureBar
             }
+        }
+        .onChange(of: MacCommands.shared.planner, initial: true) { take(MacCommands.shared.planner) }
+        .sheet(item: $draft) { draft in
+            AddItemView(prefill: draft.entry, defaultList: currentList) { input = "" }
+                .frame(minWidth: 460, minHeight: 520)
         }
         .navigationTitle(isSearching ? "Search" : title)
         .navigationSubtitle(subtitle)
@@ -699,6 +710,8 @@ struct MacPlannerPane: View {
             // No per-add confirmation: the new row appearing in the list above IS the
             // feedback, and ⌘Z (Edit ▸ Undo) reverts it like any other change.
 
+            if let preview { previewRow(preview) }
+
             HStack(spacing: 10) {
                 TextField(capturePlaceholder, text: $input, axis: .vertical)
                     .lineLimit(1...4)
@@ -706,6 +719,7 @@ struct MacPlannerPane: View {
                     .padding(.horizontal, 14)
                     .padding(.vertical, 8)
                     .background(Theme.card, in: Capsule())
+                    .overlay(Capsule().strokeBorder(inputFocused ? LL.ember : LL.hairline, lineWidth: inputFocused ? 2 : 1))
                     .focused($inputFocused)
                     .onSubmit(send)
 
@@ -742,6 +756,51 @@ struct MacPlannerPane: View {
         .padding(.horizontal, 16)
         .padding(.vertical, 12)
         .background(.bar)
+    }
+
+    /// How what is typed would be filed, worked out on this Mac as it is typed. Not shown for goals and
+    /// ideas, which are filed as said, nor for a request to change something that is there.
+    private var preview: ParsedEntry? {
+        let text = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard researchedCaptureKind == nil, !isThinking, text.count > 2, !text.contains("\n") else { return nil }
+        let first = text.lowercased().prefix { $0.isLetter }
+        guard !["move", "change", "reschedule", "rename", "delete", "remove", "cancel", "archive", "pin", "unpin", "mark", "assign", "what", "when", "who", "how", "show", "find"].contains(String(first)) else { return nil }
+        let entry = SmartParser.parse(text)
+        return entry.title.isEmpty ? nil : entry
+    }
+
+    private func previewRow(_ entry: ParsedEntry) -> some View {
+        HStack(spacing: 8) {
+            Label(entry.kind.title, systemImage: entry.kind.symbol).foregroundStyle(LL.emberInk)
+            Text(entry.title).lineLimit(1)
+            if let date = entry.date {
+                Text(date.formatted(.dateTime.weekday().day().month().hour().minute())).foregroundStyle(Theme.secondaryText).fixedSize()
+            }
+            if let list = currentList { Text("in \(list.name)").foregroundStyle(Theme.secondaryText).lineLimit(1) }
+            Spacer(minLength: 0)
+            Button("Details…") { draft = DraftEntry(entry: entry) }
+                .buttonStyle(.link)
+                .help("Open the full form with this filled in")
+        }
+        .font(.ll(.caption))
+        .padding(.horizontal, 14)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("capture.preview")
+    }
+
+    /// ⌘N and ⌘F. Only the window in front answers, or two open windows both would.
+    private func take(_ request: MacCommands.PlannerRequest?) {
+        guard let request, windowState == .key || MacCommands.mainWindows().count < 2 else { return }
+        MacCommands.shared.planner = nil
+        Task {
+            // A page that only just opened takes the focus after it is on screen, not before.
+            try? await Task.sleep(for: .milliseconds(150))
+            switch request {
+            case .newEntry:
+                if showsCaptureBar { inputFocused = true } else { showingAdd = true }
+            case .search: searchFocused = true
+            }
+        }
     }
 
     private var canSend: Bool {
@@ -783,6 +842,12 @@ struct MacPlannerPane: View {
             }
         }
     }
+}
+
+/// What is typed in the capture bar, on its way to the full form.
+private struct DraftEntry: Identifiable {
+    let id = UUID()
+    var entry: ParsedEntry
 }
 
 /// Where a goal's or idea's research has got to, beside its row. Once the page exists this

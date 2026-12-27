@@ -4,9 +4,9 @@
 # NEVER PUBLISH THIS DMG (owner's rule, 27 Dec 2026): no GitHub release, no download link. Learners get
 # LahLah OPC, the training edition, built from github.com/alfredang/lahlahopc_windows (npm run dist:mac).
 #
-#   ./scripts/build-macos-dmg.sh
+#   ./tia_lahlahopc/build-dmg.sh
 #
-# Output: dist/TIA LahLah OPC-<version>.dmg  (volume contains TIA LahLah OPC.app + an /Applications alias).
+# Output: tia_lahlahopc/dist/TIA LahLah OPC-<version>.dmg  (volume contains TIA LahLah OPC.app + an /Applications alias).
 # The app is universal: Apple silicon and Intel Macs.
 #
 # Signing & notarization:
@@ -18,11 +18,11 @@
 #   * Without one, falls back to automatic development signing — fine for this Mac only.
 
 set -euo pipefail
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")"
 
-SCHEME="PlannerAppMac"
+SCHEME="TIALahLahOPC"
 APP_NAME="TIA LahLah OPC"
-BUILD_DIR="build/mac-dmg"
+BUILD_DIR="build/dmg"
 DIST_DIR="dist"
 DEVID_PROFILE="LahLah OPC Developer ID"
 # Two certificates share the name "Developer ID Application: …", so sign by SHA-1. The key lives
@@ -37,7 +37,7 @@ ASC_ISSUER_ID="f026f849-65f1-4ca4-9d49-1b6764131f40"
 
 command -v xcodegen >/dev/null && xcodegen generate
 
-VERSION=$(sed -n 's/^ *MARKETING_VERSION: *"\(.*\)"/\1/p' project.yml | tail -1)   # the Mac target's own
+VERSION=$(sed -n 's/^ *MARKETING_VERSION: *"\(.*\)"/\1/p' project.yml | head -1)
 DMG="${DIST_DIR}/${APP_NAME}-${VERSION}.dmg"
 
 # Prefer Developer ID signing for distribution when the identity exists.
@@ -52,7 +52,7 @@ if security find-identity -v -p codesigning "${SIGNING_KEYCHAIN}" 2>/dev/null | 
   SIGN_ARGS=(CODE_SIGN_STYLE=Manual
              "CODE_SIGN_IDENTITY=${IDENTITY}"
              "PROVISIONING_PROFILE_SPECIFIER=${DEVID_PROFILE}"
-             CODE_SIGN_ENTITLEMENTS=PlannerAppMac/PlannerAppMacDevID.entitlements
+             CODE_SIGN_ENTITLEMENTS=PlannerAppMacDevID.entitlements
              CODE_SIGN_INJECT_BASE_ENTITLEMENTS=NO   # no get-task-allow (notarization rejects it)
              "OTHER_CODE_SIGN_FLAGS=--timestamp --keychain ${SIGNING_KEYCHAIN}")
   NOTARIZE=1
@@ -76,7 +76,7 @@ rm -rf "${APP}"   # never package a stale build
 echo "==> Building ${SCHEME} (Release)…"
 BUILD_LOG="${BUILD_DIR}-xcodebuild.log"
 mkdir -p "${BUILD_DIR}"
-if ! xcodebuild -project PlannerApp.xcodeproj \
+if ! xcodebuild -project TIALahLahOPC.xcodeproj \
                 -scheme "${SCHEME}" \
                 -configuration Release \
                 -derivedDataPath "${BUILD_DIR}" \

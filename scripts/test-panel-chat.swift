@@ -1,5 +1,5 @@
 // The agent panel's chat: parsing Claude Code / Codex output and the arguments for a turn.
-// Run: xcrun swiftc -parse-as-library PlannerAppMac/Services/PanelChatStream.swift scripts/test-panel-chat.swift -o /tmp/planner-panel-chat-tests && /tmp/planner-panel-chat-tests
+// Run: xcrun swiftc -parse-as-library tia_lahlahopc/Services/PanelChatStream.swift scripts/test-panel-chat.swift -o /tmp/planner-panel-chat-tests && /tmp/planner-panel-chat-tests
 import Foundation
 
 @main

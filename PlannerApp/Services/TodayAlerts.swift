@@ -16,6 +16,7 @@ enum TodayAlerts {
         case off = -1
         case atStart = 0
         case five = 5
+        case ten = 10
         case fifteen = 15
         case thirty = 30
         case hour = 60
@@ -27,6 +28,7 @@ enum TodayAlerts {
             case .off:      return "Off"
             case .atStart:  return "At start time"
             case .five:     return "5 minutes before"
+            case .ten:      return "10 minutes before"
             case .fifteen:  return "15 minutes before"
             case .thirty:   return "30 minutes before"
             case .hour:     return "1 hour before"
@@ -50,17 +52,28 @@ enum TodayAlerts {
     private static let alertHorizon: TimeInterval = 2 * 24 * 3600
     private static let maxAlerts = 15
 
+    /// On the Mac: no morning summary (it sends one by WhatsApp), and no alerts until they are switched on.
     static var summaryEnabled: Bool {
-        UserDefaults.standard.object(forKey: summaryEnabledKey) as? Bool ?? true
+        #if os(macOS)
+        return false
+        #else
+        return UserDefaults.standard.object(forKey: summaryEnabledKey) as? Bool ?? true
+        #endif
     }
 
     static var summaryMinutes: Int {
         UserDefaults.standard.object(forKey: summaryMinutesKey) as? Int ?? defaultSummaryMinutes
     }
 
+    #if os(macOS)
+    static let defaultLead = Lead.off
+    #else
+    static let defaultLead = Lead.fifteen
+    #endif
+
     static var lead: Lead {
-        let raw = UserDefaults.standard.object(forKey: leadKey) as? Int ?? Lead.fifteen.rawValue
-        return Lead(rawValue: raw) ?? .fifteen
+        let raw = UserDefaults.standard.object(forKey: leadKey) as? Int ?? defaultLead.rawValue
+        return Lead(rawValue: raw) ?? defaultLead
     }
 
     // MARK: - Scheduling

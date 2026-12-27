@@ -10,7 +10,7 @@ enum SidebarItem: String, CaseIterable, Identifiable, Hashable {
     // Smart lists
     case all, today, scheduled, pinned, todos, appointments, pages, goals, ideas
     // Browse
-    case calendar, jobs, team, work, orgChart, runs, teamSetup, updates, logs, archive
+    case calendar, jobs, company, team, work, orgChart, connectors, skills, updates, logs, archive
     // Support
     case settings, feedback, about
 
@@ -32,8 +32,9 @@ enum SidebarItem: String, CaseIterable, Identifiable, Hashable {
         case .work:         return "Work"
         case .team:         return "Team"
         case .orgChart:     return "Org chart"
-        case .runs:         return "Runs"
-        case .teamSetup:    return "Models & Connectors"
+        case .company:      return "Company"
+        case .connectors:   return "Connectors"
+        case .skills:       return "Skills"
         case .updates:      return "Updates"
         case .logs:         return "Logs"
         case .archive:      return "Archive"
@@ -59,8 +60,9 @@ enum SidebarItem: String, CaseIterable, Identifiable, Hashable {
         case .work:         return "square.and.pencil"
         case .team:         return "person.3.fill"
         case .orgChart:     return "rectangle.connected.to.line.below"
-        case .runs:         return "list.bullet.rectangle"
-        case .teamSetup:    return "powerplug.fill"
+        case .company:      return "building.2.fill"
+        case .connectors:   return "powerplug.fill"
+        case .skills:       return "wand.and.stars"
         case .updates:      return "doc.richtext.fill"
         case .logs:         return "list.bullet.rectangle"
         case .archive:      return "archivebox.fill"
@@ -70,10 +72,11 @@ enum SidebarItem: String, CaseIterable, Identifiable, Hashable {
         }
     }
 
-    /// The team builder's rows, in the Workforce section.
-    static let teamBuilder: [SidebarItem] = [.work, .team, .orgChart, .runs, .teamSetup]
+    /// The team builder's rows, in the Workforce section. Runs are part of Work; models, keys and the
+    /// team file are in Settings.
+    static let teamBuilder: [SidebarItem] = [.work, .team, .orgChart, .connectors, .skills]
 
-    /// The sidebar groups the categories into Strategy (Updates, Goals, Ideas), Tasks (To-Do, Pinned),
+    /// The sidebar groups the categories into Strategy (Updates, Goals, Ideas), Company, Workforce, Tasks (To-Do, Pinned),
     /// Schedule (Today, Appointments, Calendar), Content (Pages) and Agents (Agent Jobs) — see
     /// `MacRootView.sidebar`. Pages, Goals and Ideas stay out of the work lists, so they never inflate
     /// the To-Do or Pinned counts. Not offered, but kept for persisted state and
@@ -315,6 +318,15 @@ struct MacRootView: View {
                 withAnimation(.easeInOut(duration: 0.15)) { reveal(list) }
             }
         }
+        // A link on another page, the menu bar item, or ⌘N and ⌘F from a page without a planner list.
+        .onChange(of: MacCommands.shared.page, initial: true) {
+            guard let page = MacCommands.shared.page else { return }
+            MacCommands.shared.page = nil
+            selection = .category(page)
+        }
+        .onChange(of: MacCommands.shared.planner, initial: true) {
+            if MacCommands.shared.planner != nil, !showsPlannerPane { selection = .category(.all) }
+        }
         .onChange(of: lists.count) {
             // If the selected user list was deleted (locally or via sync), fall back to Updates.
             if case .userList(let id) = selection, !lists.contains(where: { $0.id == id }) {
@@ -500,7 +512,7 @@ struct MacRootView: View {
             let collapsed = sidebarCollapsed
             let counts = subtreeActiveCounts
             let allRows = ListHierarchy.rows(lists, collapsed: collapsed)
-            // Strategy, Workforce, Schedule, Projects, Tasks, Content, Logs, then the user's own lists.
+            // Strategy, Company, Workforce, Schedule, Projects, Tasks, Content, Logs, then the user's own lists.
             Section {
                 // The agents' reports (Morning Brief etc.), opened in the page window. First row.
                 Label(SidebarItem.updates.title, systemImage: SidebarItem.updates.symbol)
@@ -509,6 +521,11 @@ struct MacRootView: View {
                 categoryRow(.goals, count: count(for: .goals))
                 categoryRow(.ideas, count: count(for: .ideas))
             } header: { sectionHeader("Strategy") }
+            Section {
+                // Who the company is: name, mission, vision, business. Every AI agent reads it.
+                Label(SidebarItem.company.title, systemImage: SidebarItem.company.symbol)
+                    .tag(SidebarSelection.category(.company))
+            } header: { sectionHeader("Company") }
             Section {
                 // Human Workforce (HR org chart, interns), Trainers (trainer directory), Agent Workforce
                 // (the Digital Workforce list: agents + org chart), the agents' scheduled jobs, then Hermes.
@@ -521,10 +538,12 @@ struct MacRootView: View {
                         .onMove { moveRows(tree, in: allRows, from: $0, to: $1) }
                     }
                 }
-                // The team builder: people and AI agents, org chart, hub / Kanban / A2A work, runs.
+                // The team builder: people and AI agents, org chart, hub / Kanban / A2A work.
                 // One row each, as in the LahLah OPC training edition.
                 ForEach(SidebarItem.teamBuilder) { item in
-                    Label(item.title, systemImage: item.symbol).tag(SidebarSelection.category(item))
+                    Label(item.title, systemImage: item.symbol)
+                        .badge(item == .work ? runningTasks : 0)
+                        .tag(SidebarSelection.category(item))
                 }
                 // Scheduled background jobs (agents, cron) — not planner items, so no count.
                 Label(SidebarItem.jobs.title, systemImage: SidebarItem.jobs.symbol)
@@ -796,6 +815,11 @@ struct MacRootView: View {
 
     @ObservedObject private var agentBrowser = AgentBrowser.shared
 
+    /// Work badge: tasks the agents are working on now, counted by the task a person gave them.
+    private var runningTasks: Int {
+        Workforce.shared.store.runs.count { $0.parentRunId == nil && $0.status == .running }
+    }
+
     /// Updates badge: reports published today.
     private var todaysUpdates: Int {
         let today = Date().formatted(.iso8601.year().month().day())
@@ -962,6 +986,14 @@ struct MacRootView: View {
 
     // MARK: - Detail
 
+    /// Whether the open page is a planner list, which has the search field and the capture bar.
+    private var showsPlannerPane: Bool {
+        switch selection {
+        case .category(let item): [.all, .today, .scheduled, .pinned, .todos, .appointments, .pages, .goals, .ideas].contains(item)
+        case .userList, .digitalStaff: true
+        }
+    }
+
     @ViewBuilder
     private var detail: some View {
         switch selection {
@@ -976,10 +1008,12 @@ struct MacRootView: View {
             WorkforceHomeView(.team).id(SidebarItem.team)
         case .category(.orgChart):
             WorkforceHomeView(.chart).id(SidebarItem.orgChart)
-        case .category(.runs):
-            WorkforceHomeView(.runs).id(SidebarItem.runs)
-        case .category(.teamSetup):
-            WorkforceHomeView(.setup).id(SidebarItem.teamSetup)
+        case .category(.company):
+            WorkforceHomeView(.company).id(SidebarItem.company)
+        case .category(.connectors):
+            WorkforceHomeView(.connectors).id(SidebarItem.connectors)
+        case .category(.skills):
+            WorkforceHomeView(.skills).id(SidebarItem.skills)
         case .category(.updates):
             MacUpdatesPane(feed: .updates)
         case .category(.logs):
@@ -987,7 +1021,7 @@ struct MacRootView: View {
         case .category(.archive):
             ArchiveView()
         case .category(.settings):
-            MacSettingsPane()
+            MacSettingsPane().environment(Workforce.shared)
         case .category(.feedback):
             FeedbackView()
         case .category(.about):

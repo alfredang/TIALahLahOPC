@@ -120,6 +120,8 @@ final class WorkforceEngine {
         if !doc.companyName.isEmpty { first += " at \(doc.companyName)" }
         parts.append(first + ".")
         if !doc.mission.isEmpty { parts.append("Company mission: \(doc.mission)") }
+        let vision = doc.vision.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !vision.isEmpty { parts.append("Company vision: \(vision)") }
         let about = doc.about.trimmingCharacters(in: .whitespacesAndNewlines)
         if !about.isEmpty { parts.append("## About the company\n\(about)") }
         let soul = member.soul.trimmingCharacters(in: .whitespacesAndNewlines)

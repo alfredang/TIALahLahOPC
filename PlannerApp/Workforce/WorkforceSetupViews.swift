@@ -1,23 +1,13 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Setup: the company, connectors, skills, model providers, this device, and the team file.
+/// Setup on the iPhone and iPad: everything on one page. The Mac has a Company, a Connectors and a
+/// Skills page of its own, and the rest in Settings (MacSettingsPane), made of the same sections.
 struct WFSetupView: View {
     @Environment(Workforce.self) private var workforce
     @State private var editingConnector: WFConnector?
     @State private var editingSkill: WFSkill?
-    @State private var editingProvider: WFProvider?
-    @State private var exporting = false
-    @State private var importing = false
-    @State private var pendingImport: (data: Data, doc: WorkforceDoc)?
-    @State private var note = ""
     @State private var showingConsent = false
-    @State private var showsMoreProviders = false
-    @State private var removingKey: WFProvider?
-    @State private var testingKeys: Set<WFProvider> = []
-    @State private var keyResults: [WFProvider: (works: Bool, message: String)] = [:]
-    @State private var applyingToAll = false
-    @State private var applyNote = ""
 
     private var doc: WorkforceDoc { workforce.store.doc }
 
@@ -26,31 +16,17 @@ struct WFSetupView: View {
         Form {
             Group {
                 Section {
-                    TextField("Company name", text: Binding(get: { doc.companyName }, set: { value in workforce.store.setMeta { $0.companyName = value } }))
-                    TextField("Mission", text: Binding(get: { doc.mission }, set: { value in workforce.store.setMeta { $0.mission = value } }), axis: .vertical)
-                        .lineLimit(1...4)
-                    TextField("About the business", text: Binding(get: { doc.about }, set: { value in
-                        workforce.store.setMeta { $0.about = String(value.prefix(8_000)) }
-                    }), prompt: Text("What you sell, to whom, how you earn and what you are working on."), axis: .vertical)
-                        .lineLimit(2...10)
-                        .accessibilityIdentifier("workforce.setup.about")
-                    Picker("Coordinator", selection: Binding(get: { doc.coordinatorId ?? "" }, set: { value in
-                        workforce.store.setMeta { $0.coordinatorId = value.isEmpty ? nil : value }
-                    })) {
-                        Text(doc.coordinatorId == nil ? (doc.coordinator.map { "Automatic (\($0.displayName))" } ?? "Automatic") : "Automatic").tag("")
-                        ForEach(doc.members.filter(\.isAgent)) { Text($0.displayName).tag($0.id) }
-                    }
-                    Toggle("A person approves finished cards", isOn: Binding(get: { doc.reviewBeforeDone }, set: { value in
-                        workforce.store.setMeta { $0.reviewBeforeDone = value }
-                    }))
+                    WFCompanyFields()
+                    WFCoordinatorPicker()
+                    WFReviewToggle()
                 } header: { Text("Company") } footer: {
-                    Text("Agents are told the company name, the mission and what you write about the business. The coordinator gets new work in Hub & Spoke and sorts new cards in Kanban.")
+                    Text("Agents are told the company name, the mission, the vision and what you write about the business. The coordinator gets new work in Hub & Spoke and sorts new cards in Kanban.")
                 }
 
                 Section {
                     ForEach(doc.connectors) { connector in
                         Button { editingConnector = connector } label: {
-                            row(connector.name.isEmpty ? "Connector" : connector.name, connector.url, off: !connector.enabled)
+                            WFSetupRow(title: connector.name.isEmpty ? "Connector" : connector.name, detail: connector.url, off: !connector.enabled)
                         }
                         .buttonStyle(.plain)
                     }
@@ -62,7 +38,7 @@ struct WFSetupView: View {
 
                 Section {
                     ForEach(doc.skills) { skill in
-                        Button { editingSkill = skill } label: { row(skill.name.isEmpty ? "Skill" : skill.name, skill.description, off: false) }
+                        Button { editingSkill = skill } label: { WFSetupRow(title: skill.name.isEmpty ? "Skill" : skill.name, detail: skill.description) }
                             .buttonStyle(.plain)
                     }
                     Button { editingSkill = WFSkill() } label: { Label("Add skill", systemImage: "plus") }
@@ -70,69 +46,19 @@ struct WFSetupView: View {
                     Text("A skill is a set of instructions you write once and give to any number of agents.")
                 }
 
-                Section {
-                    ForEach(WFProvider.mainProviders) { mainProvider($0) }
-                    DisclosureGroup(isExpanded: $showsMoreProviders) {
-                        ForEach(WFProvider.moreProviders) { provider in
-                            Button { editingProvider = provider } label: {
-                                row(provider.title, hasKey(provider) ? "API key saved on this device" : "No API key", off: false)
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityIdentifier("workforce.provider.\(provider.rawValue)")
-                        }
-                    } label: {
-                        Text("More providers").accessibilityIdentifier("workforce.settings.moreProviders")
-                    }
-                } header: { Text("AI models") } footer: {
-                    Text("Agents run on the provider you choose for each one, with your own API key. Keys stay in this device's Keychain.")
-                }
-
-                defaultModel
+                WFModelSections()
 
                 Section {
                     Toggle("Run agents on this device", isOn: $store.settings.runsAgentsHere)
-                    #if os(macOS)
-                    Toggle("Claude Code agents may edit files and run commands", isOn: $store.settings.claudeCodeFullAccess)
-                    Toggle("Receive incoming webhooks", isOn: $store.settings.webhookListenerOn)
-                    if store.settings.webhookListenerOn {
-                        LabeledContent("Port") {
-                            TextField("Port", value: $store.settings.webhookPort, format: .number.grouping(.never)).frame(width: 80)
-                        }
-                    }
-                    #endif
-                    if store.settings.consented {
-                        Button("Withdraw agreement to send data to model providers", role: .destructive) { store.settings.consented = false }
-                    } else {
-                        Button("Read and agree to the AI data notice") { showingConsent = true }
-                    }
-                    #if os(macOS)
-                    Toggle("Keep the team in step with this Mac's agents and staff", isOn: Binding(get: { store.settings.mirrorsRoster }, set: { store.settings.mirrorsRoster = $0 }))
-                        .accessibilityIdentifier("workforce.setup.mirror")
-                    #endif
+                    WFConsentRow { showingConsent = true }
                     if !workforce.store.syncNote.isEmpty {
                         Text(workforce.store.syncNote).font(.ll(.footnote)).foregroundStyle(Theme.calendarMissed)
                     }
                 } header: { Text("This device") } footer: {
-                    #if os(macOS)
-                    Text("With the first switch on, this Mac works the board's cards and fires schedules while the app is open. Incoming webhooks are accepted from this Mac only (127.0.0.1). With the last one on, the Claude Code staff agents on this Mac and the people in its HR roster (name, job title, department and manager only) are added to the team and kept up to date, so your iPhone and iPad show the same org chart.")
-                    #else
                     Text("With this on, this device works the board's cards and fires schedules while the app is open. Leave it off to let your Mac do the work; the team and the board sync through iCloud.")
-                    #endif
                 }
 
-                Section {
-                    Button { exporting = true } label: { Label("Export team file", systemImage: "square.and.arrow.up") }
-                    Button { importing = true } label: { Label("Import team file", systemImage: "square.and.arrow.down") }
-                    if doc.members.isEmpty {
-                        Button { workforce.store.createStarterTeam(withOwner: true) } label: { Label("Start a team: people and AI agents", systemImage: "sparkles") }
-                        Button { workforce.store.createStarterTeam(withOwner: false) } label: { Label("Start a team: AI agents only", systemImage: "cpu") }
-                        Button { workforce.loadSampleCompany() } label: { Label("Load a sample company", systemImage: "birthday.cake") }
-                            .accessibilityIdentifier("workforce.setup.sample")
-                    }
-                    if !note.isEmpty { Text(note).font(.ll(.footnote)).foregroundStyle(Theme.secondaryText) }
-                } header: { Text("Team file") } footer: {
-                    Text("workforce.json holds the team, org chart, connectors, skills and board. It opens in LahLah OPC on iPhone, iPad, Mac, Android and Windows. API keys and secrets are never in it.")
-                }
+                WFTeamFileSection()
             }
             .listRowBackground(Theme.card)
         }
@@ -141,39 +67,249 @@ struct WFSetupView: View {
         .formStyle(.grouped)
         .sheet(item: $editingConnector) { WFConnectorEditor(connector: $0) }
         .sheet(item: $editingSkill) { WFSkillEditor(skill: $0) }
-        .sheet(item: $editingProvider) { WFProviderEditor(provider: $0) }
         .sheet(isPresented: $showingConsent) { WFConsentSheet() }
-        .fileExporter(isPresented: $exporting, document: WFTeamFile(data: workforce.store.exportData()), contentType: .json, defaultFilename: "workforce") { result in
-            if case .failure(let error) = result { note = error.localizedDescription } else { note = "Team file exported." }
+    }
+}
+
+// MARK: Pieces of the setup, shared with the Mac's own pages
+
+/// The company's name, mission, vision and business. Typed into a draft and saved when a field is left
+/// or the page closes, so each key press is not a change to the shared team.
+struct WFCompanyFields: View {
+    @Environment(Workforce.self) private var workforce
+    /// Called after a change was saved.
+    var saved: () -> Void = {}
+    private enum Field { case name, mission, vision, about }
+    @State private var name = ""
+    @State private var mission = ""
+    @State private var vision = ""
+    @State private var about = ""
+    @State private var loaded = false
+    @FocusState private var focus: Field?
+
+    private var doc: WorkforceDoc { workforce.store.doc }
+
+    var body: some View {
+        Group {
+            box("Company name", $name, "Your company's name.", 1...1, .name)
+                .accessibilityIdentifier("workforce.company.name")
+            box("Mission", $mission, "What the company does, and for whom.", 2...6, .mission)
+            box("Vision", $vision, "Where the company is going: what you want it to become.", 2...6, .vision)
+            box("About the business", $about, "What you sell and to whom, how the business earns, what you are working on now.", 5...16, .about)
+                .accessibilityIdentifier("workforce.setup.about")
         }
-        .fileImporter(isPresented: $importing, allowedContentTypes: [.json]) { result in
-            do {
-                let url = try result.get()
-                let scoped = url.startAccessingSecurityScopedResource()
-                defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-                let data = try Data(contentsOf: url)
-                pendingImport = (data, try WorkforceDoc(data: data))
-            } catch {
-                note = "Not imported: \(WorkforceEngine.text(of: error))"
+        .onChange(of: focus) { save() }
+        .onAppear { if !loaded { load() } }
+        .onDisappear { save() }
+        // Changed on another device, or by an import, while nothing is being typed here.
+        .onChange(of: [doc.companyName, doc.mission, doc.vision, doc.about]) { if focus == nil { load() } }
+    }
+
+    private func box(_ title: String, _ text: Binding<String>, _ prompt: String, _ lines: ClosedRange<Int>, _ field: Field) -> some View {
+        #if os(macOS)
+        VStack(alignment: .leading, spacing: 5) {
+            Text(title)
+            TextField(title, text: text, prompt: Text(prompt), axis: .vertical).labelsHidden().lineLimit(lines).textFieldStyle(.roundedBorder).focused($focus, equals: field)
+        }
+        #else
+        TextField(title, text: text, prompt: Text("\(title): \(prompt)"), axis: .vertical).lineLimit(1...lines.upperBound).focused($focus, equals: field)
+        #endif
+    }
+
+    private func load() {
+        (name, mission, vision, about) = (doc.companyName, doc.mission, doc.vision, doc.about)
+        loaded = true
+    }
+
+    private func save() {
+        guard loaded, (name, mission, vision, about) != (doc.companyName, doc.mission, doc.vision, doc.about) else { return }
+        workforce.store.setMeta {
+            $0.companyName = String(name.prefix(200))
+            $0.mission = String(mission.prefix(2_000))
+            $0.vision = String(vision.prefix(2_000))
+            $0.about = String(about.prefix(8_000))
+        }
+        saved()
+    }
+}
+
+struct WFCoordinatorPicker: View {
+    @Environment(Workforce.self) private var workforce
+
+    var body: some View {
+        let doc = workforce.store.doc
+        Picker("Coordinator", selection: Binding(get: { doc.coordinatorId ?? "" }, set: { value in
+            workforce.store.setMeta { $0.coordinatorId = value.isEmpty ? nil : value }
+        })) {
+            Text(doc.coordinatorId == nil ? (doc.coordinator.map { "Automatic (\($0.displayName))" } ?? "Automatic") : "Automatic").tag("")
+            ForEach(doc.members.filter(\.isAgent)) { Text($0.displayName).tag($0.id) }
+        }
+    }
+}
+
+struct WFReviewToggle: View {
+    @Environment(Workforce.self) private var workforce
+
+    var body: some View {
+        Toggle("A person approves finished cards", isOn: Binding(get: { workforce.store.doc.reviewBeforeDone }, set: { value in
+            workforce.store.setMeta { $0.reviewBeforeDone = value }
+        }))
+    }
+}
+
+/// Whether the notice about sending data to model providers is agreed, and the way to change that.
+struct WFConsentRow: View {
+    @Environment(Workforce.self) private var workforce
+    var read: () -> Void
+
+    var body: some View {
+        if workforce.store.settings.consented {
+            if let date = workforce.store.settings.consentedAt {
+                Text("You agreed to send tasks to your model providers on \(date.formatted(date: .long, time: .omitted)).").font(.ll(.footnote)).foregroundStyle(Theme.secondaryText)
             }
+            Button("Withdraw agreement to send data to model providers", role: .destructive) { workforce.store.settings.consented = false }
+        } else {
+            Button("Read and agree to the AI data notice", action: read)
         }
-        .confirmationDialog("Replace the team with this file?", isPresented: Binding(get: { pendingImport != nil }, set: { if !$0 { pendingImport = nil } }), titleVisibility: .visible) {
-            Button("Replace team", role: .destructive) {
-                guard let pending = pendingImport else { return }
-                do {
-                    try workforce.store.importData(pending.data)
-                    note = "Imported \(pending.doc.members.count) members and \(pending.doc.cards.count) cards."
-                } catch {
-                    note = "Not imported: \(WorkforceEngine.text(of: error))"
+    }
+}
+
+struct WFSetupRow: View {
+    var title: String
+    var detail: String
+    var off = false
+
+    var body: some View {
+        HStack {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).foregroundStyle(.primary)
+                if !detail.isEmpty { Text(detail).font(.ll(.caption)).foregroundStyle(Theme.secondaryText).lineLimit(1) }
+            }
+            Spacer()
+            if off { Text("Off").font(.ll(.caption)).foregroundStyle(Theme.faintText) }
+            Image(systemName: "chevron.right").font(.system(size: 11, weight: .semibold)).foregroundStyle(Theme.faintText)
+        }
+        .contentShape(Rectangle())
+    }
+}
+
+/// Export, import, and ready-made teams.
+struct WFTeamFileSection: View {
+    @Environment(Workforce.self) private var workforce
+    @State private var exporting = false
+    @State private var importing = false
+    @State private var pendingImport: (data: Data, doc: WorkforceDoc)?
+    @State private var pendingSample: WFSample?
+    @State private var note = ""
+
+    private var doc: WorkforceDoc { workforce.store.doc }
+
+    var body: some View {
+        Section {
+            Button { exporting = true } label: { Label("Export team file", systemImage: "square.and.arrow.up") }
+                .fileExporter(isPresented: $exporting, document: WFTeamFile(data: workforce.store.exportData()), contentType: .json, defaultFilename: "workforce") { result in
+                    if case .failure(let error) = result { note = error.localizedDescription } else { note = "Team file exported." }
                 }
-                pendingImport = nil
+            Button { importing = true } label: { Label("Import team file", systemImage: "square.and.arrow.down") }
+                .fileImporter(isPresented: $importing, allowedContentTypes: [.json], onCompletion: read)
+                .confirmationDialog("Replace the team with this file?", isPresented: Binding(get: { pendingImport != nil }, set: { if !$0 { pendingImport = nil } }), titleVisibility: .visible) {
+                    Button("Replace team", role: .destructive, action: replace)
+                } message: {
+                    Text("Your \(doc.members.count) members and \(doc.cards.count) cards are replaced by the file's \(pendingImport?.doc.members.count ?? 0) members and \(pendingImport?.doc.cards.count ?? 0) cards, on all your Apple devices.")
+                }
+            if doc.members.isEmpty {
+                Button { workforce.store.createStarterTeam(withOwner: true) } label: { Label("Start a team: people and AI agents", systemImage: "sparkles") }
+                Button { workforce.store.createStarterTeam(withOwner: false) } label: { Label("Start a team: AI agents only", systemImage: "cpu") }
             }
-        } message: {
-            Text("Your \(doc.members.count) members and \(doc.cards.count) cards are replaced by the file's \(pendingImport?.doc.members.count ?? 0) members and \(pendingImport?.doc.cards.count ?? 0) cards, on all your Apple devices.")
+            Menu {
+                ForEach(WFSample.all) { sample in
+                    Button("\(sample.title), \(sample.summary)") { if doc.members.isEmpty { load(sample) } else { pendingSample = sample } }
+                }
+            } label: { Label("Load a sample company…", systemImage: "building.2") }
+                .accessibilityIdentifier("workforce.setup.sample")
+                .confirmationDialog("Replace your team with \(pendingSample?.title ?? "the sample")?", isPresented: Binding(get: { pendingSample != nil }, set: { if !$0 { pendingSample = nil } }), titleVisibility: .visible) {
+                    Button("Replace team", role: .destructive) { if let pendingSample { load(pendingSample, replace: true) } }
+                } message: {
+                    Text(warning)
+                }
+            if !note.isEmpty { Text(note).font(.ll(.footnote)).foregroundStyle(Theme.secondaryText) }
+        } header: { Text("Team file") } footer: {
+            Text("workforce.json holds the company, team, org chart, connectors, skills and board. It opens in LahLah OPC on iPhone, iPad, Mac, Android and Windows. API keys and secrets are never in it.")
         }
     }
 
-    // MARK: AI models
+    private var warning: String {
+        var text = "Your company profile, \(doc.members.count) members, connectors, skills and \(doc.cards.count) cards are replaced, on all your Apple devices. Export the team file first to keep them."
+        #if os(macOS)
+        if workforce.store.settings.mirrorsRoster { text += " “Keep the team in step with this Mac's agents and staff” is switched off, or they would join the sample." }
+        #endif
+        return text
+    }
+
+    private func load(_ sample: WFSample, replace: Bool = false) {
+        pendingSample = nil
+        note = workforce.loadSampleCompany(sample, replace: replace) ? "\(sample.title) is loaded. Its schedules are switched off." : "Not loaded: the team already has members."
+    }
+
+    private func read(_ result: Result<URL, Error>) {
+        do {
+            let url = try result.get()
+            let scoped = url.startAccessingSecurityScopedResource()
+            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+            let data = try Data(contentsOf: url)
+            pendingImport = (data, try WorkforceDoc(data: data))
+        } catch {
+            note = "Not imported: \(WorkforceEngine.text(of: error))"
+        }
+    }
+
+    private func replace() {
+        guard let pending = pendingImport else { return }
+        do {
+            try workforce.store.importData(pending.data)
+            note = "Imported \(pending.doc.members.count) members and \(pending.doc.cards.count) cards."
+        } catch {
+            note = "Not imported: \(WorkforceEngine.text(of: error))"
+        }
+        pendingImport = nil
+    }
+}
+
+/// The API keys, and the model new agents start on.
+struct WFModelSections: View {
+    @Environment(Workforce.self) private var workforce
+    @State private var editingProvider: WFProvider?
+    @State private var showsMoreProviders = false
+    @State private var removingKey: WFProvider?
+    @State private var testingKeys: Set<WFProvider> = []
+    @State private var keyResults: [WFProvider: (works: Bool, message: String)] = [:]
+    @State private var applyingToAll = false
+    @State private var applyNote = ""
+
+    private var doc: WorkforceDoc { workforce.store.doc }
+
+    var body: some View {
+        Section {
+            ForEach(WFProvider.mainProviders) { mainProvider($0) }
+            DisclosureGroup(isExpanded: $showsMoreProviders) {
+                ForEach(WFProvider.moreProviders) { provider in
+                    Button { editingProvider = provider } label: {
+                        WFSetupRow(title: provider.title, detail: hasKey(provider) ? "API key saved on this device" : "No API key")
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("workforce.provider.\(provider.rawValue)")
+                }
+            } label: {
+                Text("More providers").accessibilityIdentifier("workforce.settings.moreProviders")
+            }
+        } header: {
+            Text("AI models").sheet(item: $editingProvider) { WFProviderEditor(provider: $0) }
+        } footer: {
+            Text("Agents run on the provider you choose for each one, with your own API key. Keys stay in this device's Keychain.")
+        }
+
+        defaultModel
+    }
 
     private func hasKey(_ provider: WFProvider) -> Bool {
         !workforce.store.secrets.secret(WFSecretKey.provider(provider)).isEmpty
@@ -264,10 +400,11 @@ struct WFSetupView: View {
         WFProvider(rawValue: workforce.store.settings.defaultProvider) ?? .anthropic
     }
 
-    /// "from Claude Opus 5.6" when the agents that would change share one model, else "from their current models".
+    /// "from Claude Haiku 5.5", or "from their current models (3 on Claude Haiku 5.5, 2 on GPT-6 Luna)".
     private func currentModels(of members: [WFMember]) -> String {
-        let labels = Set(members.map { WFModelRef.newAgent(provider: $0.model.provider, model: $0.model.model).label })
-        return labels.count == 1 ? "from \(labels.first ?? "")" : "from their current models"
+        let counts = Dictionary(grouping: members) { WFModelRef.newAgent(provider: $0.model.provider, model: $0.model.model).label }.mapValues(\.count)
+        guard counts.count > 1 else { return "from \(counts.keys.first ?? "")" }
+        return "from their current models (\(counts.sorted { ($1.value, $0.key) < ($0.value, $1.key) }.map { "\($0.value) on \($0.key)" }.joined(separator: ", ")))"
     }
 
     private func setDefault(_ provider: WFProvider, model: String) {
@@ -330,19 +467,6 @@ struct WFSetupView: View {
         } header: { Text("Default model for new agents") } footer: {
             Text("New agents on this device start on \(target.label): a blank agent, a template, a starter team and the sample company. The choice is kept on this device, not in the team file.")
         }
-    }
-
-    private func row(_ title: String, _ detail: String, off: Bool) -> some View {
-        HStack {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title).foregroundStyle(.primary)
-                if !detail.isEmpty { Text(detail).font(.ll(.caption)).foregroundStyle(Theme.secondaryText).lineLimit(1) }
-            }
-            Spacer()
-            if off { Text("Off").font(.ll(.caption)).foregroundStyle(Theme.faintText) }
-            Image(systemName: "chevron.right").font(.system(size: 11, weight: .semibold)).foregroundStyle(Theme.faintText)
-        }
-        .contentShape(Rectangle())
     }
 }
 

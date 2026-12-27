@@ -1,7 +1,7 @@
 import Foundation
 
 // The team a Mac already has outside this app: its Claude Code agents and the people in its HR
-// roster. The Mac reads them (PlannerAppMac/Services/WorkforceRosterReader.swift) and mirrors them
+// roster. The Mac reads them (tia_lahlahopc/Services/WorkforceRosterReader.swift) and mirrors them
 // into the team file, so the phone and tablet show the same org chart and each agent's
 // configuration. Format: docs/WORKFORCE-SPEC.md, section 7 ("Mirrored members").
 

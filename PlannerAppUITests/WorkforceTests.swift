@@ -209,7 +209,7 @@ final class WorkforceTests: XCTestCase {
         areas.buttons["Team"].tap()
         let atlas = element(app, "workforce.member.Atlas")
         XCTAssertTrue(atlas.waitForExistence(timeout: 5))
-        XCTAssertTrue(atlas.label.contains("Opus 5.6"), atlas.label)
+        XCTAssertTrue(atlas.label.contains("Haiku 5.5"), atlas.label)
 
         // With a yes, every AI agent moves and the person stays as they were.
         areas.buttons["Settings"].tap()

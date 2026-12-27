@@ -1,3 +1,4 @@
+import CryptoKit
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -629,7 +630,7 @@ struct WFMemberEditor: View {
                 }
             }
         } header: { Text("Tools") } footer: {
-            Text(doc.connectors.isEmpty ? "Add MCP connectors in Settings ▸ Connectors to plug in more tools." : "Connectors are managed in Settings ▸ Connectors.")
+            Text(doc.connectors.isEmpty ? "Add MCP connectors in \(WFPlaces.connectors) to plug in more tools." : "Connectors are managed in \(WFPlaces.connectors).")
         }
     }
 
@@ -659,7 +660,7 @@ struct WFMemberEditor: View {
                     .accessibilityIdentifier("workforce.member.claudeSkills")
             }
             if doc.skills.isEmpty, claudeSkills.isEmpty {
-                Text("No skills yet. Add reusable instructions in Settings ▸ Skills.").foregroundStyle(Theme.secondaryText)
+                Text("No skills yet. Add reusable instructions in \(WFPlaces.skills).").foregroundStyle(Theme.secondaryText)
             }
         } header: { Text("Skills") }
     }
@@ -738,6 +739,15 @@ struct WFMemberEditor: View {
             problem = WorkforceEngine.text(of: error)
         }
     }
+}
+
+/// Where things are set: the Mac has a page for each in the sidebar, the iPhone and iPad one Settings page.
+enum WFPlaces {
+    #if os(macOS)
+    static let connectors = "Workforce ▸ Connectors", skills = "Workforce ▸ Skills"
+    #else
+    static let connectors = "Settings ▸ Connectors", skills = "Settings ▸ Skills"
+    #endif
 }
 
 /// A read-only fact in the member editor: a small title over its value, which may run to several lines.
@@ -879,6 +889,13 @@ struct WFWebhookEditor: View {
     var done: (WFWebhook?) -> Void
     @State private var secret = ""
 
+    #if os(macOS)
+    private func copy(_ text: String) {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+    }
+    #endif
+
     var body: some View {
         NavigationStack {
             Form {
@@ -910,9 +927,18 @@ struct WFWebhookEditor: View {
                             TextField("Instructions put before the incoming message", text: $hook.prompt, axis: .vertical).lineLimit(2...8)
                             #if os(macOS)
                             let address = "http://127.0.0.1:\(workforce.store.settings.webhookPort)/hooks/\(hook.id)"
-                            LabeledContent("POST to") { Text(address).font(.ll(.caption)).textSelection(.enabled) }
+                            LabeledContent("POST to") {
+                                HStack {
+                                    Text(address).font(.ll(.caption)).textSelection(.enabled)
+                                    Button("Copy") { copy(address) }
+                                }
+                            }
                             if !workforce.store.settings.webhookListenerOn {
-                                Text("Turn on incoming webhooks in Settings ▸ This device.").font(.ll(.footnote)).foregroundStyle(Theme.secondaryText)
+                                HStack {
+                                    Text("Incoming webhooks are switched off on this Mac.").foregroundStyle(Theme.secondaryText)
+                                    Button("Turn on") { workforce.store.settings.webhookListenerOn = true }
+                                }
+                                .font(.ll(.footnote))
                             }
                             #else
                             Text("Incoming webhooks are received by the Mac and Windows apps. This one is kept with the team and works there.")
@@ -925,6 +951,13 @@ struct WFWebhookEditor: View {
                     }
                     Section {
                         SecureField("Secret", text: $secret)
+                        #if os(macOS)
+                        HStack {
+                            // 32 random bytes from the system's generator.
+                            Button("Generate") { secret = SymmetricKey(size: .bits256).withUnsafeBytes { Data($0).map { String(format: "%02x", $0) }.joined() } }
+                            Button("Copy") { copy(secret) }.disabled(secret.isEmpty)
+                        }
+                        #endif
                     } footer: { Text("Kept in this device's Keychain. It is not part of the team file and does not sync.") }
                     Section { Button("Delete webhook", role: .destructive) { workforce.store.secrets.setSecret("", for: WFSecretKey.webhook(hook.id)); done(nil); dismiss() } }
                 }

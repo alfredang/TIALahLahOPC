@@ -109,11 +109,11 @@ final class WFSwiftDataPlanner: WFPlannerBridge {
         return "Added the \(isAppointment ? "appointment" : "to-do") \"\(title)\"\(when)."
     }
 
-    /// The sample company's projects, to-dos and appointment (spec section 11). Added only when the
+    /// The sample company's projects, to-dos and appointment (spec section 14). Added only when the
     /// planner has no items at all, archived ones included, so a planner in use is never touched.
     /// Returns whether anything was added.
     @discardableResult
-    func addSampleIfEmpty(now: Date = Date(), calendar: Calendar = .current) -> Bool {
+    func addSampleIfEmpty(_ sample: WFSample = WFSample.all[0], now: Date = Date(), calendar: Calendar = .current) -> Bool {
         let context = container.mainContext
         guard let count = try? context.fetchCount(FetchDescriptor<PlannerItem>()), count == 0 else { return false }
         let lists = (try? context.fetch(FetchDescriptor<PlannerList>())) ?? []
@@ -129,20 +129,14 @@ final class WFSwiftDataPlanner: WFPlannerBridge {
             context.insert(made)
             return made
         }
-        let website = project("Website launch"), newYear = project("Chinese New Year orders")
+        let projects = sample.planner.lists.map(project)
         let today = calendar.startOfDay(for: now)
-        func day(_ offset: Int, hour: Int = 9) -> Date? {
-            calendar.date(byAdding: .day, value: offset, to: today).flatMap { calendar.date(bySettingHour: hour, minute: 0, second: 0, of: $0) }
-        }
-        let rows: [(String, PlannerKind, Date?, PlannerList)] = [
-            ("Choose a payment provider", .task, day(3), website),
-            ("Write the product pages", .task, nil, website),
-            ("Order gift boxes and ribbons", .task, day(7), newYear),
-            ("Meet the packaging supplier", .appointment, day(2, hour: 10), newYear),
-        ]
-        for (title, kind, date, list) in rows {
-            let item = PlannerItem(title: title, kind: kind, date: date)
-            item.list = list
+        for row in sample.planner.items {
+            // Without an hour it is due at the end of that day.
+            let date = row.days.flatMap { calendar.date(byAdding: .day, value: $0, to: today) }
+                .flatMap { calendar.date(bySettingHour: row.hour ?? 23, minute: row.hour == nil ? 59 : 0, second: 0, of: $0) }
+            let item = PlannerItem(title: row.title, kind: row.kind == "appointment" ? .appointment : .task, date: date)
+            item.list = projects[row.list]
             context.insert(item)
         }
         try? context.save()
@@ -371,12 +365,12 @@ final class Workforce {
     }
     #endif
 
-    /// The third start: the sample company, and its sample planner rows when the planner is empty.
-    /// Refused when the team has members. Nothing runs and no model is called.
+    /// A sample company, and its planner rows when the planner is empty. Refused when the team has
+    /// members, unless they are to be replaced. Nothing runs and no model is called.
     @discardableResult
-    func loadSampleCompany() -> Bool {
-        guard store.loadSampleCompany() else { return false }
-        planner?.addSampleIfEmpty()
+    func loadSampleCompany(_ sample: WFSample, replace: Bool = false) -> Bool {
+        guard store.loadSampleCompany(sample, replace: replace) else { return false }
+        planner?.addSampleIfEmpty(sample)
         return true
     }
 

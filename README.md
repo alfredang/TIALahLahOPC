@@ -31,14 +31,14 @@ Formerly LahLah OPC and Tertiary Planner. Your tasks, appointments and lists are
 | Windows | [LahLah-OPC-Setup.exe](https://github.com/alfredang/lahlahopc_windows/releases/latest/download/LahLah-OPC-Setup.exe) (unsigned: Windows SmartScreen asks you to confirm) | [lahlahopc_windows](https://github.com/alfredang/lahlahopc_windows) |
 | Android | [Google Play](https://play.google.com/store/apps/details?id=com.tertiaryinfotech.tertiaryplannerapp) | [lahlahopc_android](https://github.com/alfredang/lahlahopc_android) |
 
-**On a Mac with version 4.2 or older?** Since 4.3.1 the Mac download is the same app as on Windows. It keeps its
+**On a Mac with version 4.2 or older?** Since 4.3 the Mac download is the same app as on Windows. It keeps its
 data in a new place and does not sync with iCloud, so export your team from the old app first:
 [how to move](https://github.com/alfredang/lahlahopc_windows#moving-from-the-earlier-mac-app).
 
 The iPhone and iPad apps share one private iCloud database. A team moves between devices as a file
 (**Settings ▸ Export team file**): all the apps read the same `workforce.json` ([format](docs/WORKFORCE-SPEC.md)).
 
-## Key features (Mac and Windows 4.3)
+## Key features (Mac and Windows 4.5)
 
 - **Live team view**: watch the agents work, hand tasks to each other and finish, step by step.
 - **Org chart** you build by dragging, with as many layers as you like: add members, draw the lines and
@@ -61,18 +61,21 @@ The iPhone and iPad apps share one private iCloud database. A team moves between
   providers are under **More providers**. Pick a **default model for new agents** (kept per
   device) and, if you want, **use this model for all AI agents** after a confirmation.
 - **Skills and tools**: attach skills (instructions) and connectors (MCP servers) to an agent.
-- **About the business**: describe the company once and every agent reads it.
+- **Company**: write the name, mission, vision and business once and every agent reads it.
+- **See the flow**: **Work ▸ History** draws who gave which task to whom, and each answer going
+  back to the agent that asked, up to you.
 
 ### Start a company in five minutes
 
 1. Install the app (Mac DMG or Windows EXE above) and open **Work**.
-2. Choose a start: **people and AI agents**, **AI agents only**, or **Load a sample company**
-   (Sunrise Bakes, a made-up home bakery with a team, a skill, a connector, a schedule and three
-   board cards). The sample is only offered while the team is empty, and it adds planner items
-   only when the planner is empty.
-3. In **Settings**, write a few lines about the business. Under **AI models**, add an API key
+2. Choose a start: **people and AI agents**, **AI agents only**, or a **sample company**:
+   Kopi Kakis, a made-up coffee brand with people and AI agents, or Drama Mama, a made-up micro
+   drama studio with 16 AI agents. Planner items are only added when the planner is empty. With a
+   team in place, **Settings ▸ Team file ▸ Load a sample company** replaces it.
+3. In **Company**, write the name, mission, vision and a few lines about the business. In
+   **Settings ▸ AI models**, add an API key
    for Claude, OpenAI or DeepSeek (**Get a key** opens the provider's page), press **Test key**,
-   and choose the default model for new agents.
+   and choose the default model for new agents (Claude Haiku 5.5 unless you change it).
 4. Add agents from a role template (Chief of Staff, Strategy, Market Research, Product
    Development, Customer Service, Marketing, Sales, Finance), then edit each one's role, soul and
    model.
@@ -252,8 +255,9 @@ The iPhone and iPad apps share one private iCloud database. A team moves between
   on the Tasks, Schedule and Updates pages. The Schedule tab shows when the phone last synced, so stale data is easy to spot.
 - 🖥 **LahLah OPC for Mac and Windows** — one app, the same on both, with the team, the live view of the work, the
   org chart and the planner. Its source and notes are in
-  [lahlahopc_windows](https://github.com/alfredang/lahlahopc_windows). `PlannerAppMac/` here is the earlier native Mac
-  app; it is no longer offered for download, and the Mac notes below are about it.
+  [lahlahopc_windows](https://github.com/alfredang/lahlahopc_windows). `tia_lahlahopc/` here is TIA LahLah OPC,
+  our company's own native Mac edition with the same Workforce features. It is not offered for download; the Mac notes
+  below are about it.
 - 💚 **WhatsApp digests (Mac)** — today's appointments at 8 am and tomorrow's at 3 pm (times
   adjustable), sent automatically through the Hermes WhatsApp bridge or opened in WhatsApp
   for you to send. Set the recipient number in Settings — none is built in.
@@ -370,7 +374,7 @@ PlannerApp/                             — iOS app + code shared with the Mac t
                 VoiceCaptureView, AssistantChatView (not currently shown), FeedbackView,
                 AboutView
 
-PlannerAppMac/                          — macOS desktop edition (DMG)
+tia_lahlahopc/                          — macOS desktop edition (DMG)
 ├── CLAUDE.md                           — notes for AI coding agents (build, release, gotchas)
 ├── App/        PlannerMacApp.swift     — @main, same schema + iCloud container
 ├── Services/   WorkforceMac.swift      — Claude Code runner, local webhook listener,
@@ -412,10 +416,11 @@ PlannerAppMac/                          — macOS desktop edition (DMG)
 PlannerAppUITests/                      — iOS UI tests (tabs, Home, Projects, More menu, appointment edits,
                                           calendar swipe-to-delete, Workforce team, org chart, Kanban, runs, About links)
 
-scripts/build-macos-dmg.sh              — Release build → signed, notarized DMG
+tia_lahlahopc/build-dmg.sh              — Release build of the company edition → signed, notarized DMG
 scripts/test-*.swift                    — standalone regression tests (capture-bar edits,
                                           follow-up actions, goal and idea research,
-                                          project boards, the Workforce engine)
+                                          project boards, planner backup, the Workforce engine)
+scripts/embed-samples.py                — writes the two sample companies into WorkforceSamples.swift
 scripts/icon/make_icon.swift            — draws the iOS + Mac app icons
 docs/WORKFORCE-SPEC.md                  — the workforce.json format shared by all four apps
 ```
@@ -469,7 +474,7 @@ passes through a LahLah server. [Privacy Policy](https://www.tertiaryinfotech.co
 
 ## Acknowledgements
 
-- [Inter](https://github.com/rsms/inter) typeface (SIL Open Font License, in `PlannerAppMac/Fonts`)
+- [Inter](https://github.com/rsms/inter) typeface (SIL Open Font License, in `tia_lahlahopc/Fonts`)
 
 Developed by **Tertiary Infotech Academy Pte Ltd** — [tertiaryinfotech.com](https://www.tertiaryinfotech.com)
 

@@ -74,11 +74,12 @@ struct WFOrgBuilderView: View {
                 chip("Human", "person", .newMember(.human)) { editing = store.newMember(.human, under: nil) }
                 ForEach(WFRoleTemplate.all) { chip($0.title, "cpu", .template($0.id)) }
             }
-            if !doc.connectors.isEmpty {
-                WFFlow(spacing: 6) {
-                    Text("Connectors").font(.ll(.caption, .semibold)).foregroundStyle(LL.muted).padding(.vertical, 5)
-                    ForEach(doc.connectors) { chip($0.name.isEmpty ? "Connector" : $0.name, "powerplug", .connector($0.id)) }
-                }
+            WFFlow(spacing: 6) {
+                Text("Connectors").font(.ll(.caption, .semibold)).foregroundStyle(LL.muted).padding(.vertical, 5)
+                ForEach(doc.connectors) { chip($0.name.isEmpty ? "Connector" : $0.name, "powerplug", .connector($0.id)) }
+                Button(doc.connectors.isEmpty ? "Add a connector…" : "Manage") { MacCommands.shared.page = .connectors }
+                    .buttonStyle(.link).font(.ll(.caption, .medium)).padding(.vertical, 5)
+                    .accessibilityIdentifier("workforce.chart.connectors")
             }
         }
     }

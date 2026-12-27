@@ -93,9 +93,7 @@ enum ReminderScheduler {
         center.removePendingNotificationRequests(withIdentifiers: ours)
 
         guard await authorizationStatus() == .authorized else {
-            #if os(iOS)
             await TodayAlerts.cancelAll()
-            #endif
             return
         }
 
@@ -104,13 +102,16 @@ enum ReminderScheduler {
         )
         guard let items = try? context.fetch(descriptor) else { return }
 
-        #if os(iOS)
         // The day-of alerts (morning summary + before each appointment) have their own
-        // switches, so they're rebuilt even when the advance reminders are off. iPhone only:
-        // the Mac sends its daily digest through WhatsApp instead.
+        // switches, so they're rebuilt even when the advance reminders are off.
         let ownerName = UserDefaults.standard.string(forKey: "ownerName") ?? "Alfred"
         await TodayAlerts.schedule(appointments: items, ownerName: ownerName)
-        #endif
+
+        #if os(macOS)
+        // The Mac alerts before appointments when asked to (Settings), and nothing else: the advance
+        // reminders come from the iPhone and the daily digest goes through WhatsApp.
+        return
+        #else
 
         guard isEnabled else { return }
 
@@ -127,6 +128,7 @@ enum ReminderScheduler {
         for (item, fireDate) in upcoming {
             try? await center.add(request(for: item, at: fireDate))
         }
+        #endif
     }
 
     /// When the advance alert for `item` should fire, or `nil` if it needs none

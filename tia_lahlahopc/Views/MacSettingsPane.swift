@@ -33,8 +33,22 @@ struct MacSettingsPane: View {
     @State private var power = PowerSettings.Status()
     @State private var lidSleepError: String?
 
+    @Environment(Workforce.self) private var workforce
+    @State private var showingConsent = false
+    @AppStorage(MacCommands.keepRunningKey) private var keepsRunning = true
+    @AppStorage(TodayAlerts.leadKey) private var alertLead = TodayAlerts.defaultLead.rawValue
+    @State private var alertsRefused = false
+    @State private var savingBackup = false
+    @State private var openingBackup = false
+    @State private var backupFile: WFTeamFile?
+    @State private var pendingBackup: (backup: PlannerBackup, adds: PlannerBackup.Restored)?
+    @State private var backupNote = ""
+
     var body: some View {
         Form {
+            // First what is set most: the models with their keys, then the look.
+            WFModelSections()
+
             Section("Appearance") {
                 Picker("Default mode", selection: $appearanceModeRaw) {
                     ForEach(AppearanceMode.allCases) { mode in
@@ -48,6 +62,12 @@ struct MacSettingsPane: View {
                     .foregroundStyle(Theme.secondaryText)
             }
 
+            agentsSection
+
+            webhookSection
+
+            WFTeamFileSection()
+
             Section("Calendar") {
                 Picker("Week starts on", selection: $weekStartRaw) {
                     ForEach(WeekStart.allCases) { Text($0.title).tag($0.rawValue) }
@@ -59,6 +79,10 @@ struct MacSettingsPane: View {
             backgroundSection
 
             whatsAppSection
+
+            alertSection
+
+            backupSection
 
             Section("Me") {
                 TextField("My name", text: $ownerName)
@@ -112,10 +136,124 @@ struct MacSettingsPane: View {
         .task { power = await PowerSettings.status() }
     }
 
+    // MARK: - Workforce
+
+    private var agentsSection: some View {
+        @Bindable var store = workforce.store
+        return Section("Agents on this Mac") {
+            Toggle("Run agents on this Mac", isOn: $store.settings.runsAgentsHere)
+            note("With this on, this Mac works the board's cards and fires schedules while LahLah OPC is running.")
+            Toggle("Claude Code agents may use the shell and edit files", isOn: $store.settings.claudeCodeFullAccess)
+            note("Off, agents on Claude Code can read files and the web, delegate and use their connectors. On, they can also run commands and change files on this Mac without asking.")
+            Toggle("Keep the team in step with this Mac's agents and staff", isOn: $store.settings.mirrorsRoster)
+                .onChange(of: store.settings.mirrorsRoster) { if store.settings.mirrorsRoster { WorkforceMacSupport.shared.mirrorRoster() } }
+            note("Adds the Claude Code agents (~/.claude/agents) and the HR roster to the org chart, and follows their changes. Members you remove stay removed.")
+            WFCoordinatorPicker()
+            note("The coordinator gets new work in Hub & Spoke and sorts new cards in Kanban.")
+            WFReviewToggle()
+            WFConsentRow { showingConsent = true }
+            if !store.syncNote.isEmpty { Text(store.syncNote).font(.ll(.caption)).foregroundStyle(.orange) }
+        }
+        .sheet(isPresented: $showingConsent) { WFConsentSheet() }
+    }
+
+    private var webhookSection: some View {
+        @Bindable var store = workforce.store
+        return Section("Incoming webhooks") {
+            Toggle("Let programs on this Mac give agents work", isOn: $store.settings.webhookListenerOn)
+            TextField("Port", value: $store.settings.webhookPort, format: .number.grouping(.never))
+            switch WorkforceMacSupport.shared.listener {
+            case .off: EmptyView()
+            case .starting: note("Starting…")
+            case .on(let port): Text("Listening on http://127.0.0.1:\(String(port))").font(.ll(.caption)).foregroundStyle(.green).textSelection(.enabled)
+            case .failed(let why): Text(why).font(.ll(.caption)).foregroundStyle(.orange)
+            }
+            note("Listens on this Mac only. Each webhook is set up in an agent's editor and has a secret of its own. To receive calls from the internet, put a tunnel in front of it.")
+        }
+    }
+
+    private func note(_ text: String) -> some View {
+        Text(text).font(.ll(.caption)).foregroundStyle(Theme.secondaryText)
+    }
+
+    // MARK: - Alerts before appointments
+
+    private var alertSection: some View {
+        Section("Alerts on this Mac") {
+            Picker("Before my appointments", selection: $alertLead) {
+                ForEach(TodayAlerts.Lead.allCases) { Text($0.title).tag($0.rawValue) }
+            }
+            .onChange(of: alertLead) {
+                Task {
+                    let allowed = alertLead == TodayAlerts.Lead.off.rawValue ? true : await ReminderScheduler.requestAuthorization()
+                    alertsRefused = !allowed
+                    await ReminderScheduler.rescheduleAll(context: context)
+                }
+            }
+            if alertsRefused {
+                Text("macOS is not letting LahLah OPC show notifications. Allow them in System Settings ▸ Notifications.").font(.ll(.caption)).foregroundStyle(.orange)
+            }
+            note("A notification before each of your own appointments. The iPhone has its own setting.")
+        }
+    }
+
+    // MARK: - Planner backup
+
+    private var backupSection: some View {
+        Section("Planner backup") {
+            Button("Save a backup…") {
+                do {
+                    backupFile = WFTeamFile(data: try PlannerBackup(context: context).data())
+                    savingBackup = true
+                } catch { backupNote = "The backup could not be made: \(error.localizedDescription)" }
+            }
+            .fileExporter(isPresented: $savingBackup, document: backupFile, contentType: .json,
+                          defaultFilename: "LahLah OPC planner \(Date().formatted(.iso8601.year().month().day()))") { result in
+                if case .failure(let error) = result { backupNote = error.localizedDescription } else { backupNote = "Backup saved." }
+            }
+            Button("Restore from a backup…") { openingBackup = true }
+                .fileImporter(isPresented: $openingBackup, allowedContentTypes: [.json], onCompletion: readBackup)
+                .confirmationDialog("Add what is missing from this backup?", isPresented: Binding(get: { pendingBackup != nil }, set: { if !$0 { pendingBackup = nil } }), titleVisibility: .visible) {
+                    Button("Add") { restoreBackup() }
+                } message: {
+                    if let pending = pendingBackup {
+                        Text("From \(pending.backup.savedAt.formatted(date: .long, time: .shortened)): \(pending.adds.items) items and \(pending.adds.lists) lists are not in the planner and are added, on all your Apple devices. That includes any you have deleted since. \(pending.adds.alreadyThere) items are already there and stay as they are.")
+                    }
+                }
+            if !backupNote.isEmpty { note(backupNote) }
+            note("To-dos, appointments, pages, goals, ideas and lists, archived ones included, in one file. The file is not encrypted. Restoring only adds what is missing: it never changes or deletes anything.")
+        }
+    }
+
+    private func readBackup(_ result: Result<URL, Error>) {
+        do {
+            let url = try result.get()
+            let scoped = url.startAccessingSecurityScopedResource()
+            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+            let backup = try PlannerBackup(data: Data(contentsOf: url)), adds = try backup.missing(in: context)
+            if adds.items + adds.lists == 0 { backupNote = "Everything in that backup is already in the planner." } else { pendingBackup = (backup, adds) }
+        } catch { backupNote = error.localizedDescription }
+    }
+
+    private func restoreBackup() {
+        guard let pending = pendingBackup else { return }
+        pendingBackup = nil
+        do {
+            let done = try pending.backup.restore(into: context)
+            backupNote = "Added \(done.items) items and \(done.lists) lists."
+        } catch { backupNote = "Nothing was added: \(error.localizedDescription)" }
+    }
+
     // MARK: - Background
 
     private var backgroundSection: some View {
         Section("Run in background") {
+            Toggle("Keep running when the window is closed", isOn: $keepsRunning)
+            Text(keepsRunning
+                 ? "Agents, schedules, reminders and webhooks go on, and LahLah OPC stays in the menu bar. Quit it there or with ⌘Q."
+                 : "Closing the window quits LahLah OPC: agents, schedules, reminders and webhooks stop until you open it again.")
+                .font(.ll(.caption))
+                .foregroundStyle(keepsRunning ? Theme.secondaryText : .orange)
             Toggle("Open LahLah OPC at login", isOn: $opensAtLogin)
                 .onChange(of: opensAtLogin) { setOpensAtLogin(opensAtLogin) }
             if let loginItemError {
@@ -236,5 +374,6 @@ struct MacSettingsPane: View {
 
 #Preview {
     MacSettingsPane()
+        .environment(Workforce.shared)
         .frame(width: 420, height: 300)
 }
