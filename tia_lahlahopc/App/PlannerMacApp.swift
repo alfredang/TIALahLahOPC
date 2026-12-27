@@ -43,7 +43,9 @@ struct PlannerMacApp: App {
             let memory = ModelConfiguration(schema: schema, isStoredInMemoryOnly: true,
                                             cloudKitDatabase: .none)
             // swiftlint:disable:next force_try
-            return try! ModelContainer(for: schema, configurations: memory)
+            let container = try! ModelContainer(for: schema, configurations: memory)
+            MainActor.assumeIsolated { seedSampleLists(container.mainContext) }
+            return container
         }
         #endif
         do {
@@ -69,6 +71,30 @@ struct PlannerMacApp: App {
     }()
 
     #if DEBUG
+    /// Made-up lists, so a sample run shows every kind of sidebar row.
+    @MainActor private static func seedSampleLists(_ context: ModelContext) {
+        func add(_ name: String, under parent: PlannerList? = nil, items: Int = 0) -> PlannerList {
+            let list = PlannerList(name: name, parent: parent)
+            context.insert(list)
+            for n in 0..<items {
+                let item = PlannerItem(title: "\(name) to-do \(n + 1)")
+                context.insert(item)
+                item.list = list
+            }
+            return list
+        }
+        let staff = add("Human Workforce")
+        _ = add("Interns", under: staff, items: 1)
+        _ = add("Trainers")
+        let agents = add("Digital Workforce")
+        _ = add("Atlas", under: agents, items: 2)
+        let projects = add("Projects")
+        let ato = add("ATO PROJECTS", under: projects)
+        _ = add("Sample Client One Pte Ltd", under: ato, items: 3)
+        _ = add("Courses", under: projects, items: 1)
+        _ = add("Reading", items: 2)
+    }
+
     /// DEBUG-only: create/update the CloudKit **development** schema for the SwiftData models
     /// (same helper as the iOS app). Run a Debug build with `-initCloudKitSchema` — the build
     /// must NOT pin `icloud-container-environment` to Production (schema init is a

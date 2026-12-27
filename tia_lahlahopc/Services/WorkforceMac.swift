@@ -122,8 +122,8 @@ final class WFLoopbackServer: @unchecked Sendable {
     }
 }
 
-/// Serves this app's team tools (hand-offs, the board, the planner) to a Claude Code run as an MCP
-/// server on 127.0.0.1. Each run gets its own address with a random token in it.
+/// Serves this app's team tools (hand-offs, the board, the planner) to a Claude Code or Codex run as an
+/// MCP server on 127.0.0.1. Each run gets its own random token, in the address or as a bearer token.
 @MainActor
 final class WFToolBridge {
     struct Session {
@@ -148,7 +148,9 @@ final class WFToolBridge {
     func close(_ token: String) { sessions[token] = nil }
 
     func answer(_ request: WFLocalRequest) async -> WFLocalResponse {
-        guard request.path.hasPrefix("/mcp/"), let session = sessions[String(request.path.dropFirst(5))] else { return .notFound }
+        let bearer = request.headers["authorization"].flatMap { $0.lowercased().hasPrefix("bearer ") ? String($0.dropFirst(7)) : nil }
+        guard let token = request.path == "/mcp" ? bearer : request.path.hasPrefix("/mcp/") ? String(request.path.dropFirst(5)) : nil,
+              let session = sessions[token] else { return .notFound }
         guard request.method == "POST" else {
             // No server-to-client stream is offered; an MCP client treats 405 as "none".
             return WFLocalResponse(status: request.method == "DELETE" ? 200 : 405, body: Data(), contentType: "text/plain")
@@ -228,7 +230,7 @@ final class WFClaudeCodeRunner: WFExternalRunner {
         let arguments = WFClaudeCodeRunner.arguments(system: prompt, model: member.model.provider == "anthropic" ? member.model.model : "",
                                                      configPath: config.path, servers: servers.keys.sorted(),
                                                      fullAccess: store.settings.claudeCodeFullAccess)
-        let output = try await WFClaudeCodeRunner.launch(arguments: arguments, input: input)
+        let output = try await WFCommandLine.run("claude", arguments: arguments, input: input)
         guard let json = try? JSONValue.parse(output.stdout), json.objectValue != nil else {
             let detail = output.stderr.trimmingCharacters(in: .whitespacesAndNewlines)
             if detail.lowercased().contains("not found") || output.code == 127 {
@@ -243,12 +245,112 @@ final class WFClaudeCodeRunner: WFExternalRunner {
         return text
     }
 
-    private static func launch(arguments: [String], input: String) async throws -> (stdout: Data, stderr: String, code: Int32) {
+}
+
+/// Runs an agent on the Codex CLI installed on this Mac, with the owner's ChatGPT plan. No API key is
+/// involved. As with Claude Code, the agent gets the team tools through a `WFToolBridge`.
+@MainActor
+final class WFCodexRunner: WFExternalRunner {
+    private let bridge = WFToolBridge()
+    private let store: WorkforceStore
+
+    init(store: WorkforceStore) { self.store = store }
+
+    func canRun(_ member: WFMember) -> Bool { true }
+
+    /// A server the run may call: its address, and the environment variable that holds its token.
+    struct Server { var name: String; var url: String; var tokenVariable: String? }
+
+    /// The command line for one run. The task itself goes in on standard input, tokens in the environment.
+    static func arguments(system: String, model: String, servers: [Server], fullAccess: Bool) -> [String] {
+        var arguments = ["exec", "--json", "--ephemeral", "--skip-git-repo-check"]
+        if fullAccess {
+            arguments += ["-s", "danger-full-access"]
+        } else {
+            // Read-only, and without the owner's own Codex plugins (some can click and type on this Mac).
+            arguments += ["--ignore-user-config", "-s", "read-only"]
+        }
+        arguments += ["-m", model.isEmpty ? TerminalAgent.codexModel : model]
+        arguments += ["-c", #"approval_policy="never""#, "-c", "developer_instructions=\(toml(system))"]
+        for server in servers {
+            let key = "mcp_servers.\(server.name)"
+            arguments += ["-c", "\(key).url=\(toml(server.url))", "-c", #"\#(key).default_tools_approval_mode="approve""#]
+            if let variable = server.tokenVariable { arguments += ["-c", "\(key).bearer_token_env_var=\(toml(variable))"] }
+        }
+        return arguments + ["-"]
+    }
+
+    /// A TOML basic string.
+    static func toml(_ text: String) -> String {
+        var out = "\""
+        for scalar in text.unicodeScalars {
+            switch scalar {
+            case "\"": out += "\\\""
+            case "\\": out += "\\\\"
+            case "\n": out += "\\n"
+            case "\t": out += "\\t"
+            default:
+                if scalar.value < 0x20 || scalar.value == 0x7F { out += String(format: "\\u%04X", scalar.value) }
+                else { out.unicodeScalars.append(scalar) }
+            }
+        }
+        return out + "\""
+    }
+
+    /// The last thing the agent said, or why the run failed, from `codex exec --json`.
+    static func answer(_ output: String) -> (text: String?, error: String?) {
+        var text: String?, error: String?
+        for line in output.split(whereSeparator: \.isNewline) {
+            guard let event = try? JSONValue.parse(Data(line.utf8)) else { continue }
+            switch event["type"].stringValue {
+            case "item.completed" where event["item"]["type"].stringValue == "agent_message": text = event["item"]["text"].stringValue ?? text
+            case "turn.failed": error = event["error"]["message"].stringValue ?? "Codex reported an error."
+            case "error": error = event["message"].stringValue ?? error
+            // A dropped connection reports an error, then carries on.
+            case "turn.completed": error = nil
+            default: break
+            }
+        }
+        return (text, error)
+    }
+
+    func run(member: WFMember, system: String, input: String, tools: [WFToolSpec],
+             connectors: [(connector: WFConnector, token: String)],
+             callTool: @escaping @MainActor (WFToolCall) async -> WFToolResult) async throws -> String {
+        let session = try await bridge.open(WFToolBridge.Session(tools: tools, call: callTool))
+        defer { bridge.close(session.token) }
+
+        var environment = ["LAHLAH_TEAM_TOKEN": session.token]
+        var servers = [Server(name: "team", url: session.url.replacingOccurrences(of: "/\(session.token)", with: ""), tokenVariable: "LAHLAH_TEAM_TOKEN")]
+        for (index, entry) in connectors.enumerated() {
+            let variable = "LAHLAH_CONNECTOR_\(index)"
+            if !entry.token.isEmpty { environment[variable] = entry.token }
+            servers.append(Server(name: entry.connector.slug == "team" ? "team_connector" : entry.connector.slug, url: entry.connector.url,
+                                  tokenVariable: entry.token.isEmpty ? nil : variable))
+        }
+        let prompt = system + "\n\nYour team tools are the ones on the MCP server named \"team\" (for example board_list)."
+        let arguments = WFCodexRunner.arguments(system: prompt, model: member.model.provider == "openai" ? member.model.model : "",
+                                                servers: servers, fullAccess: store.settings.claudeCodeFullAccess)
+        let output = try await WFCommandLine.run("codex", arguments: arguments, input: input, environment: environment)
+        let answer = WFCodexRunner.answer(String(decoding: output.stdout, as: UTF8.self))
+        if let error = answer.error { throw WFRunError.message("Codex: \(error.prefix(500))") }
+        if let text = answer.text { return text }
+        let detail = output.stderr.trimmingCharacters(in: .whitespacesAndNewlines)
+        if output.code == 127 {
+            throw WFRunError.message("Codex is not installed on this Mac. Install it, sign in once in Terminal (codex login), then try again.")
+        }
+        throw WFRunError.message("Codex did not answer (exit \(output.code)).\(detail.isEmpty ? "" : " \(detail.suffix(300))")")
+    }
+}
+
+/// Starts one of the owner's command line apps for a run and collects what it prints.
+enum WFCommandLine {
+    static func run(_ command: String, arguments: [String], input: String, environment: [String: String] = [:]) async throws -> (stdout: Data, stderr: String, code: Int32) {
         let process = Process()
         // A login shell, so the user's own PATH applies; arguments are positional, never spliced into the line.
         process.executableURL = URL(fileURLWithPath: "/bin/zsh")
-        process.arguments = ["-l", "-c", #"exec "$@""#, "zsh", "claude"] + arguments
-        process.environment = TerminalAgent.environment()
+        process.arguments = ["-l", "-c", #"exec "$@""#, "zsh", command] + arguments
+        process.environment = TerminalAgent.environment().merging(environment) { $1 }
         process.currentDirectoryURL = HermesBridge.workspaceURL
         let stdin = Pipe(), stdout = Pipe(), stderr = Pipe()
         process.standardInput = stdin
@@ -257,7 +359,7 @@ final class WFClaudeCodeRunner: WFExternalRunner {
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
                 do { try process.run() } catch {
-                    continuation.resume(throwing: WFRunError.message("Could not start Claude Code: \(error.localizedDescription)"))
+                    continuation.resume(throwing: WFRunError.message("Could not start \(command): \(error.localizedDescription)"))
                     return
                 }
                 DispatchQueue.global().async {
@@ -299,7 +401,7 @@ final class WorkforceMacSupport {
         guard !started else { return }
         started = true
         let workforce = Workforce.shared
-        workforce.engine.externalRunner = WFClaudeCodeRunner(store: workforce.store)
+        workforce.engine.externalRunners = [.claudeCode: WFClaudeCodeRunner(store: workforce.store), .codex: WFCodexRunner(store: workforce.store)]
         workforce.engine.linkedPrompt = { member in
             guard let name = member.claudeAgent else { return nil }
             return AgentRoster.load()[name]?.instructions
@@ -495,7 +597,7 @@ struct WFClaudeAgentImportView: View {
 
 #if DEBUG
 /// `-seedSampleData -workforceSelfTest <file>`: proves the Mac's own parts against the real
-/// Claude Code CLI, the loopback tool bridge, the webhook listener and a public MCP server, on a
+/// Claude Code and Codex CLIs, the loopback tool bridge, the webhook listener and a public MCP server, on a
 /// throwaway in-memory team. Writes what happened to the file as JSON, then quits.
 extension WorkforceMacSupport {
     func runSelfTestIfRequested() {
@@ -515,6 +617,8 @@ extension WorkforceMacSupport {
                 member.runner = "claude-code"
                 member.model.model = "claude-haiku-5-5"
                 if name == "Nova" {
+                    // Nova works on the ChatGPT subscription, so the hub run crosses from one to the other.
+                    member.use(.codex)
                     var hook = WFWebhook()
                     hook.name = "Self test"
                     hook.direction = .in
@@ -554,6 +658,13 @@ extension WorkforceMacSupport {
                 let id = workforce.engine.start(atlas, input: "This is a wiring test. First add a board card titled \"Self test card\" with your board tool. Then ask Nova to reply with exactly the word PONG. Then answer with exactly: DONE followed by a space and Nova's reply.", origin: "task")
                 report["hubRun"] = describe(await finish(id))
                 report["cards"] = .array(store.doc.cards.map { .string($0.title) })
+            }
+
+            // 2b. A Codex agent calls a team tool of its own.
+            if let nova = store.doc.members.first(where: { $0.name == "Nova" }) {
+                let id = workforce.engine.start(nova, input: "This is a wiring test. Add a board card titled \"Codex card\" with your board tool. Then answer with exactly the word ADDED.", origin: "task")
+                report["codexRun"] = describe(await finish(id))
+                report["cardsAfterCodex"] = .array(store.doc.cards.map { .string($0.title) })
             }
 
             // 3. The incoming webhook listener, called over HTTP like an outside service would.

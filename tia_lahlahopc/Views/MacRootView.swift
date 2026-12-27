@@ -10,7 +10,7 @@ enum SidebarItem: String, CaseIterable, Identifiable, Hashable {
     // Smart lists
     case all, today, scheduled, pinned, todos, appointments, pages, goals, ideas
     // Browse
-    case calendar, jobs, company, team, work, orgChart, connectors, skills, updates, logs, archive
+    case calendar, jobs, company, human, agent, work, orgChart, connectors, skills, updates, logs, archive
     // Support
     case settings, feedback, about
 
@@ -28,11 +28,12 @@ enum SidebarItem: String, CaseIterable, Identifiable, Hashable {
         case .goals:        return "Goals"
         case .ideas:        return "Ideas"
         case .calendar:     return "Calendar"
-        case .jobs:         return "Agent Jobs"
+        case .jobs:         return "Scheduled jobs"
         case .work:         return "Work"
-        case .team:         return "Team"
+        case .human:        return "Human"
+        case .agent:        return "Agent"
         case .orgChart:     return "Org chart"
-        case .company:      return "Company"
+        case .company:      return "Company profile"
         case .connectors:   return "Connectors"
         case .skills:       return "Skills"
         case .updates:      return "Updates"
@@ -44,45 +45,41 @@ enum SidebarItem: String, CaseIterable, Identifiable, Hashable {
         }
     }
 
-    var symbol: String {
+    /// The Lucide icon, the same one as in LahLah OPC (see `LLIcon`).
+    var icon: String {
         switch self {
-        case .all:          return "tray.full.fill"
-        case .today:        return "star.fill"
-        case .scheduled:    return "clock.fill"
-        case .pinned:       return "pin.fill"
-        case .todos:        return "checklist"
-        case .appointments: return "calendar"
-        case .pages:        return "doc.richtext.fill"
+        case .all, .todos:  return "circle-check-big"
+        case .today:        return "sun"
+        case .scheduled:    return "calendar-days"
+        case .pinned:       return "pin"
+        case .appointments: return "calendar-heart"
+        case .pages:        return "file-text"
         case .goals:        return "target"
-        case .ideas:        return "lightbulb.fill"
-        case .calendar:     return "calendar.badge.clock"
-        case .jobs:         return "clock.arrow.circlepath"
-        case .work:         return "square.and.pencil"
-        case .team:         return "person.3.fill"
-        case .orgChart:     return "rectangle.connected.to.line.below"
-        case .company:      return "building.2.fill"
-        case .connectors:   return "powerplug.fill"
-        case .skills:       return "wand.and.stars"
-        case .updates:      return "doc.richtext.fill"
-        case .logs:         return "list.bullet.rectangle"
-        case .archive:      return "archivebox.fill"
-        case .settings:     return "gearshape.fill"
-        case .feedback:     return "bubble.left.and.bubble.right.fill"
-        case .about:        return "info.circle.fill"
+        case .ideas:        return "lightbulb"
+        case .calendar:     return "calendar-days"
+        case .jobs:         return "calendar-clock"
+        case .work:         return "kanban"
+        case .human:        return "user-round"
+        case .agent:        return "bot"
+        case .orgChart:     return "git-fork"
+        case .company:      return "building-2"
+        case .connectors:   return "cable"
+        case .skills:       return "sparkles"
+        case .updates:      return "newspaper"
+        case .logs:         return "scroll-text"
+        case .archive:      return "archive"
+        case .settings:     return "settings"
+        case .feedback:     return "message-square"
+        case .about:        return "info"
         }
     }
 
-    /// The team builder's rows, in the Workforce section. Runs are part of Work; models, keys and the
-    /// team file are in Settings.
-    static let teamBuilder: [SidebarItem] = [.work, .team, .orgChart, .connectors, .skills]
-
-    /// The sidebar groups the categories into Strategy (Updates, Goals, Ideas), Company, Workforce, Tasks (To-Do, Pinned),
-    /// Schedule (Today, Appointments, Calendar), Content (Pages) and Agents (Agent Jobs) — see
-    /// `MacRootView.sidebar`. Pages, Goals and Ideas stay out of the work lists, so they never inflate
-    /// the To-Do or Pinned counts. Not offered, but kept for persisted state and
-    /// `-debugSidebar`: `.todos` (duplicated To-Do) and `.scheduled` (Upcoming — the same
-    /// appointments as Appointments, which now groups them by day).
-    static let support: [SidebarItem] = [.settings, .feedback, .about]
+    /// The sidebar has LahLah OPC's sections, Company, Workforce, Plugins and Schedules, then this
+    /// Mac's own: Projects, My Lists and More (see `MacRootView.sidebarList`). Pages, Goals and
+    /// Ideas stay out of the work lists, so they never inflate the To-Do or Pinned counts. Not
+    /// offered, but kept for `-debugSidebar`: `.todos` (duplicated To-Do) and `.scheduled` (Upcoming:
+    /// the same appointments as Appointments, which groups them by day).
+    static let schedules: [SidebarItem] = [.jobs, .appointments, .today, .all, .calendar, .pinned, .archive]
 
     /// Whether an active (non-archived) item belongs to this smart category.
     func contains(_ item: PlannerItem) -> Bool {
@@ -121,6 +118,8 @@ enum SidebarSelection: Hashable {
     case category(SidebarItem)
     case userList(UUID)
     case digitalStaff(String)
+    /// A group of the team, by id, on its Human or Agent page.
+    case group(WFMemberKind, String)
 }
 
 /// Desktop root: two-column layout. Left — smart categories plus the user's own lists
@@ -327,6 +326,10 @@ struct MacRootView: View {
         .onChange(of: MacCommands.shared.planner, initial: true) {
             if MacCommands.shared.planner != nil, !showsPlannerPane { selection = .category(.all) }
         }
+        // A deleted group's page gives way to everyone of its kind.
+        .onChange(of: Workforce.shared.store.doc.groups.map(\.id)) { _, ids in
+            if case .group(let kind, let id) = selection, !ids.contains(id) { selection = .category(kind == .agent ? .agent : .human) }
+        }
         .onChange(of: lists.count) {
             // If the selected user list was deleted (locally or via sync), fall back to Updates.
             if case .userList(let id) = selection, !lists.contains(where: { $0.id == id }) {
@@ -479,13 +482,16 @@ struct MacRootView: View {
         // under an inset show through and overlap the name.
         VStack(spacing: 0) {
             LahLahWordmark()
-                .padding(.horizontal, 16)
-                .padding(.vertical, 8)
+                .padding(.horizontal, 18)
+                .padding(.top, 4)
+                .padding(.bottom, 10)
             sidebarList
                 .clipped()
+            sidebarFooter
         }
+        .background(LL.sand.ignoresSafeArea())
         // Wide max: nested lists indent deeply and long client names otherwise truncate.
-        .navigationSplitViewColumnWidth(min: 220, ideal: 260, max: 560)
+        .navigationSplitViewColumnWidth(min: 212, ideal: 240, max: 560)
         .navigationTitle("TIA LahLah OPC")
         .alert(newListParent == nil ? "New List" : "New Sub-list", isPresented: $showingNewList) {
             TextField("Name", text: $newListName)
@@ -508,64 +514,40 @@ struct MacRootView: View {
     private var sidebarList: some View {
         List(selection: $selection) {
             // Worked out once per render, not once per row. Projects and the two workforce trees get
-            // their own sections; My Lists holds the rest. Drags map back onto `allRows` (moveRows).
+            // their own places; My Lists holds the rest. Drags map back onto `allRows` (moveRows).
             let collapsed = sidebarCollapsed
             let counts = subtreeActiveCounts
             let allRows = ListHierarchy.rows(lists, collapsed: collapsed)
-            // Strategy, Company, Workforce, Schedule, Projects, Tasks, Content, Logs, then the user's own lists.
             Section {
-                // The agents' reports (Morning Brief etc.), opened in the page window. First row.
-                Label(SidebarItem.updates.title, systemImage: SidebarItem.updates.symbol)
-                    .badge(todaysUpdates)
-                    .tag(SidebarSelection.category(.updates))
+                categoryRow(.company)
+                // The agents' reports (Morning Brief etc.), opened in the page window.
+                categoryRow(.updates, count: todaysUpdates)
                 categoryRow(.goals, count: count(for: .goals))
                 categoryRow(.ideas, count: count(for: .ideas))
-            } header: { sectionHeader("Strategy") }
-            Section {
-                // Who the company is: name, mission, vision, business. Every AI agent reads it.
-                Label(SidebarItem.company.title, systemImage: SidebarItem.company.symbol)
-                    .tag(SidebarSelection.category(.company))
             } header: { sectionHeader("Company") }
             Section {
-                // Human Workforce (HR org chart, interns), Trainers (trainer directory), Agent Workforce
-                // (the Digital Workforce list: agents + org chart), the agents' scheduled jobs, then Hermes.
-                ForEach(Self.workforceRoots, id: \.self) { name in
-                    if let root = rootList(name) {
-                        let tree = treeRows(root, in: allRows)
-                        ForEach(tree) { row in
-                            listRows(row, depth: row.depth, collapsed: collapsed, counts: counts)
-                        }
-                        .onMove { moveRows(tree, in: allRows, from: $0, to: $1) }
-                    }
-                }
-                // The team builder: people and AI agents, org chart, hub / Kanban / A2A work.
-                // One row each, as in the LahLah OPC training edition.
-                ForEach(SidebarItem.teamBuilder) { item in
-                    Label(item.title, systemImage: item.symbol)
-                        .badge(item == .work ? runningTasks : 0)
-                        .tag(SidebarSelection.category(item))
-                }
-                // Scheduled background jobs (agents, cron) — not planner items, so no count.
-                Label(SidebarItem.jobs.title, systemImage: SidebarItem.jobs.symbol)
-                    .tag(SidebarSelection.category(.jobs))
-                // Switches to the Hermes desktop app (sessions, bots, scheduled jobs) — an
-                // action, not a pane, so it has no selection tag.
-                Button(action: HermesDesktop.open) {
-                    HStack {
-                        Label("Hermes Agent", systemImage: "arrow.up.forward.app")
-                        Spacer()
-                    }
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .help("Switch to the Hermes desktop app")
+                // Each page has everyone of its kind; under it, this company's own lists, then the
+                // groups made on that page.
+                categoryRow(.human)
+                workforceTree("Human Workforce", in: allRows, collapsed: collapsed, counts: counts)
+                workforceTree("Trainers", in: allRows, collapsed: collapsed, counts: counts)
+                groupRows(.human)
+                categoryRow(.agent)
+                workforceTree("Digital Workforce", in: allRows, collapsed: collapsed, counts: counts)
+                groupRows(.agent)
+                categoryRow(.orgChart)
+                categoryRow(.work, count: runningTasks)
             } header: { sectionHeader("Workforce") }
             Section {
-                categoryRow(.today, count: count(for: .today))
-                // Appointments grouped by day (it absorbed the old Upcoming view).
-                categoryRow(.appointments, count: count(for: .appointments))
-                categoryRow(.calendar, count: upcomingAppointmentCount)
-            } header: { sectionHeader("Schedule") }
+                categoryRow(.connectors)
+                categoryRow(.skills)
+            } header: { sectionHeader("Plugins") }
+            Section {
+                ForEach(SidebarItem.schedules) { item in
+                    categoryRow(item, count: item == .jobs ? 0 : item == .calendar ? upcomingAppointmentCount
+                                : item == .archive ? archivedItems.count : count(for: item))
+                }
+            } header: { sectionHeader("Schedules") }
             if let projects = rootList(Self.projectsRoot) {
                 let tree = Array(treeRows(projects, in: allRows).dropFirst())
                 Section {
@@ -575,170 +557,193 @@ struct MacRootView: View {
                         listRows(row, depth: row.depth - 1, collapsed: collapsed, counts: counts)
                     }
                     .onMove { moveRows(tree, in: allRows, from: $0, to: $1) }
-                } header: { sectionHeader("Projects") }
+                } header: {
+                    HStack(spacing: 0) {
+                        sectionHeader("Projects")
+                        Spacer(minLength: 0)
+                        headerButton("plus", "New project folder") { startNewList(under: projects) }
+                    }
+                }
             }
-            Section {
-                ForEach([SidebarItem.all, .pinned]) { categoryRow($0, count: count(for: $0)) }
-            } header: { sectionHeader("Tasks") }
-            Section {
-                categoryRow(.pages, count: count(for: .pages))
-            } header: { sectionHeader("Content") }
-            Section {
-                // Every agent report that isn't a brief or weekly update (checks, scans, watchers,
-                // monitors), kept out of Updates. No badge, so it doesn't pull attention.
-                Label(SidebarItem.logs.title, systemImage: SidebarItem.logs.symbol)
-                    .tag(SidebarSelection.category(.logs))
-            } header: { sectionHeader("Logs") }
             Section {
                 let mine = myListRows(allRows)
                 ForEach(mine) { row in
                     listRows(row, depth: row.depth, collapsed: collapsed, counts: counts)
                 }
                 .onMove { moveRows(mine, in: allRows, from: $0, to: $1) }
-                Button {
-                    newListName = ""
-                    newListParent = nil
-                    showingNewList = true
-                } label: {
-                    Label("New List…", systemImage: "plus.circle")
-                        .foregroundStyle(Theme.secondaryText)
-                }
-                .buttonStyle(.plain)
             } header: {
-                HStack(spacing: 4) {
+                HStack(spacing: 0) {
                     sectionHeader("My Lists")
                     Spacer(minLength: 0)
                     // One control that flips between collapsing and expanding every group.
                     if !collapsibleListIDs.isEmpty {
-                        Button {
+                        headerButton(hasExpandedLists ? "chevrons-down-up" : "chevrons-up-down",
+                                     hasExpandedLists ? "Collapse all lists" : "Expand all lists") {
                             withAnimation(.easeInOut(duration: 0.15)) {
                                 if hasExpandedLists { collapseAllLists() } else { expandAllLists() }
                             }
-                        } label: {
-                            Image(systemName: hasExpandedLists
-                                  ? "arrow.down.right.and.arrow.up.left"
-                                  : "arrow.up.left.and.arrow.down.right")
-                                .font(.system(size: 10, weight: .semibold))
-                                .foregroundStyle(Theme.secondaryText)
-                                .frame(width: 20, height: 18)
-                                .contentShape(Rectangle())
                         }
-                        .buttonStyle(.plain)
-                        .help(hasExpandedLists ? "Collapse all lists" : "Expand all lists")
-                        .accessibilityLabel(hasExpandedLists ? "Collapse all lists" : "Expand all lists")
                     }
+                    headerButton("plus", "New list") { startNewList(under: nil) }
                 }
             }
             Section {
-                categoryRow(.archive, count: archivedItems.count)
-            } header: { sectionHeader("Browse") }
-            Section {
-                ForEach(SidebarItem.support) { categoryRow($0, count: 0) }
-            } header: { sectionHeader("Support") }
+                categoryRow(.pages, count: count(for: .pages))
+                // Every agent report that isn't a brief or weekly update (checks, scans, watchers,
+                // monitors), kept out of Updates. No count, so it doesn't pull attention.
+                categoryRow(.logs)
+                // Switches to the Hermes desktop app: an action, not a page, so it has no tag.
+                Button(action: HermesDesktop.open) {
+                    LLNavRow(selected: false) { LLNavLabel(title: "Hermes Agent", icon: "square-arrow-out-up-right") }
+                }
+                .buttonStyle(.plain)
+                .listRowInsets(EdgeInsets())
+                .help("Switch to the Hermes desktop app")
+                categoryRow(.feedback)
+                categoryRow(.about)
+            } header: { sectionHeader("More") }
         }
         .listStyle(.sidebar)
-        .safeAreaInset(edge: .bottom, spacing: 0) { syncStatusRow }
+        .scrollContentBackground(.hidden)
+        .environment(\.defaultMinListRowHeight, 27)
+        .background(PlainListSelection())
     }
 
-    /// The system's section headers are too faint to read at a glance.
     private func sectionHeader(_ title: String) -> some View {
-        Text(title.uppercased())
-            .font(.ll(size: 11, weight: .semibold))
-            .tracking(0.6)
+        Text(title)
+            .font(.ll(size: 12, weight: .semibold))
             .foregroundStyle(LL.muted)
     }
 
-    /// Compact iCloud sync indicator pinned under the sidebar.
-    /// "v3.1 (71)": the version and build, shown at the bottom left of the sidebar.
-    private var appVersion: String {
-        let info = Bundle.main.infoDictionary
-        let version = info?["CFBundleShortVersionString"] as? String ?? "?"
-        let build = info?["CFBundleVersion"] as? String ?? "?"
-        return "v\(version) (\(build))"
+    private func headerButton(_ icon: String, _ label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            LLIcon(icon, size: 14).foregroundStyle(LL.muted).frame(width: 24, height: 20).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(label)
+        .accessibilityLabel(label)
     }
 
-    private var syncStatusRow: some View {
-        HStack(spacing: 6) {
-            Image(systemName: syncStatus.isOn ? "checkmark.icloud.fill" : "icloud.slash")
-                .font(.system(size: 11))
-                .foregroundStyle(syncStatus.isOn ? Color.green : Color.orange)
-            Text(syncStatus.label)
-                .font(.ll(.caption))
-                .foregroundStyle(Theme.secondaryText)
-                .lineLimit(1)
-            Spacer(minLength: 4)
-            Text(appVersion)
-                .font(.ll(.caption2).monospacedDigit())
-                .foregroundStyle(Theme.faintText)
-                .lineLimit(1)
-                .fixedSize()
-                .help("TIA LahLah OPC version (build)")
+    private func startNewList(under parent: PlannerList?) {
+        newListName = ""
+        newListParent = parent
+        showingNewList = true
+    }
+
+    /// One of this company's workforce lists, one level under the Human or Agent row.
+    @ViewBuilder
+    private func workforceTree(_ name: String, in all: [ListHierarchy.Row], collapsed: Set<UUID>, counts: [UUID: Int]) -> some View {
+        if let root = rootList(name) {
+            let tree = treeRows(root, in: all)
+            ForEach(tree) { row in
+                listRows(row, depth: row.depth + 1, collapsed: collapsed, counts: counts)
+            }
+            .onMove { moveRows(tree, in: all, from: $0, to: $1) }
+        }
+    }
+
+    private func groupRows(_ kind: WFMemberKind) -> some View {
+        ForEach(Workforce.shared.store.doc.groups(of: kind)) { group in
+            let tag = SidebarSelection.group(kind, group.id)
+            LLNavRow(selected: selection == tag, level: 1) {
+                Text(group.name).padding(.leading, Self.childGutter)
+            }
+            .tag(tag)
+        }
+    }
+
+    /// The icon column a child row leaves empty.
+    private static let childGutter: CGFloat = 25
+
+    /// Settings, then the version and the iCloud state, always in view under the list.
+    private var sidebarFooter: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Button { selection = .category(.settings) } label: {
+                let open = selection == .category(.settings)
+                LLNavRow(selected: open) { LLNavLabel(title: SidebarItem.settings.title, icon: SidebarItem.settings.icon, selected: open) }
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("sidebar.settings")
+            HStack(spacing: 6) {
+                Text(Self.versionLabel)
+                Spacer(minLength: 0)
+                Image(systemName: syncStatus.isOn ? "checkmark.icloud" : "icloud.slash")
+                    .foregroundStyle(syncStatus.isOn ? LL.muted : LL.danger)
+                    .accessibilityLabel(syncStatus.label)
+            }
+            .font(.ll(size: 12))
+            .foregroundStyle(LL.muted)
+            .lineLimit(1)
+            .padding(.horizontal, 9)
+            .help("\(syncStatus.label). \(syncStatus.detail)")
         }
         .padding(.horizontal, 16)
-        .padding(.vertical, 8)
-        .background(.bar)
-        .overlay(alignment: .top) { Divider() }
-        .help(syncStatus.detail)
+        .padding(.top, 6)
+        .padding(.bottom, 10)
         .onAppear { syncStatus.refresh() }
     }
 
-    private func categoryRow(_ item: SidebarItem, count: Int) -> some View {
-        Label(item.title, systemImage: item.symbol)
-            .badge(count)
-            .tag(SidebarSelection.category(item))
+    /// "Version 4.6 (81) for Mac", under the sidebar and in Settings.
+    static let versionLabel: String = {
+        let info = Bundle.main.infoDictionary
+        let version = info?["CFBundleShortVersionString"] as? String ?? "?"
+        return "Version \(version) (\(info?["CFBundleVersion"] as? String ?? "?")) for Mac"
+    }()
+
+    private func categoryRow(_ item: SidebarItem, count: Int = 0) -> some View {
+        let tag = SidebarSelection.category(item)
+        return LLNavRow(selected: selection == tag) {
+            LLNavLabel(title: item.title, icon: item.icon, count: count, selected: selection == tag)
+        }
+        .tag(tag)
+        .accessibilityIdentifier("sidebar.\(item.rawValue)")
     }
 
     private func userListRow(_ list: PlannerList, depth: Int, isCollapsed: Bool, count: Int) -> some View {
-        HStack(spacing: 4) {
-            if !(list.children ?? []).isEmpty {
-                Button {
-                    withAnimation(.easeInOut(duration: 0.15)) { toggleCollapsed(list.id) }
-                } label: {
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 9, weight: .semibold))
-                        .foregroundStyle(Theme.secondaryText)
-                        .rotationEffect(.degrees(isCollapsed ? 0 : 90))
-                        // A full-height hit area — the bare 9pt glyph was too small to click,
-                        // so clicks fell through to row selection instead of collapsing.
-                        .frame(width: 18, height: 22)
-                        .contentShape(Rectangle())
+        let tag = selection(for: list)
+        let status = ATOStatus.of(list, in: atoStatusRaw)
+        // A staff agent's list shows "Atlas CSO"; the list itself stays "Atlas".
+        // A list named like a group of the team (Trainers) is told apart from it.
+        let sharesName = depth == 1 && Workforce.shared.store.doc.groups.contains { $0.name.caseInsensitiveCompare(list.name) == .orderedSame }
+            && Self.workforceRoots.contains { $0.caseInsensitiveCompare(list.name) == .orderedSame }
+        let name = staffAgent(for: list)?.fullName ?? (sharesName ? "\(list.name) directory" : list.name)
+        return LLNavRow(selected: selection == tag, dropTarget: dropTargetListID == list.id, level: depth) {
+            HStack(spacing: 6) {
+                Group {
+                    if let status {
+                        Image(systemName: "folder.fill").font(.system(size: 12)).foregroundStyle(status.color)
+                    } else if depth == 0 {
+                        LLIcon("folder").foregroundStyle(selection == tag ? LL.emberInk : LL.ink)
+                    } else {
+                        Color.clear
+                    }
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel(isCollapsed ? "Expand \(list.name)" : "Collapse \(list.name)")
-            }
-            if list.name.caseInsensitiveCompare("Digital Workforce") == .orderedSame {
-                Button { openWorkforce(list) } label: {
-                    Label("Agent Workforce", systemImage: "folder")
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .contentShape(Rectangle())
+                .frame(width: Self.childGutter - 6, height: 16, alignment: .leading)
+                Text(name)
+                if !(list.children ?? []).isEmpty {
+                    Button {
+                        withAnimation(.easeInOut(duration: 0.15)) { toggleCollapsed(list.id) }
+                    } label: {
+                        LLIcon("chevron-right", size: 13)
+                            .foregroundStyle(LL.muted)
+                            .rotationEffect(.degrees(isCollapsed ? 0 : 90))
+                            // A full-height hit area: the bare glyph was too small to click, so
+                            // clicks fell through to row selection instead of collapsing.
+                            .frame(width: 22, height: 26)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(isCollapsed ? "Expand \(name)" : "Collapse \(name)")
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Agent Workforce")
-                .help("Expand the staff and open the interactive org chart")
-            } else if let status = ATOStatus.of(list, in: atoStatusRaw) {
-                Label {
-                    Text(list.name)
-                } icon: {
-                    Image(systemName: "folder.fill").foregroundStyle(status.color)
+                if list.isPinned {
+                    LLIcon("pin", size: 11).foregroundStyle(LL.emberInk)
                 }
-                .help("ATO application: \(status.title)")
-                .accessibilityLabel("\(list.name), ATO application \(status.title)")
-            } else if let agent = staffAgent(for: list) {
-                // A staff agent's list shows "Atlas CSO"; the list itself stays "Atlas".
-                Label(agent.fullName, systemImage: "folder")
-            } else {
-                Label(list.name, systemImage: "folder")
-            }
-            if list.isPinned {
-                Image(systemName: "pin.fill")
-                    .font(.system(size: 9))
-                    .foregroundStyle(.orange)
-                    .accessibilityLabel("Pinned")
+                Spacer(minLength: 0)
+                LLNavCount(count)
             }
         }
-            .padding(.leading, CGFloat(depth) * 28)
-            .badge(count)
-            .tag(selection(for: list))
+            .help(status.map { "ATO application: \($0.title)" } ?? name)
+            .tag(tag)
             .onDrop(of: [UTType.plannerItem],
                     isTargeted: Binding(
                         get: { dropTargetListID == list.id },
@@ -749,11 +754,6 @@ struct MacRootView: View {
                 load(providers) { ids in move(ids, to: list) }
                 return true
             }
-            .listRowBackground(
-                dropTargetListID == list.id
-                    ? RoundedRectangle(cornerRadius: 6).fill(Color.accentColor.opacity(0.25))
-                    : nil
-            )
             .contextMenu {
                 Button(list.isPinned ? "Unpin" : "Pin to Top") {
                     withAnimation { list.isPinned.toggle() }
@@ -935,9 +935,11 @@ struct MacRootView: View {
             let listed = Set((row.list.children ?? []).map { $0.name.lowercased() })
             ForEach(AgentRoster.staffIDs.filter { !listed.contains($0) }, id: \.self) { id in
                 if let agent = staffRoster[id] {
-                    Label(agent.fullName, systemImage: "person.crop.circle")
-                        .padding(.leading, CGFloat(depth + 1) * 28)
-                        .tag(SidebarSelection.digitalStaff(id))
+                    let tag = SidebarSelection.digitalStaff(id)
+                    LLNavRow(selected: selection == tag, level: depth + 1) {
+                        Text(agent.fullName).padding(.leading, Self.childGutter)
+                    }
+                        .tag(tag)
                         .accessibilityLabel("Chat with \(agent.displayName)")
                 }
             }
@@ -991,6 +993,7 @@ struct MacRootView: View {
         switch selection {
         case .category(let item): [.all, .today, .scheduled, .pinned, .todos, .appointments, .pages, .goals, .ideas].contains(item)
         case .userList, .digitalStaff: true
+        case .group: false
         }
     }
 
@@ -1000,12 +1003,16 @@ struct MacRootView: View {
         case .category(.calendar):
             MacCalendarPane()
         case .category(.jobs):
-            MacSchedulePane()
+            WFJobsView().environment(Workforce.shared)
         // An id each, or SwiftUI keeps the first one's area when the row changes.
         case .category(.work):
             WorkforceHomeView(.work).id(SidebarItem.work)
-        case .category(.team):
-            WorkforceHomeView(.team).id(SidebarItem.team)
+        case .category(.human):
+            membersPage(.human, group: nil)
+        case .category(.agent):
+            membersPage(.agent, group: nil)
+        case .group(let kind, let id):
+            membersPage(kind, group: id)
         case .category(.orgChart):
             WorkforceHomeView(.chart).id(SidebarItem.orgChart)
         case .category(.company):
@@ -1031,6 +1038,13 @@ struct MacRootView: View {
                            onOpenList: { selection = .userList($0) },
                            onOpenAgent: { selection = .digitalStaff($0) })
         }
+    }
+
+    private func membersPage(_ kind: WFMemberKind, group: String?) -> some View {
+        WFMembersView(kind: kind, groupID: group)
+            .environment(Workforce.shared)
+            .background(Theme.bg)
+            .id(SidebarSelection.group(kind, group ?? ""))
     }
 }
 

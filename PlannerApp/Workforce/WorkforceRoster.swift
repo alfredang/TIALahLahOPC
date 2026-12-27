@@ -81,7 +81,7 @@ extension WFMember {
     /// One line for charts and lists: "Opus 5.5 · Claude Code", "claude-opus-5-6", "No model".
     var modelLine: String {
         let name = model.shortName
-        if runner == "claude-code" { return name.isEmpty ? "Claude Code" : "\(name) · Claude Code" }
+        if runnerKind != .api { return name.isEmpty ? runnerKind.app : "\(name) · \(runnerKind.app)" }
         return name.isEmpty ? "No model" : name
     }
 }

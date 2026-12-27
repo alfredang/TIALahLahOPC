@@ -468,7 +468,7 @@ struct WFEmptyTeam: View {
                 .llButton()
                 .accessibilityIdentifier("workforce.starter.sample.\(sample.id)")
             }
-            Text("A sample is a made-up company to learn with: \(WFSample.all.map { "\($0.title), \($0.summary)" }.joined(separator: "; ")). Each has a team, a skill, a connector, a board and a few planner items. To start from scratch, add members yourself with Add agent and Add person.")
+            Text("A sample is a made-up company to learn with: \(WFSample.all.map { "\($0.title), \($0.summary)" }.joined(separator: "; ")). Each has a team, a skill, a connector, a board and a few planner items. To start from scratch, add your own agents and people.")
                 .font(.ll(.footnote))
                 .foregroundStyle(Theme.secondaryText)
                 .fixedSize(horizontal: false, vertical: true)

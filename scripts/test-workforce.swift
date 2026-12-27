@@ -385,6 +385,104 @@ struct WorkforceTests {
     nonisolated(unsafe) static var failures = 0
     nonisolated(unsafe) static var checks = 0
 
+    /// Records which agents it was asked to run.
+    @MainActor
+    final class FakeRunner: WFExternalRunner {
+        var ran: [String] = [], offered: [String] = []
+        let reply: String
+        init(_ reply: String) { self.reply = reply }
+        func canRun(_ member: WFMember) -> Bool { true }
+        func run(member: WFMember, system: String, input: String, tools: [WFToolSpec],
+                 connectors: [(connector: WFConnector, token: String)],
+                 callTool: @escaping @MainActor (WFToolCall) async -> WFToolResult) async throws -> String {
+            ran.append(member.name)
+            offered = tools.map(\.name)
+            return reply
+        }
+    }
+
+    /// 4.6: groups, scheduled jobs in one list, and agents on a subscription.
+    @MainActor
+    static func version46() async {
+        // Groups.
+        let store = makeStore()
+        let you = store.doc.members.first { !$0.isAgent }!, nova = store.doc.members.first { $0.name == "Nova" }!
+        check(store.saveGroup(name: "  Staff ", kind: .human) == nil, "4.6: a group is made")
+        equal(store.doc.groups.map(\.name), ["Staff"], "4.6: with a clean name")
+        check(store.saveGroup(name: "staff", kind: .human) != nil, "4.6: a second one with that name is refused")
+        check(store.saveGroup(name: "   ", kind: .human) != nil, "4.6: a group needs a name")
+        check(store.saveGroup(name: "Staff", kind: .agent) == nil, "4.6: agents may have a group of the same name")
+        let staff = store.doc.groups(of: .human)[0], agents = store.doc.groups(of: .agent)[0]
+        store.setGroup(staff.id, for: you.id)
+        store.setGroup(agents.id, for: nova.id)
+        equal(store.doc.members(of: .human, in: staff.id).map(\.name), [you.name], "4.6: a person is in the group")
+        var wrong = store.doc.member(nova.id)!
+        wrong.groupId = staff.id
+        check(store.doc.group(of: wrong) == nil, "4.6: a group of the other kind counts as none")
+        let again = try? WorkforceDoc(json: store.doc.json)
+        equal(again?.groups, store.doc.groups, "4.6: groups survive the team file")
+        equal(again?.member(you.id)?.groupId, staff.id, "4.6: and so does who is in them")
+        store.deleteGroup(staff.id)
+        equal(store.doc.groups.map(\.id), [agents.id], "4.6: the group is deleted")
+        check(store.doc.member(you.id) != nil && store.doc.member(you.id)?.groupId == nil, "4.6: its people stay, in no group")
+        for sample in WFSample.all {
+            let made = WorkforceDoc.sampleCompany(sample)
+            check(!made.groups.isEmpty && made.members.contains { made.group(of: $0) != nil }, "4.6: the sample \(sample.title) has groups with members")
+        }
+
+        // Jobs: saved for one agent, moved to another, deleted.
+        let quill = store.doc.members.first { $0.name == "Quill" }!
+        var job = WFSchedule()
+        job.name = "Brief"
+        job.prompt = "Write the brief."
+        store.saveJob(job, for: nova.id)
+        job.name = "Morning brief"
+        store.saveJob(job, for: quill.id)
+        equal(store.doc.member(nova.id)?.schedules.count, 0, "4.6: a job given to another agent leaves the first")
+        equal(store.doc.member(quill.id)?.schedules.map(\.name), ["Morning brief"], "4.6: and is there once")
+        store.saveJob(job, for: you.id)
+        equal(store.doc.member(quill.id)?.schedules.count, 1, "4.6: a person cannot have a job")
+        store.deleteJob(job.id)
+        equal(store.doc.members.flatMap(\.schedules).count, 0, "4.6: a job is deleted")
+
+        // A job switched on again does not run for the times it missed while it was off.
+        var hourly = WFSchedule()
+        hourly.kind = .interval
+        hourly.everyMinutes = 60
+        hourly.lastRunAt = at("2026-12-01T00:00:00Z")
+        check(!WFScheduleMath.isDue(hourly, firstSeen: at("2026-12-20T00:00:00Z"), now: at("2026-12-20T00:30:00Z")), "4.6: a job switched on again waits its turn")
+        check(WFScheduleMath.isDue(hourly, firstSeen: at("2026-12-20T00:00:00Z"), now: at("2026-12-20T01:00:00Z")), "4.6: then runs")
+
+        // Subscriptions: the model follows the runner, and each runner gets its own agents.
+        var member = nova
+        member.model.provider = "anthropic"
+        member.model.model = "claude-haiku-5-5"
+        member.use(.claudeCode)
+        equal(member.model.model, "claude-haiku-5-5", "4.6: a Claude model stays on the Claude subscription")
+        member.use(.codex)
+        equal([member.model.provider, member.model.model], ["openai", ""], "4.6: the ChatGPT subscription starts on its own default model")
+        member.use(.api, apiDefault: store.settings.newAgentModel)
+        check(!member.model.model.isEmpty, "4.6: back on an API key there is a model again")
+
+        store.settings.defaultRunner = .codex
+        equal(store.add(WFRoleTemplate.all[0]).runnerKind, .codex, "4.6: a new agent starts on the chosen subscription")
+        let changing = store.doc.members.filter { $0.isAgent && $0.runnerKind != .codex }.count
+        equal(store.useRunnerForAllAgents(.codex), changing, "4.6: all agents move")
+        check(store.doc.members.allSatisfy { $0.runnerKind == ($0.isAgent ? .codex : .api) }, "4.6: and people do not")
+
+        let http = FakeHTTP(), engine = WorkforceEngine(store: store, http: http)
+        let claude = FakeRunner("From Claude"), codex = FakeRunner("From ChatGPT")
+        engine.externalRunners = [.claudeCode: claude, .codex: codex]
+        var quillNow = store.doc.member(quill.id)!
+        quillNow.use(.claudeCode)
+        try? store.save(quillNow)
+        equal(await engine.run(store.doc.member(nova.id)!, input: "Hi", origin: "chat").output, "From ChatGPT", "4.6: a ChatGPT agent runs on Codex")
+        equal(await engine.run(store.doc.member(quill.id)!, input: "Hi", origin: "chat").output, "From Claude", "4.6: a Claude agent runs on Claude Code")
+        equal([claude.ran, codex.ran], [["Quill"], ["Nova"]], "4.6: each on its own runner")
+        check(codex.offered.contains("remember"), "4.6: a subscription agent can remember")
+        equal(http.requests.count, 0, "4.6: and no API key is used")
+    }
+
     static func check(_ condition: Bool, _ message: String) {
         checks += 1
         if !condition { failures += 1; print("FAIL: \(message)") }
@@ -455,6 +553,7 @@ struct WorkforceTests {
         roster()
         await version41()
         await version42()
+        await version46()
         live()
         chartDrops()
         cardDrops()

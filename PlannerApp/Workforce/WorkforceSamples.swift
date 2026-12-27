@@ -116,6 +116,43 @@ extension WFSample {
     "reportsTo": "Farid"
    }
   ],
+  "groups": [
+   {
+    "name": "Management",
+    "kind": "human",
+    "members": [
+     "You"
+    ]
+   },
+   {
+    "name": "Branch managers",
+    "kind": "human",
+    "members": [
+     "Siti",
+     "Nadia"
+    ]
+   },
+   {
+    "name": "Leadership",
+    "kind": "agent",
+    "members": [
+     "Denise",
+     "Rachel",
+     "Marcus",
+     "Farid"
+    ]
+   },
+   {
+    "name": "Specialists",
+    "kind": "agent",
+    "members": [
+     "Chloe",
+     "Ethan",
+     "Daniel",
+     "Arjun"
+    ]
+   }
+  ],
   "skills": [
    {
     "name": "House style",
@@ -344,6 +381,55 @@ extension WFSample {
     "reportsTo": "Ah Hua",
     "soul": "# Ah An\n\nI keep us out of trouble so that the others can be brave.\n\n- When I am not sure, I say who to ask.\n- I give a safer version, not only a no.",
     "systemPrompt": "You check rights, content ratings, advertising rules, platform rules and privacy: music, voices, faces, brands and sensitive topics. Give each risk with how serious it is and a safer version. This is not legal advice: say when a lawyer or the regulator should be asked."
+   }
+  ],
+  "groups": [
+   {
+    "name": "Management",
+    "kind": "human",
+    "members": [
+     "You"
+    ]
+   },
+   {
+    "name": "Leadership",
+    "kind": "agent",
+    "members": [
+     "Ah Long",
+     "Ah Huat",
+     "Ah Fatt",
+     "Ah Lian",
+     "Ah Hua"
+    ]
+   },
+   {
+    "name": "Production",
+    "kind": "agent",
+    "members": [
+     "Ah Beng",
+     "Ah Mei",
+     "Ah Seng",
+     "Ah Ming",
+     "Ah Ling",
+     "Ah Wei"
+    ]
+   },
+   {
+    "name": "Business",
+    "kind": "agent",
+    "members": [
+     "Ah Chai",
+     "Ah Kiat",
+     "Ah Bao"
+    ]
+   },
+   {
+    "name": "Quality",
+    "kind": "agent",
+    "members": [
+     "Ah Zhen",
+     "Ah An"
+    ]
    }
   ],
   "skills": [

@@ -45,7 +45,7 @@ person, like the starter team); else the first enabled agent; else none.
   "enabled": true,
   "systemPrompt": "",                // the agent's instructions (agents only)
   "model": { "provider": "anthropic", "model": "claude-opus-5-6", "effort": "" },
-  "runner": "api",                   // "api" everywhere; the Mac also offers "claude-code"
+  "runner": "api",                   // "api" everywhere; see section 15 for the others
   "connectorIds": [],                // MCP connectors this agent may use
   "builtinTools": ["planner", "board"],   // subset of: "planner", "board"
   "skillIds": [],
@@ -681,3 +681,39 @@ An empty team is offered two: **Kopi Kakis** (`kopi-kakis`, a coffee brand, the 
 - Loading one over a team without asking to replace is refused; with a planner in use the planner stays as it was.
 - You > Atlas > Muse > Quill, all running: `task you>atlas done`, `ask atlas>muse done`, `ask muse>quill done`,
   `back quill>muse running`, `back muse>atlas running`, `answer atlas>you running`.
+
+## 15. Version 4.6: Human and Agent, groups, plugins, scheduled jobs
+
+### Groups in the team file
+- Team: `"groups": [ { "id": "<uuid>", "name": "Staff", "kind": "human" | "agent" } ]`, in the order shown.
+- Member: `"groupId": "<group id>"`.
+- Both keys are left out when empty, so a team without groups is written as before. An older app keeps them.
+- Names are trimmed, 1 to 80 characters, and unique within a kind, ignoring case. The kind never changes.
+- Reading skips a group without an id or a name, or with an unknown kind. A `groupId` that names no group, or a group of the
+  other kind, counts as no group.
+- Deleting a group keeps its members, without a group.
+
+### Screens
+- Sidebar, in this order: **Company** (Company profile), **Workforce** (Human, Agent, Org chart, Work), **Plugins**
+  (Connectors, Skills), **Schedules** (Scheduled jobs, Appointments, then the other planner lists), **Projects**, Settings.
+- **Human** and **Agent** replace Team. Each lists its members by group, then those without one. Groups are rows under
+  Human and Agent in the sidebar.
+- **Scheduled jobs** lists the `schedules` of every agent. A job stays in its agent's `schedules`: giving it to another
+  agent moves it there, with its `lastRunAt`. Only an agent can have one.
+- **Appointments** replaces Upcoming: appointments with a date, by day.
+
+### When a job is due (changes section 1)
+`nextRun(schedule, max(lastRunAt, appFirstSeenIt)) <= now`. The app forgets when it first saw a job while the job or its
+agent is off, and starts again when its timing changes, so switching a job on or changing its time never fires it for a time
+already past. An interval counts from that same moment: `max(lastRunAt, appFirstSeenIt) + everyMinutes`. A job due while the app was closed still fires once on the next launch.
+
+### What an agent runs on
+`runner` is `api` (a provider and an API key), `claude-code` (the Claude Code app on that Mac, with the owner's Claude
+subscription) or `codex` (the Codex app on that Mac, with the owner's ChatGPT subscription). The last two work only in the
+company's own Mac app. The other apps keep the value and run that agent on its `model` with an API key.
+
+### Test vectors
+- A team with group Staff (human) and one human in it survives a write and a read. The same `groupId` on an agent is no group.
+- A second human group named ` staff ` is refused; an agent group named `Staff` is allowed.
+- Daily 08:00, last run yesterday 08:00, switched on again at 09:00 today: not due until tomorrow 08:00.
+- Every 60 minutes, last run days ago, switched on again at 07:30: due at 08:30.

@@ -263,6 +263,17 @@ final class Workforce {
         }
         let agents = store.doc.members.filter(\.isAgent)
         func id(_ name: String) -> String? { agents.first { $0.name == name }?.id }
+        for (name, kind) in [("Staff", WFMemberKind.human), ("Trainers", .human), ("Research", .agent)] { _ = store.saveGroup(name: name, kind: kind) }
+        func group(_ name: String) -> String? { store.doc.groups.first { $0.name == name }?.id }
+        for member in store.doc.members where !member.isAgent { store.setGroup(group("Staff"), for: member.id) }
+        if let nova = id("Nova") { store.setGroup(group("Research"), for: nova) }
+        if let atlas = id("Atlas") {
+            var brief = WFSchedule()
+            brief.name = "Morning brief"
+            brief.prompt = "List today's appointments and the three to-dos that matter most."
+            brief.time = "07:00"
+            store.saveJob(brief, for: atlas)
+        }
         let board: [(String, String, WFCardStatus, String?, String)] = [
             ("Plan the January promotion", "Three offers a cafe can run with no extra staff.", .triage, nil, ""),
             ("List ten cafes to contact", "Independent cafes in the east, with an owner contact.", .todo, id("Nova"), ""),

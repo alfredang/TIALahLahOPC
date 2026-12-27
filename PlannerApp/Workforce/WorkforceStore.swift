@@ -110,6 +110,7 @@ struct WFSyncState: Equatable {
             out.doc.mode = remote.doc.mode
             out.doc.coordinatorId = remote.doc.coordinatorId
             out.doc.reviewBeforeDone = remote.doc.reviewBeforeDone
+            out.doc.groups = remote.doc.groups
             out.doc.extra = remote.doc.extra
         }
         out.deleted = local.deleted.merging(remote.deleted) { max($0, $1) }
@@ -165,6 +166,14 @@ struct WFDeviceSettings: Equatable {
     /// The provider and model new agents start on, chosen in Settings ▸ AI models. Empty until chosen.
     var defaultProvider = ""
     var defaultModel = ""
+
+    /// Mac only: what new agents are powered by, chosen in Settings. The API unless chosen.
+    var defaultRunner = WFRunnerKind.api
+
+    /// Puts a new agent on the runner chosen above.
+    func prepare(_ member: inout WFMember) {
+        if member.isAgent, defaultRunner != .api { member.use(defaultRunner, apiDefault: newAgentModel) }
+    }
 
     /// What a new agent starts on: the choice above when it is usable, else the app's default.
     var newAgentModel: WFModelRef { .newAgent(provider: defaultProvider, model: defaultModel) }
@@ -262,6 +271,7 @@ final class WorkforceStore {
         loaded.firstSeen = (stored["firstSeen"] as? [String: Date]) ?? [:]
         loaded.defaultProvider = stored["defaultProvider"] as? String ?? ""
         loaded.defaultModel = stored["defaultModel"] as? String ?? ""
+        loaded.defaultRunner = (stored["defaultRunner"] as? String).flatMap(WFRunnerKind.init) ?? .api
         settings = loaded
     }
 
@@ -277,17 +287,21 @@ final class WorkforceStore {
             "firstSeen": settings.firstSeen,
             "defaultProvider": settings.defaultProvider,
             "defaultModel": settings.defaultModel,
+            "defaultRunner": settings.defaultRunner.rawValue,
         ]
         stored["consentedAt"] = settings.consentedAt
         defaults.set(stored, forKey: WorkforceStore.settingsKey)
     }
 
     /// Notes when this device first saw each schedule, so one that was never run is due from then,
-    /// not from the beginning of time.
-    private func rememberSchedules(now: Date = Date()) {
+    /// not from the beginning of time. One that is off is forgotten, and one whose times differ from
+    /// `before` starts again, so neither fires for a time already past.
+    private func rememberSchedules(after before: WorkforceDoc? = nil, now: Date = Date()) {
         var seen = settings.firstSeen
-        let ids = Set(doc.members.flatMap { $0.schedules.map(\.id) })
-        for id in ids where seen[id] == nil { seen[id] = now }
+        let live = doc.members.filter { $0.isAgent && $0.enabled }.flatMap(\.schedules).filter(\.enabled)
+        let old = Dictionary((before?.members ?? []).flatMap(\.schedules).map { ($0.id, $0.timing) }, uniquingKeysWith: { first, _ in first })
+        for schedule in live where seen[schedule.id] == nil || old[schedule.id].map({ $0 != schedule.timing }) == true { seen[schedule.id] = now }
+        let ids = Set(live.map(\.id))
         seen = seen.filter { ids.contains($0.key) }
         if seen != settings.firstSeen { settings.firstSeen = seen }
     }
@@ -301,8 +315,9 @@ final class WorkforceStore {
         next.trimCards()
         guard next != doc || meta else { return }
         if meta { metaAt = Date() }
+        let before = doc
         doc = next
-        rememberSchedules()
+        rememberSchedules(after: before)
         persist()
     }
 
@@ -335,10 +350,11 @@ final class WorkforceStore {
         let local = WFSyncState(doc: doc, deleted: deleted, metaAt: metaAt)
         let merged = WFSyncState.merge(local, remote)
         guard merged != local else { return }
+        let before = doc
         doc = merged.doc
         deleted = merged.deleted
         metaAt = merged.metaAt
-        rememberSchedules()
+        rememberSchedules(after: before)
         try? merged.data(budget: .max).write(to: stateURL, options: .atomic)
         // If this device had something the shared copy lacked, send the combined result back.
         if merged != remote { persist() }
@@ -385,6 +401,17 @@ final class WorkforceStore {
         return changing.count
     }
 
+    /// Puts every AI agent on one runner (Settings ▸ Subscriptions). Returns how many changed.
+    @discardableResult
+    func useRunnerForAllAgents(_ runner: WFRunnerKind) -> Int {
+        let changing = doc.members.filter { $0.isAgent && $0.runnerKind != runner }
+        for var member in changing {
+            member.use(runner, apiDefault: settings.newAgentModel)
+            try? save(member)
+        }
+        return changing.count
+    }
+
     func deleteMember(_ id: String) {
         deleted[id] = Date()
         for item in doc.member(id).map({ $0.schedules.map(\.id) + $0.webhooks.map(\.id) }) ?? [] {
@@ -392,6 +419,33 @@ final class WorkforceStore {
         }
         update { $0.removeMember(id) }
     }
+
+    // MARK: Groups and scheduled jobs
+
+    /// Makes a group, or renames the one with `id`. Returns why it could not, or nil when it did.
+    @discardableResult
+    func saveGroup(name: String, kind: WFMemberKind, id: String? = nil) -> String? {
+        if let problem = doc.groupProblem(name: name, kind: kind, id: id) { return problem }
+        update(meta: true) { doc in
+            if let id, let index = doc.groups.firstIndex(where: { $0.id == id }) { doc.groups[index].name = WFGroup.clean(name) }
+            else { doc.groups.append(WFGroup(name: WFGroup.clean(name), kind: kind)) }
+        }
+        return nil
+    }
+
+    func deleteGroup(_ id: String) { update(meta: true) { $0.removeGroup(id) } }
+
+    /// Puts a member in a group; nil takes it out.
+    func setGroup(_ groupID: String?, for memberID: String) {
+        update { doc in
+            guard let index = doc.members.firstIndex(where: { $0.id == memberID }), doc.members[index].groupId != groupID else { return }
+            doc.members[index].groupId = groupID
+            doc.members[index].updatedAt = Date()
+        }
+    }
+
+    func saveJob(_ schedule: WFSchedule, for memberID: String) { update { $0.saveJob(schedule, for: memberID) } }
+    func deleteJob(_ id: String) { update { $0.removeJob(id) } }
 
     func save(_ connector: WFConnector) {
         var connector = connector
@@ -478,7 +532,11 @@ final class WorkforceStore {
     func add(_ template: WFRoleTemplate) -> WFMember {
         var added = WFMember()
         let model = settings.newAgentModel
-        update { added = $0.add(template, model: model) }
+        update { doc in
+            added = doc.add(template, model: model)
+            settings.prepare(&added)
+            doc.members[doc.members.count - 1] = added
+        }
         return added
     }
 

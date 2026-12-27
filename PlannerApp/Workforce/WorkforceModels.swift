@@ -130,6 +130,9 @@ struct WFSchedule: Hashable, Sendable, Identifiable {
         return .object(object)
     }
 
+    /// What decides when it runs. When this changes, the job counts from now.
+    var timing: [String] { ["\(enabled)", kind.rawValue, "\(everyMinutes)", time, "\(weekdays)", cron] }
+
     /// One line for lists: "Daily at 07:00", "Mon, Wed at 09:30", "Every 60 min", "Cron */15 9-17 * * 1-5".
     var summary: String {
         switch kind {
@@ -230,6 +233,73 @@ struct WFMemoryNote: Hashable, Sendable {
     }
 }
 
+/// A group the owner made on the Human or Agent page, such as Staff or Trainers (spec section 15).
+struct WFGroup: Hashable, Sendable, Identifiable {
+    static let nameLimit = 80
+
+    var id = UUID().uuidString.lowercased()
+    var name = ""
+    var kind = WFMemberKind.human
+    var extra: [String: JSONValue] = [:]
+
+    init(name: String, kind: WFMemberKind) {
+        self.name = name
+        self.kind = kind
+    }
+
+    /// Nil for one without an id or a name, or of an unknown kind: a bad group is skipped, not a reason to refuse a file.
+    init?(json: JSONValue) {
+        var reader = JSONReader(json)
+        let id = reader.string("id"), name = WFGroup.clean(reader.string("name"))
+        guard !id.isEmpty, !name.isEmpty, let kind = WFMemberKind(rawValue: reader.string("kind")) else { return nil }
+        self.id = id
+        self.name = name
+        self.kind = kind
+        extra = reader.rest
+    }
+
+    var json: JSONValue {
+        var object = extra
+        object["id"] = .string(id)
+        object["name"] = .string(name)
+        object["kind"] = .string(kind.rawValue)
+        return .object(object)
+    }
+
+    static func clean(_ name: String) -> String {
+        String(name.split(whereSeparator: \.isWhitespace).joined(separator: " ").prefix(nameLimit))
+    }
+}
+
+/// What an agent runs on (spec section 15). The two subscriptions need the maker's own app on the Mac.
+enum WFRunnerKind: String, CaseIterable, Identifiable, Sendable {
+    case claudeCode = "claude-code", codex, api
+    var id: String { rawValue }
+    /// The app that does the work, for messages and lists.
+    var app: String {
+        switch self {
+        case .claudeCode: return "Claude Code"
+        case .codex: return "Codex"
+        case .api: return "API key"
+        }
+    }
+    var title: String {
+        switch self {
+        case .claudeCode: return "Claude subscription"
+        case .codex: return "ChatGPT subscription"
+        case .api: return "API key"
+        }
+    }
+    /// The provider whose models it can use; nil when any will do.
+    var provider: String? {
+        switch self {
+        case .claudeCode: return "anthropic"
+        case .codex: return "openai"
+        case .api: return nil
+        }
+    }
+}
+
 struct WFMember: Hashable, Sendable, Identifiable {
     static let builtinToolNames = ["planner", "board"]
     static let soulLimit = 8_000
@@ -247,8 +317,11 @@ struct WFMember: Hashable, Sendable, Identifiable {
     /// Notes the agent (or the owner) saved for later work, oldest first. Left out of the file when empty.
     var memory: [WFMemoryNote] = []
     var model = WFModelRef()
-    /// "api" everywhere; the Mac also runs "claude-code" (the Claude Code CLI, no API key).
+    /// "api" everywhere; the Mac also runs "claude-code" and "codex" (the owner's Claude or ChatGPT
+    /// subscription through the app installed on it, no API key). See `WFRunnerKind`.
     var runner = "api"
+    /// The group this member is shown in. Left out of the file when there is none.
+    var groupId: String?
     var connectorIds: [String] = []
     var builtinTools = WFMember.builtinToolNames
     var skillIds: [String] = []
@@ -273,6 +346,7 @@ struct WFMember: Hashable, Sendable, Identifiable {
         memory = reader.array("memory").map(WFMemoryNote.init(json:))
         model = WFModelRef(json: reader.take("model"))
         runner = reader.string("runner", "api")
+        groupId = reader.optionalString("groupId").flatMap { $0.isEmpty ? nil : $0 }
         connectorIds = reader.strings("connectorIds")
         builtinTools = reader.strings("builtinTools")
         skillIds = reader.strings("skillIds")
@@ -296,6 +370,7 @@ struct WFMember: Hashable, Sendable, Identifiable {
         if !memory.isEmpty { object["memory"] = .array(memory.map(\.json)) }
         object["model"] = model.json
         object["runner"] = .string(runner)
+        if let groupId { object["groupId"] = .string(groupId) }
         object["connectorIds"] = .strings(connectorIds)
         object["builtinTools"] = .strings(builtinTools)
         object["skillIds"] = .strings(skillIds)
@@ -336,6 +411,34 @@ struct WFMember: Hashable, Sendable, Identifiable {
     }
 
     var isAgent: Bool { kind == .agent }
+    /// A runner this app does not know counts as the API, as before.
+    var runnerKind: WFRunnerKind { WFRunnerKind(rawValue: runner) ?? .api }
+
+    /// A copy under a new name, with schedules and webhooks of its own.
+    func duplicate() -> WFMember {
+        var copy = self
+        copy.id = UUID().uuidString.lowercased()
+        copy.name = displayName + " copy"
+        copy.schedules = schedules.map { var s = $0; s.id = UUID().uuidString.lowercased(); s.lastRunAt = nil; return s }
+        copy.webhooks = webhooks.map { var w = $0; w.id = UUID().uuidString.lowercased(); return w }
+        return copy
+    }
+
+    /// Moves the agent to another runner, with a model that runner can use. An empty model is the
+    /// subscription app's own default.
+    mutating func use(_ runner: WFRunnerKind, apiDefault: WFModelRef = WFModelRef()) {
+        self.runner = runner.rawValue
+        if let provider = runner.provider {
+            guard model.provider != provider else { return }
+            model.provider = provider
+            model.model = ""
+            model.effort = ""
+        } else if model.model.isEmpty {
+            model.provider = apiDefault.provider
+            model.model = apiDefault.model
+            model.effort = ""
+        }
+    }
     var displayName: String { name.isEmpty ? "Unnamed" : name }
     /// "Atlas (Coordinator)" for prompts and pickers.
     var nameAndRole: String { role.isEmpty ? displayName : "\(displayName) (\(role))" }
@@ -547,6 +650,8 @@ struct WorkforceDoc: Hashable, Sendable {
     var mode = WFMode.hub
     var coordinatorId: String?
     var reviewBeforeDone = true
+    /// The owner's groups, in the order shown. Left out of the file when there are none.
+    var groups: [WFGroup] = []
     var members: [WFMember] = []
     var connectors: [WFConnector] = []
     var skills: [WFSkill] = []
@@ -570,6 +675,8 @@ struct WorkforceDoc: Hashable, Sendable {
         mode = WFMode(rawValue: reader.string("mode")) ?? .hub
         coordinatorId = reader.optionalString("coordinatorId")
         reviewBeforeDone = reader.bool("reviewBeforeDone", true)
+        var groupIDs = Set<String>()
+        groups = reader.array("groups").compactMap(WFGroup.init(json:)).filter { groupIDs.insert($0.id).inserted }
         members = reader.array("members").map(WFMember.init(json:))
         connectors = reader.array("connectors").map(WFConnector.init(json:))
         skills = reader.array("skills").map(WFSkill.init(json:))
@@ -601,6 +708,7 @@ struct WorkforceDoc: Hashable, Sendable {
         object["mode"] = .string(mode.rawValue)
         object["coordinatorId"] = coordinatorId.map(JSONValue.string) ?? .null
         object["reviewBeforeDone"] = .bool(reviewBeforeDone)
+        if !groups.isEmpty { object["groups"] = .array(groups.map(\.json)) }
         object["members"] = .array(members.map(\.json))
         object["connectors"] = .array(connectors.map(\.json))
         object["skills"] = .array(skills.map(\.json))
@@ -665,6 +773,59 @@ struct WorkforceDoc: Hashable, Sendable {
             for child in reports(of: next) where out.insert(child.id).inserted { queue.append(child.id) }
         }
         return out
+    }
+
+    // MARK: Groups (spec section 15)
+
+    func groups(of kind: WFMemberKind) -> [WFGroup] { groups.filter { $0.kind == kind } }
+
+    /// The group a member is shown in. One that is gone, or that holds the other kind, counts as none.
+    func group(of member: WFMember) -> WFGroup? { groups.first { $0.id == member.groupId && $0.kind == member.kind } }
+
+    func members(of kind: WFMemberKind, in groupID: String?) -> [WFMember] {
+        members.filter { $0.kind == kind && group(of: $0)?.id == groupID }
+    }
+
+    /// Why a group cannot have this name, or nil when it can.
+    func groupProblem(name: String, kind: WFMemberKind, id: String? = nil) -> String? {
+        let name = WFGroup.clean(name)
+        if name.isEmpty { return "Give the group a name." }
+        let taken = groups.contains { $0.id != id && $0.kind == kind && $0.name.lowercased() == name.lowercased() }
+        return taken ? "There is already a group called \(name)." : nil
+    }
+
+    /// Removes a group. Its members stay on the team, in no group.
+    mutating func removeGroup(_ id: String, now: Date = Date()) {
+        groups.removeAll { $0.id == id }
+        for index in members.indices where members[index].groupId == id {
+            members[index].groupId = nil
+            members[index].updatedAt = now
+        }
+    }
+
+    // MARK: Scheduled jobs (spec section 15)
+
+    /// Adds or changes one scheduled job. A job another agent had moves to `memberID`; the later
+    /// "last run" is kept, because it may have fired while an editor was open.
+    mutating func saveJob(_ schedule: WFSchedule, for memberID: String, now: Date = Date()) {
+        guard let owner = members.firstIndex(where: { $0.id == memberID }), members[owner].isAgent else { return }
+        var schedule = schedule
+        let before = members.flatMap(\.schedules).first { $0.id == schedule.id }?.lastRunAt
+        schedule.lastRunAt = [before, schedule.lastRunAt].compactMap { $0 }.max()
+        for index in members.indices where index != owner && members[index].schedules.contains(where: { $0.id == schedule.id }) {
+            members[index].schedules.removeAll { $0.id == schedule.id }
+            members[index].updatedAt = now
+        }
+        if let index = members[owner].schedules.firstIndex(where: { $0.id == schedule.id }) { members[owner].schedules[index] = schedule }
+        else { members[owner].schedules.append(schedule) }
+        members[owner].updatedAt = now
+    }
+
+    mutating func removeJob(_ id: String, now: Date = Date()) {
+        for index in members.indices where members[index].schedules.contains(where: { $0.id == id }) {
+            members[index].schedules.removeAll { $0.id == id }
+            members[index].updatedAt = now
+        }
     }
 
     /// Removes a member: its reports move up to its manager and its cards lose their assignee.
@@ -804,6 +965,11 @@ struct WorkforceDoc: Hashable, Sendable {
         func id(_ name: String?) -> String? { doc.members.first { $0.name == name }?.id }
         let managers = sample.members.map { id($0.reportsTo) }
         for (index, manager) in managers.enumerated() { doc.members[index].managerId = manager }
+        for info in sample.groups ?? [] {
+            let group = WFGroup(name: info.name, kind: WFMemberKind(rawValue: info.kind) ?? .agent)
+            doc.groups.append(group)
+            for index in doc.members.indices where info.members.contains(doc.members[index].name) { doc.members[index].groupId = group.id }
+        }
         doc.coordinatorId = id(sample.coordinator)
         doc.cards = sample.cards.enumerated().map { index, info in
             var card = WFCard()
@@ -844,6 +1010,7 @@ struct WFSample: Decodable, Identifiable, Sendable {
         var schedules: [Schedule]?
         var memory, skills, connectors: [String]?
     }
+    struct Group: Decodable, Sendable { var name, kind: String; var members: [String] }
     struct Skill: Decodable, Sendable { var name, description, instructions: String }
     struct Connector: Decodable, Sendable { var name, url: String }
     struct Card: Decodable, Sendable { var title, status, assignee, result: String }
@@ -854,6 +1021,7 @@ struct WFSample: Decodable, Identifiable, Sendable {
     var company: Company
     var coordinator: String
     var members: [Member]
+    var groups: [Group]?
     var skills: [Skill]
     var connectors: [Connector]
     var cards: [Card]

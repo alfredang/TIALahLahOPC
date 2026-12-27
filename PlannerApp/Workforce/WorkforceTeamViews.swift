@@ -112,14 +112,7 @@ struct WFTeamView: View {
             .labelsHidden()
             Menu {
                 Button("Edit") { editing = member }
-                Button("Duplicate") {
-                    var copy = member
-                    copy.id = UUID().uuidString.lowercased()
-                    copy.name = member.displayName + " copy"
-                    copy.schedules = copy.schedules.map { var s = $0; s.id = UUID().uuidString.lowercased(); s.lastRunAt = nil; return s }
-                    copy.webhooks = copy.webhooks.map { var w = $0; w.id = UUID().uuidString.lowercased(); return w }
-                    try? workforce.store.save(copy)
-                }
+                Button("Duplicate") { try? workforce.store.save(member.duplicate()) }
                 if member.isAgent {
                     Button("Make coordinator") { workforce.store.setMeta { $0.coordinatorId = member.id } }
                 }
@@ -395,7 +388,7 @@ struct WFMemberEditor: View {
                 }
             }
             .sheet(item: $editingSchedule) { schedule in
-                WFScheduleEditor(schedule: schedule) { saved in
+                WFScheduleEditor(schedule: schedule) { saved, _ in
                     if let saved {
                         if let index = member.schedules.firstIndex(where: { $0.id == saved.id }) { member.schedules[index] = saved }
                         else { member.schedules.append(saved) }
@@ -433,6 +426,14 @@ struct WFMemberEditor: View {
                 ForEach(doc.members.filter { $0.id != member.id && !below.contains($0.id) }) { Text(WorkforceEngine.label($0)).tag($0.id) }
             }
             .accessibilityIdentifier("workforce.member.manager")
+            let groups = doc.groups(of: member.kind)
+            if !groups.isEmpty {
+                Picker("Group", selection: Binding(get: { doc.group(of: member)?.id ?? "" }, set: { member.groupId = $0.isEmpty ? nil : $0 })) {
+                    Text("No group").tag("")
+                    ForEach(groups) { Text($0.name).tag($0.id) }
+                }
+                .accessibilityIdentifier("workforce.member.group")
+            }
             Toggle("Enabled", isOn: $member.enabled)
             if !member.isAgent {
                 if !member.department.isEmpty { LabeledContent("Department", value: member.department) }
@@ -559,49 +560,84 @@ struct WFMemberEditor: View {
     private var model: some View {
         Section {
             #if os(macOS)
-            Picker("Runs on", selection: $member.runner) {
-                Text("A model API (your key)").tag("api")
-                Text("Claude Code on this Mac (your Claude plan)").tag("claude-code")
+            Picker("Powered by", selection: Binding(get: { member.runnerKind }, set: { runner in
+                member.use(runner, apiDefault: workforce.store.settings.newAgentModel)
+                models = []
+                modelNote = ""
+            })) {
+                ForEach(WFRunnerKind.allCases) { Text($0 == .api ? $0.title : "\($0.title) (\($0.app) on this Mac)").tag($0) }
             }
+            .accessibilityIdentifier("workforce.member.runner")
             #else
-            if member.runner == "claude-code" {
-                Label("This agent runs on Claude Code on the Mac.", systemImage: "desktopcomputer")
+            if member.runnerKind != .api {
+                Label("This agent runs on \(member.runnerKind.app) on the Mac.", systemImage: "desktopcomputer")
                     .font(.ll(.footnote))
                     .foregroundStyle(Theme.secondaryText)
             }
             #endif
-            Picker("Provider", selection: Binding(get: { provider }, set: { choice in
-                member.model.provider = choice.rawValue
-                member.model.model = choice.model(keeping: member.model.model)
-                if choice != .anthropic { member.model.effort = "" }
-                models = []
-                modelNote = ""
-            })) {
-                ForEach(WFProvider.allCases) { Text($0.title).tag($0) }
-            }
-            .accessibilityIdentifier("workforce.member.provider")
-            let choices = provider.builtInModels + models.filter { !provider.builtInModels.contains($0) }.sorted()
-            if !choices.isEmpty {
+            if onSubscription {
                 Picker("Model", selection: $member.model.model) {
-                    if !choices.contains(member.model.model) { Text(member.model.model.isEmpty ? "Choose…" : member.model.model).tag(member.model.model) }
-                    ForEach(choices, id: \.self) { Text(provider.modelLabel($0)).tag($0) }
+                    Text("\(member.runnerKind.app)'s default").tag("")
+                    if !member.model.model.isEmpty, !provider.builtInModels.contains(member.model.model) {
+                        Text(member.model.model).tag(member.model.model)
+                    }
+                    ForEach(provider.builtInModels, id: \.self) { Text(provider.modelLabel($0)).tag($0) }
                 }
                 .accessibilityIdentifier("workforce.member.model")
-            }
-            TextField("Model id", text: $member.model.model, prompt: Text("Type a model id")).wfPlainInput()
-            HStack {
-                Button(loadingModels ? "Loading…" : "Load models from \(provider.title)") { loadModels() }
-                    .disabled(loadingModels)
-                if !modelNote.isEmpty { Text(modelNote).font(.ll(.caption)).foregroundStyle(Theme.secondaryText) }
-            }
-            if provider == .anthropic {
-                Picker("Effort", selection: $member.model.effort) {
-                    ForEach(WFProvider.efforts, id: \.self) { Text($0.isEmpty ? "Model default" : $0).tag($0) }
-                }
+                TextField("Model id", text: $member.model.model, prompt: Text("Type a model id")).wfPlainInput()
+            } else {
+                apiModel
             }
         } header: { Text("Model") } footer: {
-            if provider == .anthropic, member.model.model == "claude-opus-5-6" || member.model.model == "claude-fable-5-2" {
+            if onSubscription {
+                Text(member.runnerKind == .codex
+                     ? "Uses your ChatGPT plan through Codex on this Mac, so no API key is needed. Tools and skills that belong to Claude Code, such as its Gmail and Drive connectors, are not available on Codex."
+                     : "Uses your Claude plan through Claude Code on this Mac, so no API key is needed.")
+            } else if provider == .anthropic, member.model.model == "claude-opus-5-6" || member.model.model == "claude-fable-5-2" {
                 Text("This Claude model needs 30-day data retention on your Anthropic account.")
+            }
+        }
+    }
+
+    /// The agent runs on a subscription app on this device. The iPhone and iPad show the API fields,
+    /// because an agent started there can only use a key.
+    private var onSubscription: Bool {
+        #if os(macOS)
+        return member.runnerKind != .api
+        #else
+        return false
+        #endif
+    }
+
+    @ViewBuilder
+    private var apiModel: some View {
+        Picker("Provider", selection: Binding(get: { provider }, set: { choice in
+            member.model.provider = choice.rawValue
+            member.model.model = choice.model(keeping: member.model.model)
+            if choice != .anthropic { member.model.effort = "" }
+            models = []
+            modelNote = ""
+        })) {
+            ForEach(WFProvider.allCases) { Text($0.title).tag($0) }
+        }
+        .accessibilityIdentifier("workforce.member.provider")
+        let choices = provider.builtInModels + models.filter { !provider.builtInModels.contains($0) }.sorted()
+        if !choices.isEmpty {
+            Picker("Model", selection: $member.model.model) {
+                if !choices.contains(member.model.model) { Text(member.model.model.isEmpty ? "Choose…" : member.model.model).tag(member.model.model) }
+                ForEach(choices, id: \.self) { Text(provider.modelLabel($0)).tag($0) }
+            }
+            .accessibilityIdentifier("workforce.member.model")
+        }
+        TextField("Model id", text: $member.model.model, prompt: Text("Type a model id")).wfPlainInput()
+        HStack {
+            Button(loadingModels ? "Loading…" : "Load models from \(provider.title)") { loadModels() }
+                .disabled(loadingModels)
+            if !modelNote.isEmpty { Text(modelNote).font(.ll(.caption)).foregroundStyle(Theme.secondaryText) }
+        }
+        if provider == .anthropic {
+            Picker("Effort", selection: $member.model.effort) {
+                ForEach(WFProvider.efforts, id: \.self) { Text($0.isEmpty ? "Model default" : $0).tag($0) }
             }
         }
     }
@@ -744,7 +780,7 @@ struct WFMemberEditor: View {
 /// Where things are set: the Mac has a page for each in the sidebar, the iPhone and iPad one Settings page.
 enum WFPlaces {
     #if os(macOS)
-    static let connectors = "Workforce ▸ Connectors", skills = "Workforce ▸ Skills"
+    static let connectors = "Plugins ▸ Connectors", skills = "Plugins ▸ Skills"
     #else
     static let connectors = "Settings ▸ Connectors", skills = "Settings ▸ Skills"
     #endif
@@ -812,8 +848,18 @@ struct WFAskView: View {
 struct WFScheduleEditor: View {
     @Environment(\.dismiss) private var dismiss
     @State var schedule: WFSchedule
-    /// Called with the saved schedule, or nil to delete it.
-    var done: (WFSchedule?) -> Void
+    /// The agents to choose from on the Scheduled jobs page; empty when one agent's editor is open.
+    var agents: [WFMember] = []
+    @State var agentID: String?
+    /// Called with the saved schedule, or nil to delete it, and the chosen agent.
+    var done: (WFSchedule?, String?) -> Void
+
+    init(schedule: WFSchedule, agents: [WFMember] = [], agentID: String? = nil, done: @escaping (WFSchedule?, String?) -> Void) {
+        _schedule = State(initialValue: schedule)
+        _agentID = State(initialValue: agentID)
+        self.agents = agents
+        self.done = done
+    }
 
     private static let days = [(1, "Mon"), (2, "Tue"), (3, "Wed"), (4, "Thu"), (5, "Fri"), (6, "Sat"), (7, "Sun")]
 
@@ -822,6 +868,12 @@ struct WFScheduleEditor: View {
             Form {
                 Group {
                     Section("Schedule") {
+                        if !agents.isEmpty {
+                            Picker("Agent", selection: $agentID) {
+                                ForEach(agents) { Text($0.nameAndRole + ($0.enabled ? "" : " (switched off)")).tag(Optional($0.id)) }
+                            }
+                            .accessibilityIdentifier("workforce.job.agent")
+                        }
                         TextField("Name", text: $schedule.name, prompt: Text("e.g. Morning brief"))
                         Toggle("Enabled", isOn: $schedule.enabled)
                         Picker("Repeats", selection: $schedule.kind) {
@@ -862,18 +914,18 @@ struct WFScheduleEditor: View {
                         TextField("e.g. Check my calendar for tomorrow and list anything I need to prepare.", text: $schedule.prompt, axis: .vertical)
                             .lineLimit(3...10)
                     }
-                    Section { Button("Delete schedule", role: .destructive) { done(nil); dismiss() } }
+                    Section { Button("Delete schedule", role: .destructive) { done(nil, agentID); dismiss() } }
                 }
                 .listRowBackground(Theme.card)
             }
             .scrollContentBackground(.hidden)
             .background(Theme.bg)
             .formStyle(.grouped)
-            .navigationTitle("Schedule")
+            .navigationTitle(agents.isEmpty ? "Schedule" : "Scheduled job")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { done(schedule); dismiss() }
+                    Button("Done") { done(schedule, agentID); dismiss() }
                         .disabled(WFScheduleMath.problem(schedule) != nil || schedule.prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
             }

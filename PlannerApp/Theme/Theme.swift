@@ -6,8 +6,14 @@ enum Theme {
     /// The accent the user picked (Settings ▸ Appearance on iPhone). Read live, so the root
     /// view rebuilds its tree when the choice changes (see `MainTabView`).
     static var accent: Color { AccentTheme.current.color }
+    #if os(macOS)
+    // LahLah OPC's own colours (its `--panel` and `--bg`), so both Mac apps look the same.
+    static let card   = dynamic(0xFFFFFF, 0x1F1F23)
+    static let bg     = dynamic(0xF1F1F3, 0x141417)
+    #else
     static let card   = Color("Card")
     static let bg     = Color("Background")
+    #endif
 
     /// Standard rounded surface used for grouped cards.
     static let cardShape = RoundedRectangle(cornerRadius: 18, style: .continuous)
@@ -25,8 +31,13 @@ enum Theme {
 
     /// Secondary and quietest text. The system's `.secondary` and `.tertiary` greys wash out;
     /// these stay at 5.5:1 or better on the app's surfaces.
+    #if os(macOS)
+    static let secondaryText = dynamic(0x45454D, 0xC9C9D1)
+    static let faintText = dynamic(0x5F5F68, 0xAFAFB8)
+    #else
     static let secondaryText = dynamic(0x4A4841, 0xCFCBC1)
     static let faintText = dynamic(0x65635B, 0xB3AFA5)
+    #endif
 
     /// A colour with its own light and dark value (0xRRGGBB).
     static func dynamic(_ light: Int, _ dark: Int, lightAlpha: CGFloat = 1, darkAlpha: CGFloat = 1) -> Color {

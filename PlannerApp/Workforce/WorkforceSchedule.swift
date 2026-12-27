@@ -145,11 +145,18 @@ enum WFScheduleMath {
         return nil
     }
 
-    /// Due when the first run after its last run (or after the app first saw it) has passed.
+    /// The first run after the later of the last run and the moment this device first saw the job. It
+    /// may be in the past.
+    static func owedRun(_ schedule: WFSchedule, firstSeen: Date, calendar: Calendar = .current) -> Date? {
+        var fresh = schedule
+        fresh.lastRunAt = nil
+        return nextRun(fresh, after: max(schedule.lastRunAt ?? firstSeen, firstSeen), calendar: calendar)
+    }
+
+    /// Due when the first run after its last run, or after the app first saw it as it is now, has
+    /// passed: whichever is later, so switching a job on never makes up for the time it was off.
     static func isDue(_ schedule: WFSchedule, firstSeen: Date, now: Date, calendar: Calendar = .current) -> Bool {
-        guard schedule.enabled, let next = nextRun(schedule, after: schedule.lastRunAt ?? firstSeen, calendar: calendar) else {
-            return false
-        }
+        guard schedule.enabled, let next = owedRun(schedule, firstSeen: firstSeen, calendar: calendar) else { return false }
         return next <= now
     }
 }

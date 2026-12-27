@@ -378,7 +378,7 @@ struct MacSchedulePane: View {
                                        description: Text("Digital Workforce LaunchAgents, Hermes cron and OpenClaw cron jobs show up here."))
             }
         }
-        .navigationTitle("Schedule")
+        .navigationTitle("Scheduled jobs")
         .navigationSubtitle(subtitle)
         .toolbar {
             ToolbarItem {

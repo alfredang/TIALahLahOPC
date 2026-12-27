@@ -226,6 +226,7 @@ struct MacPlannerPane: View {
         case .userList:        return currentAgent.flatMap { AgentRoster.staffIDs.contains($0.id) ? $0.fullName : nil }
                                    ?? currentList?.name ?? "List"
         case .digitalStaff(let id): return currentAgent?.fullName ?? id.capitalized
+        case .group:           return ""   // has a page of its own
         }
     }
 
@@ -242,7 +243,7 @@ struct MacPlannerPane: View {
             // you) only. Work delegated to someone else is hidden here — open that
             // person's list to see theirs. Matches the iPhone app.
             scoped = activeItems.filter { c.contains($0) && $0.isMine(ownerName: ownerName) }
-        case .userList, .digitalStaff:
+        case .userList, .digitalStaff, .group:
             // A parent list shows its own items plus everything in its sub-lists.
             let ids = currentList?.subtreeIDs ?? []
             scoped = activeItems.filter { item in

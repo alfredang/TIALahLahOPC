@@ -2,7 +2,7 @@ import SwiftUI
 import SwiftData
 import ServiceManagement
 
-/// App settings, reachable from BOTH the sidebar (Support ▸ Settings) and the standard
+/// App settings, reachable from BOTH the sidebar (at the bottom) and the standard
 /// macOS Settings window (Planner ▸ Settings…, ⌘,). One view so they never diverge.
 struct MacSettingsPane: View {
     @Environment(\.modelContext) private var context
@@ -46,20 +46,23 @@ struct MacSettingsPane: View {
 
     var body: some View {
         Form {
-            // First what is set most: the models with their keys, then the look.
+            // LahLah OPC's settings in its order, then what only this Mac has.
+            MacSubscriptionSection()
+
             WFModelSections()
 
             Section("Appearance") {
-                Picker("Default mode", selection: $appearanceModeRaw) {
+                Picker("Theme", selection: $appearanceModeRaw) {
                     ForEach(AppearanceMode.allCases) { mode in
                         Text(mode.title).tag(mode.rawValue)
                     }
                 }
                 .pickerStyle(.segmented)
                 .onChange(of: appearanceModeRaw) { AppearanceController.shared.defaultDidChange() }
-                Text("LahLah OPC starts in this mode; System follows the Mac's appearance. The sun/moon button in the toolbar (⇧⌘D) flips Light ↔ Dark for the current session.")
-                    .font(.ll(.caption))
-                    .foregroundStyle(Theme.secondaryText)
+                Picker("Week starts on", selection: $weekStartRaw) {
+                    ForEach(WeekStart.allCases) { Text($0.title).tag($0.rawValue) }
+                }
+                note("LahLah OPC starts in this theme; System follows the Mac's appearance. The sun/moon button in the toolbar (⇧⌘D) flips Light ↔ Dark for the current session.")
             }
 
             agentsSection
@@ -68,21 +71,15 @@ struct MacSettingsPane: View {
 
             WFTeamFileSection()
 
-            Section("Calendar") {
-                Picker("Week starts on", selection: $weekStartRaw) {
-                    ForEach(WeekStart.allCases) { Text($0.title).tag($0.rawValue) }
-                }
-            }
-
-            CalendarSyncSection()
-
-            backgroundSection
+            alertSection
 
             whatsAppSection
 
-            alertSection
-
             backupSection
+
+            CalendarSyncSection()
+
+            startupSection
 
             Section("Me") {
                 TextField("My name", text: $ownerName)
@@ -130,10 +127,27 @@ struct MacSettingsPane: View {
                     .font(.ll(.caption))
                     .foregroundStyle(Theme.secondaryText)
             }
+
+            aboutSection
         }
         .formStyle(.grouped)
+        .scrollContentBackground(.hidden)
+        .frame(maxWidth: 720)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.bg)
         .navigationTitle("Settings")
         .task { power = await PowerSettings.status() }
+    }
+
+    private var aboutSection: some View {
+        Section("About") {
+            Text("TIA LahLah OPC. \(MacRootView.versionLabel). Tertiary Infotech Academy's own edition of LahLah OPC, for this Mac.")
+            note("AI answers can be wrong: check anything important.")
+            HStack {
+                Button("About LahLah OPC") { MacCommands.shared.page = .about }
+                Button("Send feedback") { MacCommands.shared.page = .feedback }
+            }
+        }
     }
 
     // MARK: - Workforce
@@ -143,8 +157,14 @@ struct MacSettingsPane: View {
         return Section("Agents on this Mac") {
             Toggle("Run agents on this Mac", isOn: $store.settings.runsAgentsHere)
             note("With this on, this Mac works the board's cards and fires schedules while LahLah OPC is running.")
-            Toggle("Claude Code agents may use the shell and edit files", isOn: $store.settings.claudeCodeFullAccess)
-            note("Off, agents on Claude Code can read files and the web, delegate and use their connectors. On, they can also run commands and change files on this Mac without asking.")
+            Toggle("Keep running when the window is closed", isOn: $keepsRunning)
+            Text(keepsRunning
+                 ? "Agents, schedules, reminders and webhooks go on, and LahLah OPC stays in the menu bar. Quit it there or with ⌘Q."
+                 : "Closing the window quits LahLah OPC: agents, schedules, reminders and webhooks stop until you open it again.")
+                .font(.ll(.caption))
+                .foregroundStyle(keepsRunning ? Theme.secondaryText : .orange)
+            Toggle("Agents on a subscription may use the shell and edit files", isOn: $store.settings.claudeCodeFullAccess)
+            note("For agents on Claude Code and Codex. Off, they can read files and the web, delegate and use their connectors. On, they can also run commands and change files on this Mac without asking.")
             Toggle("Keep the team in step with this Mac's agents and staff", isOn: $store.settings.mirrorsRoster)
                 .onChange(of: store.settings.mirrorsRoster) { if store.settings.mirrorsRoster { WorkforceMacSupport.shared.mirrorRoster() } }
             note("Adds the Claude Code agents (~/.claude/agents) and the HR roster to the org chart, and follows their changes. Members you remove stay removed.")
@@ -179,7 +199,7 @@ struct MacSettingsPane: View {
     // MARK: - Alerts before appointments
 
     private var alertSection: some View {
-        Section("Alerts on this Mac") {
+        Section("Reminders") {
             Picker("Before my appointments", selection: $alertLead) {
                 ForEach(TodayAlerts.Lead.allCases) { Text($0.title).tag($0.rawValue) }
             }
@@ -244,16 +264,10 @@ struct MacSettingsPane: View {
         } catch { backupNote = "Nothing was added: \(error.localizedDescription)" }
     }
 
-    // MARK: - Background
+    // MARK: - Startup and power
 
-    private var backgroundSection: some View {
-        Section("Run in background") {
-            Toggle("Keep running when the window is closed", isOn: $keepsRunning)
-            Text(keepsRunning
-                 ? "Agents, schedules, reminders and webhooks go on, and LahLah OPC stays in the menu bar. Quit it there or with ⌘Q."
-                 : "Closing the window quits LahLah OPC: agents, schedules, reminders and webhooks stop until you open it again.")
-                .font(.ll(.caption))
-                .foregroundStyle(keepsRunning ? Theme.secondaryText : .orange)
+    private var startupSection: some View {
+        Section("Startup and power") {
             Toggle("Open LahLah OPC at login", isOn: $opensAtLogin)
                 .onChange(of: opensAtLogin) { setOpensAtLogin(opensAtLogin) }
             if let loginItemError {

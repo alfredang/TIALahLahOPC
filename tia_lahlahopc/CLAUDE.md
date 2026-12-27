@@ -71,7 +71,7 @@ the workspace `memory/` folder.
   use it, not `.font(.caption)`, in views the Mac compiles (it is the system font on iPhone).
   Buttons and switches: `llButton()`, `LLSegmented`. Icons: `swift scripts/icon/make_icon.swift`.
 - Bundle id `com.tertiaryinfotech.plannerapp` (same as iOS), team `GU9WTSTX9M`, macOS 14+.
-- Mac overrides `CURRENT_PROJECT_VERSION` (currently "79") and `MARKETING_VERSION` ("4.5")
+- Mac overrides `CURRENT_PROJECT_VERSION` (currently "81") and `MARKETING_VERSION` ("4.6")
   separately from the iOS base values.
 - SwiftTerm is pinned `exactVersion: 1.11.2` — 1.12+ needs the Xcode Metal toolchain. Don't bump.
 
@@ -81,15 +81,21 @@ the workspace `memory/` folder.
   ReportReply]`, `cloudKitDatabase: .automatic`, local/in-memory fallback. Starts
   `UpdatesSync` + `AppointmentAgent`; app delegate applies appearance and calls
   `HermesBridge.prepareWorkspace()`. Closing the window does not quit.
-- `Views/MacRootView.swift` — `NavigationSplitView`; sidebar sections in this order: Strategy (Updates,
-  Goals, Ideas), Workforce (the Human Workforce and Trainers list trees, the Digital Workforce list
-  tree shown as "Agent Workforce" with its staff, Agent Jobs = `jobs`, and a "Hermes Agent" button —
-  `HermesDesktop.open` activates/launches `com.nousresearch.hermes`), Schedule (Today, Appointments —
-  grouped by day, absorbed Upcoming — and Calendar, the launch page), Projects (the Projects list's sub-lists one level
-  up; the folder itself has no row, its own items show in To-Do/Pages), Tasks (To-Do, Pinned), Content (Pages), Logs, My Lists (every other list
-  tree), Browse (Archive), Support. Which roots get their own section: `projectsRoot` / `workforceRoots`
-  (matched by name; data unchanged). Each section's drag-to-reorder maps its indices back onto the full
-  outline (`moveRows`). `SidebarItem` keeps `.scheduled`/`.todos` for persisted state only.
+- **The interface is LahLah OPC's** (owner's request, 27 Dec 2026): same sidebar order, names, icons and colours. Change both apps
+  together. `Views/LahLahNav.swift` holds the rows, buttons and Lucide icons (`LLIcon("bot")` = `Assets.xcassets/Icons/ll-bot`;
+  licence in `LUCIDE-LICENSE.txt`). The sidebar is a `List` for its keyboard and drag support, with the system highlight off
+  (`PlainListSelection`); each `LLNavRow` draws its own. A grouped `Form` ignores `listRowBackground` on the Mac.
+- `Views/MacRootView.swift` — `NavigationSplitView`; sidebar sections in this order: Company (Company profile, Updates, Goals,
+  Ideas), Workforce (Human with the Human Workforce and Trainers list trees and the team's human groups; Agent with the Digital
+  Workforce tree and the agent groups; Org chart; Work), Plugins (Connectors, Skills), Schedules (`SidebarItem.schedules`:
+  Scheduled jobs, Appointments, Today, To-Do, Calendar, Pinned, Archive), Projects (the Projects list's sub-lists one level up;
+  the folder itself has no row, its own items show in To-Do/Pages), My Lists (every other list tree), More (Pages, Logs,
+  Hermes Agent = `HermesDesktop.open`, Feedback, About), then Settings and the version, fixed at the bottom. The app opens on
+  Calendar. Roots with their own place: `projectsRoot` / `workforceRoots` (matched by name; data unchanged). Each section's
+  drag-to-reorder maps its indices back onto the full outline (`moveRows`). `SidebarItem` keeps `.scheduled`/`.todos` for
+  `-debugSidebar` only.
+- `Views/WFMembersView.swift` (Human and Agent pages, groups) and `Views/WFJobsView.swift` (every agent's jobs; the other tab is
+  `MacSchedulePane`) follow the shared spec, `docs/WORKFORCE-SPEC.md` section 15.
 - Updates vs Logs: `ReportPresentation.isUpdate` (shared) keeps only the briefs and weekly updates in
   Updates (Morning Brief, Business Brief, Weekly Business Strategy Summary, Weekly Project Update,
   Weekly HR Brief, Weekly AI News Update, matched by file name then title); everything else is Logs.
@@ -100,8 +106,8 @@ the workspace `memory/` folder.
   `MacResearchPagesView`: one tab per item, the selected one's page rendered in the pane through an
   embedded `AgentBrowser`, so Reply boxes work and links open in the page window), `MacCalendarPane`, `MacUpdatesPane`,
   `MacSchedulePane` (workforce LaunchAgents `com.alfred.workforce.*`, Hermes/OpenClaw cron),
-  `MacSettingsPane` (Settings scene, ⌘,: AI models with keys and the default model, appearance, agents on this Mac,
-  webhooks, team file, then the planner's own settings; the shared sections are in `WorkforceSetupViews.swift`), `MacAgentProfileView`/`MacAgentChatView`/
+  `MacSettingsPane` (Settings scene, ⌘,: AI subscriptions, AI models with keys and the default model, appearance, agents on this Mac,
+  webhooks, team file, reminders, planner backup, then what only this Mac has; the shared sections are in `WorkforceSetupViews.swift`), `MacAgentProfileView`/`MacAgentChatView`/
   `DigitalWorkforceArtifactView`.
 - `Views/MacTerminalPanel.swift` — right-hand agent panel (⌥⌘T, `hermesPanelVisible`):
   styled like LahLah Video's AI panel, a segmented switch over `TerminalAgent` = claude / codex (front one in
@@ -119,8 +125,7 @@ the workspace `memory/` folder.
   is the separate page window (`PageWindow`, `AgentBrowser.shared`) where reports
   (`<workspace>/reports/`), item pages and `planner://browse` open, with working Reply boxes;
   web links clicked in a terminal open in the default browser.
-- Workforce (Sidebar ▸ Workforce ▸ **Work, Team, Org chart, Connectors, Skills**, `SidebarItem.teamBuilder`, and the **Company** section above it → shared
-  `WorkforceHomeView(area)`; module notes in `../PlannerApp/CLAUDE.md`). Mac-only screens, ported from the training edition:
+- Workforce (Work, Org chart, Connectors, Skills and Company profile are the shared `WorkforceHomeView(area)`; module notes in `../PlannerApp/CLAUDE.md`). Mac-only screens, ported from the training edition:
   `Views/WFLiveTeamView.swift` (Work ▸ Live team: figures from `WFRobotView.swift`, flying notes, answer, activity),
   `Views/WFFlowView.swift` (who gave which task to whom, and each answer going back to the one who asked),
   `Views/WFHistoryView.swift` (Work ▸ History: the runs, with their flow), `Views/WFCompanyViews.swift` (Company, Connectors, Skills) and
@@ -132,7 +137,9 @@ the workspace `memory/` folder.
   adds the Mac-only parts, started from the WindowGroup `.task` (so only once the main window
   shows, like the other services): `WFClaudeCodeRunner` (runner `claude-code`: `claude -p` with a
   per-run MCP endpoint on loopback for the agent's tools; read-only unless the agent has full
-  access), `WFLoopbackServer` + incoming webhooks (`POST /hooks/<id>` on 127.0.0.1 with a Bearer
+  access), `WFCodexRunner` (runner `codex`: `codex exec --json` on the ChatGPT subscription; read-only runs use
+  `--ignore-user-config`, so the owner's Codex plugins, some of which click and type, stay out; tokens go in the environment,
+  never in the arguments), `WFLoopbackServer` + incoming webhooks (`POST /hooks/<id>` on 127.0.0.1 with a Bearer
   secret → 202, anything else 404), and `WFClaudeAgentImportView` (import `~/.claude/agents`).
   **Roster mirror** (`WorkforceMacSupport.mirrorRoster`, at start and every 15 min, switch
   `mirrorsRoster` in Settings ▸ Agents on this Mac, default on; loading a sample company over a team switches it off): `Services/WorkforceRosterReader.swift` reads
@@ -158,7 +165,7 @@ the workspace `memory/` folder.
   pages and restores pages checked off on old iPhone builds. `delete` archives and `deletelist` is refused unless
   `hermes.allowsAgentDeletion` is on (Settings ▸ Agent safety).
 - `Services/MacCommands.swift`: what menus, the menu bar item and links between pages ask of the main window (⌘N, ⌘F,
-  open a page); `keepRunningInBackground` (Settings ▸ Run in background, default on) keeps the app in the menu bar.
+  open a page); `keepRunningInBackground` (Settings ▸ Agents on this Mac, default on) keeps the app in the menu bar.
 - `Services/PlannerBackup.swift` (Settings ▸ Planner backup): one JSON file; a restore only adds what is missing and never
   changes or deletes a live item. Tests: `scripts/test-planner-backup.swift`.
 - `Services/MacAppointmentAlerts.swift`: notifications before the owner's appointments (`TodayAlerts`, off by default on the
@@ -220,19 +227,19 @@ open "build/mac-dev/Build/Products/Debug/TIA LahLah OPC.app" --args -debugSideba
 ```
 
 - DEBUG launch args: `-debugSidebar <SidebarItem rawValue>` (e.g. `calendar`, `jobs`,
-  `updates`, `settings`, `team`), `-debugList <list name>`; `-appearanceMode light|dark|system` sets
+  `updates`, `settings`, `human`, `agent`), `-debugList <list name>`; `-appearanceMode light|dark|system` sets
   the AppStorage default via the argument domain.
 - More DEBUG args: `-debugSnapshot <file.png>` saves the main window after 10 s and quits (window
   capture without screen-recording permission; the sidebar material comes out blank);
   `-seedSampleData -workforceDemo -workforceTeam` shows the demo team; `-seedSampleData
   -workforceSelfTest <file>` runs a real hub task, an MCP listing and a webhook through the Claude
-  Code CLI on a throwaway team and writes the result.
+  Code and Codex CLIs on a throwaway team and writes the result (uses a little of both subscriptions).
 - **Launch-argument order:** AppKit reads arguments as `-key value` pairs. An odd number of
   valueless flags before a valued pair makes a bare word look like a file to open, and the main
   window (and every service started from it) never appears. Put valued pairs first and valueless
-  flags last: `-debugSidebar team -researchScript /nonexistent -appearanceMode light -seedSampleData
+  flags last: `-debugSidebar human -researchScript /nonexistent -appearanceMode light -seedSampleData
   -workforceDemo`.
-- UI checks: `-debugWindowSize 1440,900`; `-debugDrags "x,y;x,y,x,y;x,y,x,y,hold;x,y,300,scroll"` replays clicks, drags and scrolls in
+- UI checks: `-debugWindowSize 1440,900`; `-debugSidebarEnd YES` scrolls the sidebar to its end; `-debugDrags "x,y;x,y,x,y;x,y,x,y,hold;x,y,300,scroll"` replays clicks, drags and scrolls in
   the window without moving the pointer or coming to the front (not system drags such as a Kanban card);
   `-workforceLiveDemo` plays a three-layer task, `-workforceKanban` opens on the board. The Live team view does not draw in
   `-debugSnapshot`; use `screencapture -l<window id>`.

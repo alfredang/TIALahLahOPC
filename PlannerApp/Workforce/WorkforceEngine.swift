@@ -10,7 +10,7 @@ protocol WFPlannerBridge: AnyObject {
     func add(title: String, isAppointment: Bool, date: Date?) throws -> String
 }
 
-/// Something other than a model API that can run an agent: on the Mac, the Claude Code CLI.
+/// Something other than a model API that can run an agent: on the Mac, the Claude Code or Codex CLI.
 @MainActor
 protocol WFExternalRunner: AnyObject {
     func canRun(_ member: WFMember) -> Bool
@@ -44,12 +44,13 @@ final class WorkforceEngine {
     static let maxDepth = 3
     static let maxRunsPerTask = 20
     static let detailLimit = 4_000
-    static let consentText = "Agents send the task, their instructions and tool results to the model provider you choose (Claude, OpenAI, DeepSeek, GLM, Kimi or OpenRouter) using your own API key. Nothing is sent to Tertiary Infotech."
+    static let consentText = "Agents send the task, their instructions and tool results to the model provider you choose (Claude, OpenAI, DeepSeek, GLM, Kimi or OpenRouter) using your own API key or, on a Mac, your own Claude or ChatGPT subscription. Nothing is sent to Tertiary Infotech."
 
     let store: WorkforceStore
     let http: WFHTTP
     weak var planner: WFPlannerBridge?
-    var externalRunner: WFExternalRunner?
+    /// The runners this device has, by what the member is set to run on.
+    var externalRunners: [WFRunnerKind: WFExternalRunner] = [:]
     /// Mac: the instructions of an agent that lives in a Claude Code agent file.
     var linkedPrompt: ((WFMember) -> String?)?
     var deviceName = "This device"
@@ -313,11 +314,13 @@ final class WorkforceEngine {
             }
             guard member.isAgent else { throw WFRunError.message("\(member.displayName) is a person, not an AI agent.") }
             let doc = store.doc
-            // Claude Code keeps its own memory; the `remember` tool and its hint are for API runs.
-            let onClaudeCode = member.runner == "claude-code" && (externalRunner?.canRun(member) ?? false)
-            let system = systemPrompt(for: member, doc: doc, remembers: !onClaudeCode)
+            let runner = member.runnerKind
+            let external = externalRunners[runner].flatMap { $0.canRun(member) ? $0 : nil }
+            // Claude Code keeps its own memory; the `remember` tool and its hint are for the others.
+            let remembers = external == nil || runner != .claudeCode
+            let system = systemPrompt(for: member, doc: doc, remembers: remembers)
             var tools = builtinTools(for: member, doc: doc)
-            if !onClaudeCode { tools.append(WorkforceEngine.rememberTool) }
+            if remembers { tools.append(WorkforceEngine.rememberTool) }
 
             func callBuiltin(_ call: WFToolCall) async -> WFToolResult {
                 if let problem = call.parseError { return WFToolResult(call: call, text: problem, isError: true) }
@@ -328,8 +331,8 @@ final class WorkforceEngine {
                 return result
             }
 
-            if onClaudeCode, let external = externalRunner {
-                // Claude Code talks to the connectors itself; it gets this app's own tools through a local bridge.
+            if let external {
+                // The subscription app talks to the connectors itself; it gets this app's own tools through a local bridge.
                 let connectors = member.connectorIds.compactMap { id in doc.connectors.first { $0.id == id && $0.enabled } }
                     .map { (connector: $0, token: store.secrets.secret(WFSecretKey.connector($0.id))) }
                 run.output = try await external.run(member: member, system: system, input: input, tools: tools,
@@ -339,12 +342,12 @@ final class WorkforceEngine {
                     throw WFRunError.message("\(member.displayName) uses a model provider this app does not know (\(member.model.provider)).")
                 }
                 let key = store.secrets.secret(WFSecretKey.provider(provider))
-                if member.runner == "claude-code" {
-                    // An agent set to run on the Mac's Claude Code can still run here on the API, if this device has a key.
+                if runner != .api {
+                    // An agent set to run on a subscription on the Mac can still run here on the API, if this device has a key.
                     guard !key.isEmpty else {
-                        throw WFRunError.message("\(member.displayName) runs on Claude Code on the Mac. Start this from the Mac, or use Kanban mode and the Mac picks the card up.")
+                        throw WFRunError.message("\(member.displayName) runs on \(runner.app) on the Mac. Start this from the Mac, or use Kanban mode and the Mac picks the card up.")
                     }
-                    note(.note, "Claude Code is not available on this device", "Running on the model API instead.")
+                    note(.note, "\(runner.app) is not available on this device", "Running on the model API instead.")
                 }
                 guard !key.isEmpty else {
                     throw WFRunError.message("Add a \(provider.title) API key in Settings ▸ AI models.")
