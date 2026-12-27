@@ -36,6 +36,13 @@ struct PlannerMacApp: App {
             // swiftlint:disable:next force_try
             return try! ModelContainer(for: schema, configurations: memory)
         }
+        // `-seedSampleData` (UI checks, as on iPhone) never opens the real store or iCloud.
+        if CommandLine.arguments.contains("-seedSampleData") {
+            let memory = ModelConfiguration(schema: schema, isStoredInMemoryOnly: true,
+                                            cloudKitDatabase: .none)
+            // swiftlint:disable:next force_try
+            return try! ModelContainer(for: schema, configurations: memory)
+        }
         #endif
         do {
             let config = ModelConfiguration(

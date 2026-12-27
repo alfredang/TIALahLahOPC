@@ -3,7 +3,38 @@ import ServiceManagement
 
 /// Keeps Planner working unattended: opening at login, and the Mac-wide "don't sleep when
 /// the lid closes" switch (so reminders and the agent bridge keep running in clamshell).
+///
+/// Never read `pmset` on the main thread. `Process.waitUntilExit()` spins the run loop while it
+/// waits, so when the Settings pane read these values as it was being created, SwiftUI was asked
+/// to draw in the middle of drawing: the app aborted or was left with a broken window (4.2).
 enum PowerSettings {
+
+    /// The two Mac-wide switches as `pmset` reports them.
+    struct Status: Sendable {
+        var sleepDisabled = false
+        var powerOnScheduled = false
+    }
+
+    /// Reads both switches off the main thread.
+    static func status() async -> Status {
+        await Task.detached(priority: .userInitiated) {
+            Status(sleepDisabled: isSleepDisabled, powerOnScheduled: isPowerOnScheduled)
+        }.value
+    }
+
+    /// What `pmset` prints. Blocks until it exits, so off the main thread only.
+    private static func pmset(_ arguments: [String]) -> String {
+        dispatchPrecondition(condition: .notOnQueue(.main))
+        let pipe = Pipe()
+        let task = Process()
+        task.executableURL = URL(fileURLWithPath: "/usr/bin/pmset")
+        task.arguments = arguments
+        task.standardOutput = pipe
+        guard (try? task.run()) != nil else { return "" }
+        let output = pipe.fileHandleForReading.readDataToEndOfFile()
+        task.waitUntilExit()
+        return String(data: output, encoding: .utf8) ?? ""
+    }
 
     // MARK: - Open at login
 
@@ -24,16 +55,8 @@ enum PowerSettings {
 
     /// Whether system sleep is disabled (`pmset -a disablesleep 1`), which is what keeps a
     /// MacBook running with the lid closed. Read from `pmset -g` ("SleepDisabled 1").
-    static var isSleepDisabled: Bool {
-        let pipe = Pipe()
-        let task = Process()
-        task.executableURL = URL(fileURLWithPath: "/usr/bin/pmset")
-        task.arguments = ["-g"]
-        task.standardOutput = pipe
-        guard (try? task.run()) != nil else { return false }
-        task.waitUntilExit()
-        let out = String(data: pipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
-        return out.split(separator: "\n").contains { line in
+    private static var isSleepDisabled: Bool {
+        pmset(["-g"]).split(separator: "\n").contains { line in
             let parts = line.split(whereSeparator: \.isWhitespace)
             return parts.count == 2 && parts[0] == "SleepDisabled" && parts[1] == "1"
         }
@@ -58,15 +81,8 @@ enum PowerSettings {
     static let powerOnTime = "06:55:00"
 
     /// True when a repeating wake-or-power-on event is scheduled (`pmset -g sched`).
-    static var isPowerOnScheduled: Bool {
-        let pipe = Pipe()
-        let task = Process()
-        task.executableURL = URL(fileURLWithPath: "/usr/bin/pmset")
-        task.arguments = ["-g", "sched"]
-        task.standardOutput = pipe
-        guard (try? task.run()) != nil else { return false }
-        task.waitUntilExit()
-        let out = String(data: pipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
+    private static var isPowerOnScheduled: Bool {
+        let out = pmset(["-g", "sched"])
         return out.contains("Repeating power events") && out.contains("poweron")
             || out.contains("wakepoweron")
     }

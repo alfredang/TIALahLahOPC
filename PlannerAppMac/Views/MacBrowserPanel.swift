@@ -163,6 +163,16 @@ final class AgentBrowser: NSObject, ObservableObject, Identifiable, WKNavigation
         }
     }
 
+    /// The folder the page on screen may read, kept to load it again.
+    private var fileAccess: URL?
+    private let recovery = WebContentRecovery()
+
+    /// The page's process ended: load the page again, or the view stays empty.
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        guard webView === self.webView, let url = webView.url, url.absoluteString != "about:blank" else { return }
+        recovery.recover { load(url, readAccess: fileAccess) }
+    }
+
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         guard let url = webView.url, url.isFileURL, url.pathExtension.lowercased() == "html",
               let data = try? JSONSerialization.data(withJSONObject: savedReplies(forPage: url.lastPathComponent)),
@@ -325,6 +335,11 @@ final class AgentBrowser: NSObject, ObservableObject, Identifiable, WKNavigation
     /// a local page may load or link to (default: its own folder).
     func open(_ url: URL, readAccess: URL? = nil) {
         if !isEmbedded { PageWindow.show(self) }
+        fileAccess = readAccess
+        load(url, readAccess: readAccess)
+    }
+
+    private func load(_ url: URL, readAccess: URL?) {
         if url.isFileURL {
             // Agent reports are often HTML fragments with no <meta charset>; WebKit then
             // reads local files as Latin-1 and emoji/dashes turn into "ðŸ…" mojibake.

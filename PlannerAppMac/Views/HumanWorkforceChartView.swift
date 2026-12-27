@@ -136,6 +136,13 @@ private struct HumanWorkforceWebView: NSViewRepresentable {
             openZoomWindow()
         }
 
+        private let recovery = WebContentRecovery()
+
+        /// The page's process ended: draw it again, or the view stays empty.
+        func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+            recovery.recover { load(webView, full: webView === zoomView) }
+        }
+
         func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
                      decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
             // Local pages (the chart, people/ and trainer pages) open here; web links such as

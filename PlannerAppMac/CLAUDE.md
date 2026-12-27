@@ -66,7 +66,7 @@ the workspace `memory/` folder.
   use it, not `.font(.caption)`, in views the Mac compiles (it is the system font on iPhone).
   Buttons and switches: `llButton()`, `LLSegmented`. Icons: `swift scripts/icon/make_icon.swift`.
 - Bundle id `com.tertiaryinfotech.plannerapp` (same as iOS), team `GU9WTSTX9M`, macOS 14+.
-- Mac overrides `CURRENT_PROJECT_VERSION` (currently "73") separately from the iOS base value;
+- Mac overrides `CURRENT_PROJECT_VERSION` (currently "76") separately from the iOS base value;
   `MARKETING_VERSION` is shared.
 - SwiftTerm is pinned `exactVersion: 1.11.2` — 1.12+ needs the Xcode Metal toolchain. Don't bump.
 
@@ -241,6 +241,17 @@ open "build/mac-dev/Build/Products/Debug/LahLah OPC.app" --args -debugSidebar ca
 
 ## Gotchas
 
+- **Never wait for a process on the main thread, least of all in a view's initial `@State`.**
+  `Process.waitUntilExit()` spins the run loop, so SwiftUI draws in the middle of drawing and
+  AttributeGraph aborts. 4.2 (75) died this way when Settings opened. Load such values in `.task`
+  (see `PowerSettings.status()`).
+- **Every `WKWebView` delegate must handle `webViewWebContentProcessDidTerminate`** through
+  `WebContentRecovery`. WebKit's own retry reloads a file or web address once, but a page loaded from a
+  string or data (boards, org chart, reports with no charset) stays blank.
+- **UI checks beside the installed app:** build with another `PRODUCT_BUNDLE_IDENTIFIER` and no entitlements,
+  run with `-seedSampleData` (in-memory store) and `HOME` + `CFFIXED_USER_HOME` set to a folder outside `/tmp`
+  (WebKit refuses files there). Drive it by pid with the Accessibility API: System Events finds processes by
+  name and will type into the live app.
 - **Live data in dev.** All entitlements except `PlannerAppMacDev.entitlements` pin
   `icloud-container-environment = Production`; every Debug build reads/writes the LIVE
   CloudKit data shared with the App Store iPhone app.

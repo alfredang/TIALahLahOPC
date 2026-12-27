@@ -139,6 +139,13 @@ private struct ProjectBoardWebView: NSViewRepresentable {
             }
         }
 
+        private let recovery = WebContentRecovery()
+
+        /// The page's process ended: draw it again, or the view stays empty.
+        func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+            recovery.recover { webView.loadHTMLString(html, baseURL: nil) }
+        }
+
         func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
                      decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
             // The board itself is the only page here; Gmail and web links open in the browser.

@@ -386,7 +386,7 @@ struct MacRootView: View {
                         HStack(spacing: 0) {
                             resizeDivider(maxPanelWidth: geo.size.width - 44)
                             MacTerminalPanel(isVisible: $hermesVisible)
-                                .frame(width: min(panelWidth, (geo.size.width - 44).rounded()))
+                                .frame(width: max(0, min(panelWidth, (geo.size.width - 44).rounded())))
                         }
                         .shadow(color: .black.opacity(0.35), radius: 14, x: -6, y: 0)
                         .transition(.move(edge: .trailing))

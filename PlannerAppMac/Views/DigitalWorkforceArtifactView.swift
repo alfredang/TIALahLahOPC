@@ -67,6 +67,13 @@ struct DigitalWorkforceArtifactView: NSViewRepresentable {
             onOpenAgent(id)
         }
 
+        private let recovery = WebContentRecovery()
+
+        /// The page's process ended: draw it again, or the view stays empty.
+        func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+            recovery.recover { webView.loadHTMLString(webView === zoomView ? fullHTML : html, baseURL: nil) }
+        }
+
         func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
                      decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
             // This artifact has no remote content or navigable links.

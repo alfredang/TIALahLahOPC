@@ -92,7 +92,7 @@ targets:
       base:
         PRODUCT_NAME: LahLah OPC
         PRODUCT_MODULE_NAME: Planner
-        CURRENT_PROJECT_VERSION: "75"
+        CURRENT_PROJECT_VERSION: "76"
         PRODUCT_BUNDLE_IDENTIFIER: com.tertiaryinfotech.plannerapp
         INFOPLIST_FILE: PlannerAppMac/Info.plist
         CODE_SIGN_ENTITLEMENTS: PlannerAppMac/PlannerAppMac.entitlements

@@ -1,5 +1,12 @@
 # Changelog
 
+## [4.2, Mac build 76] — 2026-12-27
+
+Mac only. The iPhone, iPad, Windows and Android apps are unchanged.
+
+- Fixed: opening Settings could close the app. It checked the Mac's power settings while the screen was still being drawn; the check now runs in the background
+- Fixed: a report, project board or org chart could turn blank and stay blank after macOS ended the page's process, for example when memory was low. The page now loads again by itself
+
 ## [4.2] — 2026-12-27
 
 - Set up your AI models in one minute: Workforce ▸ Settings has a new **AI models** section (Team & Agents ▸ Settings on Mac) with Claude, OpenAI and DeepSeek first. Each shows whether a key is saved, with **Enter key** or **Replace key**, **Remove key**, **Test key** and a **Get a key** link that opens the provider's key page in your browser

@@ -29,9 +29,9 @@ struct MacSettingsPane: View {
     @ObservedObject private var reminders = WhatsAppReminders.shared
     @State private var opensAtLogin = SMAppService.mainApp.status == .enabled
     @State private var loginItemError: String?
-    @State private var keepsAwakeLidClosed = PowerSettings.isSleepDisabled
+    /// Read from `pmset` in `.task`, never here: see `PowerSettings`.
+    @State private var power = PowerSettings.Status()
     @State private var lidSleepError: String?
-    @State private var powersOnDaily = PowerSettings.isPowerOnScheduled
 
     var body: some View {
         Form {
@@ -109,6 +109,7 @@ struct MacSettingsPane: View {
         }
         .formStyle(.grouped)
         .navigationTitle("Settings")
+        .task { power = await PowerSettings.status() }
     }
 
     // MARK: - Background
@@ -121,16 +122,16 @@ struct MacSettingsPane: View {
                 Text(loginItemError).font(.ll(.caption)).foregroundStyle(.orange)
             }
             Toggle("Keep running with the lid closed", isOn: Binding(
-                get: { keepsAwakeLidClosed },
+                get: { power.sleepDisabled },
                 set: { setKeepsAwake($0) }))
             if let lidSleepError, !lidSleepError.isEmpty {
                 Text(lidSleepError).font(.ll(.caption)).foregroundStyle(.orange)
             }
             Toggle("Power the Mac on every morning (06:55)", isOn: Binding(
-                get: { powersOnDaily },
+                get: { power.powerOnScheduled },
                 set: { on in
                     lidSleepError = PowerSettings.setPowerOnScheduled(on)
-                    powersOnDaily = PowerSettings.isPowerOnScheduled
+                    refreshPower()
                 }))
             Text("If the Mac was shut down overnight it starts itself at 06:55, so the 07:03 brief and 07:30 Morning Updates still run (macOS asks for your password). LahLah OPC opens at login and keeps running after its window is closed.")
                 .font(.ll(.caption))
@@ -143,7 +144,12 @@ struct MacSettingsPane: View {
 
     private func setKeepsAwake(_ on: Bool) {
         lidSleepError = PowerSettings.setSleepDisabled(on)
-        keepsAwakeLidClosed = PowerSettings.isSleepDisabled   // reflect what actually happened
+        refreshPower()
+    }
+
+    /// Shows what actually happened (the password prompt may have been cancelled).
+    private func refreshPower() {
+        Task { power = await PowerSettings.status() }
     }
 
     // MARK: - WhatsApp reminders
