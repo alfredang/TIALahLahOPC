@@ -71,7 +71,7 @@ the workspace `memory/` folder.
   use it, not `.font(.caption)`, in views the Mac compiles (it is the system font on iPhone).
   Buttons and switches: `llButton()`, `LLSegmented`. Icons: `swift scripts/icon/make_icon.swift`.
 - Bundle id `com.tertiaryinfotech.plannerapp` (same as iOS), team `GU9WTSTX9M`, macOS 14+.
-- Mac overrides `CURRENT_PROJECT_VERSION` (currently "81") and `MARKETING_VERSION` ("4.6")
+- Mac overrides `CURRENT_PROJECT_VERSION` (currently "82") and `MARKETING_VERSION` ("4.7")
   separately from the iOS base values.
 - SwiftTerm is pinned `exactVersion: 1.11.2` — 1.12+ needs the Xcode Metal toolchain. Don't bump.
 
@@ -86,12 +86,13 @@ the workspace `memory/` folder.
   licence in `LUCIDE-LICENSE.txt`). The sidebar is a `List` for its keyboard and drag support, with the system highlight off
   (`PlainListSelection`); each `LLNavRow` draws its own. A grouped `Form` ignores `listRowBackground` on the Mac.
 - `Views/MacRootView.swift` — `NavigationSplitView`; sidebar sections in this order: Company (Company profile, Updates, Goals,
-  Ideas), Workforce (Human with the Human Workforce and Trainers list trees and the team's human groups; Agent with the Digital
-  Workforce tree and the agent groups; Org chart; Work), Plugins (Connectors, Skills), Schedules (`SidebarItem.schedules`:
+  Ideas), Workforce (Human with the Human Workforce and Trainers list trees and the team's human groups; Agent with the staff
+  agents and the agent groups; both fold, `sidebar.humanFolded`/`agentFolded`; Org chart; Work), Plugins (Connectors, Skills), Schedules (`SidebarItem.schedules`:
   Scheduled jobs, Appointments, Today, To-Do, Calendar, Pinned, Archive), Projects (the Projects list's sub-lists one level up;
   the folder itself has no row, its own items show in To-Do/Pages), My Lists (every other list tree), More (Pages, Logs,
   Hermes Agent = `HermesDesktop.open`, Feedback, About), then Settings and the version, fixed at the bottom. The app opens on
-  Calendar. Roots with their own place: `projectsRoot` / `workforceRoots` (matched by name; data unchanged). Each section's
+  Calendar. Roots with their own place: `projectsRoot` / `workforceRoots` (matched by name; data unchanged).
+  The "Digital Workforce" list (`agentsRoot`) has no row, its sub-lists show under Agent; keep the list, scripts use its name. Each section's
   drag-to-reorder maps its indices back onto the full outline (`moveRows`). `SidebarItem` keeps `.scheduled`/`.todos` for
   `-debugSidebar` only.
 - `Views/WFMembersView.swift` (Human and Agent pages, groups) and `Views/WFJobsView.swift` (every agent's jobs; the other tab is
@@ -154,6 +155,15 @@ the workspace `memory/` folder.
   roster into the in-memory team for a look and sends nothing. A summary with no names:
   compile `AgentRoster.swift` + `WorkforceRosterReader.swift` with the shared Workforce files and a
   `HermesBridge.workspaceURL` stub.
+- **Hermes Agent's connectors** (owner's request, 27 Dec 2026): `Services/HermesConnectors.swift` lends the connectors Hermes has
+  switched on (Google Workspace and its MCP servers) to every AI agent, in team runs on any runner and in the staff agents'
+  chats (`~/DigitalWorkforce/bin/chat-agent.py` reads `TIA_MCP_CONFIG`). Logins stay in Hermes: `Resources/hermes-connectors.py`
+  runs on Hermes' own Python (`hermes --print-runtime-command`) and speaks JSON lines. Never print or copy Hermes' secrets.
+  In the team file such a connector is only `hermes://<name>`; each run gets its own loopback address and token. What Hermes
+  asks approval for, and any MCP tool not marked read-only, waits up to 10 minutes for the owner in `Views/HermesAskView.swift`; no answer
+  means no. A server with more than 60 tools is offered as `find_tools` and `use_tool`. The helper stops after 10 idle minutes; the
+  list is read once a day or with Connectors ▸ Read again. UserDefaults `hermes.connectorsSeen` keeps removed ones removed.
+  Checks: `-debugHermesAsk YES` (the window), `-seedSampleData -workforceSelfTest <file> -hermesTest YES` (live, refuses every write).
 - `Services/HermesBridge.swift` — agent ⇄ SwiftData bridge in the workspace
   `~/Library/Application Support/Planner/Hermes/`: `planner-state.json` snapshot (rewritten
   on every data change), `AGENTS.md` (+ `CLAUDE.md` = `@AGENTS.md`), `planner-log.txt`,

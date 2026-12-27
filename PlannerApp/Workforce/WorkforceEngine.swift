@@ -20,6 +20,15 @@ protocol WFExternalRunner: AnyObject {
              callTool: @escaping @MainActor (WFToolCall) async -> WFToolResult) async throws -> String
 }
 
+/// Reaches connectors that live in another app on this device (`WFConnector.isLocal`): on the Mac, Hermes Agent.
+@MainActor
+protocol WFLocalConnectors: AnyObject {
+    /// Opens the connector for one agent's run: an address on this device and the token it asks for.
+    func open(_ connector: WFConnector, for member: String) async throws -> (url: String, token: String)
+    /// Ends it. A question to the owner that the run left open goes with it.
+    func close(_ token: String)
+}
+
 enum WFWebhookSigner {
     /// `sha256=` and the lowercase hex HMAC-SHA256 of the body, keyed with the secret.
     static func signature(body: Data, secret: String) -> String {
@@ -51,6 +60,7 @@ final class WorkforceEngine {
     weak var planner: WFPlannerBridge?
     /// The runners this device has, by what the member is set to run on.
     var externalRunners: [WFRunnerKind: WFExternalRunner] = [:]
+    weak var localConnectors: WFLocalConnectors?
     /// Mac: the instructions of an agent that lives in a Claude Code agent file.
     var linkedPrompt: ((WFMember) -> String?)?
     var deviceName = "This device"
@@ -257,30 +267,34 @@ final class WorkforceEngine {
         schema: WFToolSpec.object(["note": WFToolSpec.string("The fact to keep, in one or two sentences.")], required: ["note"]))
 
     /// The connectors' tools for this member, named `<slug>__<tool>`, and where each name leads.
-    private func connectorTools(for member: WFMember, doc: WorkforceDoc, context: WFRunContext,
+    private func connectorTools(for member: WFMember, doc: WorkforceDoc, context: WFRunContext, runID: String,
+                                reach: (WFConnector) async throws -> (connector: WFConnector, token: String),
                                 taken: Set<String>, note: (String, String) -> Void) async
         -> (specs: [WFToolSpec], routes: [String: (connectorID: String, tool: String)]) {
         var specs: [WFToolSpec] = []
         var routes: [String: (connectorID: String, tool: String)] = [:]
         var used = taken
         for connector in member.connectorIds.compactMap({ id in doc.connectors.first { $0.id == id && $0.enabled } }) {
-            if context.connectors[connector.id] == nil, context.connectorErrors[connector.id] == nil {
+            // A local one is opened for this run only, so its questions carry this agent's name.
+            let key = connector.isLocal ? "\(connector.id)|\(runID)" : connector.id
+            if context.connectors[key] == nil, context.connectorErrors[key] == nil {
                 do {
-                    let client = try WFMCPClient.make(connector: connector, token: store.secrets.secret(WFSecretKey.connector(connector.id)), http: http)
-                    context.connectors[connector.id] = (client, try await client.listTools())
+                    let reached = try await reach(connector)
+                    let client = try WFMCPClient.make(connector: reached.connector, token: reached.token, http: http)
+                    context.connectors[key] = (client, try await client.listTools())
                 } catch {
-                    context.connectorErrors[connector.id] = WorkforceEngine.text(of: error)
+                    context.connectorErrors[key] = WorkforceEngine.text(of: error)
                 }
             }
-            if let problem = context.connectorErrors[connector.id] {
+            if let problem = context.connectorErrors[key] {
                 note("Connector \(connector.name) is not available", problem)
                 continue
             }
-            for tool in context.connectors[connector.id]?.tools ?? [] {
+            for tool in context.connectors[key]?.tools ?? [] {
                 let name = WFConnector.toolName(connector: connector.name, tool: tool.name)
                 guard used.insert(name).inserted else { continue }
                 specs.append(WFToolSpec(name: name, description: tool.description, schema: tool.schema))
-                routes[name] = (connector.id, tool.name)
+                routes[name] = (key, tool.name)
             }
         }
         return (specs, routes)
@@ -308,6 +322,19 @@ final class WorkforceEngine {
             store.record(run)
         }
 
+        var opened: [String] = []
+        defer { for token in opened { localConnectors?.close(token) } }
+        /// Where a connector answers, and its token. One of another app on this device is opened first.
+        func reach(_ connector: WFConnector) async throws -> (connector: WFConnector, token: String) {
+            guard connector.isLocal else { return (connector, store.secrets.secret(WFSecretKey.connector(connector.id))) }
+            guard let localConnectors else { throw WFRunError.message("\(connector.name) belongs to Hermes Agent and works on the Mac only.") }
+            let door = try await localConnectors.open(connector, for: member.displayName)
+            opened.append(door.token)
+            var reached = connector
+            reached.url = door.url
+            return (reached, door.token)
+        }
+
         do {
             guard store.settings.consented else {
                 throw WFRunError.message("Agents are waiting for your agreement to send data to a model provider. Open Workforce ▸ Settings ▸ AI data notice.")
@@ -333,8 +360,13 @@ final class WorkforceEngine {
 
             if let external {
                 // The subscription app talks to the connectors itself; it gets this app's own tools through a local bridge.
-                let connectors = member.connectorIds.compactMap { id in doc.connectors.first { $0.id == id && $0.enabled } }
-                    .map { (connector: $0, token: store.secrets.secret(WFSecretKey.connector($0.id))) }
+                var connectors: [(connector: WFConnector, token: String)] = []
+                for connector in member.connectorIds.compactMap({ id in doc.connectors.first { $0.id == id && $0.enabled } }) {
+                    do { connectors.append(try await reach(connector)) } catch {
+                        try Task.checkCancellation()
+                        note(.note, "Connector \(connector.name) is not available", WorkforceEngine.text(of: error))
+                    }
+                }
                 run.output = try await external.run(member: member, system: system, input: input, tools: tools,
                                                     connectors: connectors, callTool: callBuiltin)
             } else {
@@ -355,7 +387,7 @@ final class WorkforceEngine {
                 guard !member.model.model.isEmpty else {
                     throw WFRunError.message("Choose a model for \(member.displayName).")
                 }
-                let extra = await connectorTools(for: member, doc: doc, context: context, taken: Set(tools.map(\.name))) { title, detail in
+                let extra = await connectorTools(for: member, doc: doc, context: context, runID: run.id, reach: reach, taken: Set(tools.map(\.name))) { title, detail in
                     note(.note, title, detail)
                 }
                 tools += extra.specs

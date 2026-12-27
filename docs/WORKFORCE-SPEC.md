@@ -266,6 +266,9 @@ and ignore the rest. Timeouts: 20 s to connect, 120 s per call. A 404 on a reque
 id means the session ended: initialize again once and retry. Cache the tool list per connector for the
 length of one top-level run. "Test" in the connector editor runs steps 1–3 and shows the tool names.
 
+A connector URL that starts with `hermes://` names a connector of the Hermes Agent app on the owner's Mac. Only an
+app that runs beside Hermes can use it. Everywhere else it is kept in the file and reported as not available.
+
 ## 5. Collaboration modes: giving the team work
 
 The Work screen has the mode switch (Hub & Spoke | Kanban | A2A) and a composer ("What should the team do?").

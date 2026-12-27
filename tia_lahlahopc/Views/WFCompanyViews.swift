@@ -32,11 +32,28 @@ struct WFConnectorsView: View {
     @State private var deleting: WFConnector?
     @State private var testing: Set<String> = []
     @State private var results: [String: (works: Bool, text: String)] = [:]
+    private var hermes: HermesConnectors { .shared }
 
     var body: some View {
         let doc = workforce.store.doc
         WFPage(intro: "A connector is a remote MCP server, such as a wiki, a calendar or your own tools. Add it here, then switch it on for the agents that may use it, or drag it onto them on the org chart.",
                add: "Add connector", id: "workforce.addConnector", action: { editing = WFConnector() }) {
+            if HermesConnectors.isInstalled {
+                WFPageCard {
+                    HStack(alignment: .center, spacing: 12) {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text("Hermes Agent").font(.ll(.body, .semibold))
+                            Text("The connectors Hermes Agent has switched on work here too, with its logins. Every AI agent gets them. Before one sends, changes or deletes something, you are asked.")
+                                .font(.ll(.callout)).foregroundStyle(LL.muted).fixedSize(horizontal: false, vertical: true)
+                            if let problem = hermes.problem { Text(problem).font(.ll(.footnote)).foregroundStyle(LL.danger).fixedSize(horizontal: false, vertical: true) }
+                        }
+                        Spacer(minLength: 0)
+                        Button(hermes.reading ? "Reading…" : "Read again") { Task { await hermes.refresh(restore: true) } }
+                            .llButton().disabled(hermes.reading)
+                            .help("Looks for new connectors in Hermes Agent, and brings back any you deleted here")
+                    }
+                }
+            }
             if doc.connectors.isEmpty {
                 WFPageCard { Text("No connectors yet. To try one, add DeepWiki with the address https://mcp.deepwiki.com/mcp. It needs no token.").foregroundStyle(LL.muted).textSelection(.enabled) }
             }
@@ -55,14 +72,14 @@ struct WFConnectorsView: View {
                         .toggleStyle(.switch).controlSize(.small).labelsHidden()
                         .accessibilityLabel("\(connector.name) enabled")
                     }
-                    Text(connector.url).font(.ll(.callout)).foregroundStyle(LL.muted).textSelection(.enabled)
+                    Text(connector.place).font(.ll(.callout)).foregroundStyle(LL.muted).textSelection(.enabled)
                     Text(users.isEmpty ? "No agent uses it yet." : "Used by \(users.map(\.displayName).joined(separator: ", ")).").font(.ll(.caption)).foregroundStyle(LL.muted)
                     if let result = results[connector.id] {
                         Text(result.text).font(.ll(.footnote)).foregroundStyle(result.works ? LL.ok : LL.danger).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
                     }
                     HStack(spacing: 8) {
                         Button(testing.contains(connector.id) ? "Testing…" : "Test") { test(connector) }.llButton().disabled(testing.contains(connector.id))
-                        Button("Edit") { editing = connector }.llButton()
+                        if !connector.isLocal { Button("Edit") { editing = connector }.llButton() }
                         Button("Delete") { deleting = connector }.llButton()
                     }
                 }
@@ -74,15 +91,19 @@ struct WFConnectorsView: View {
                 if let deleting { workforce.store.deleteConnector(deleting.id) }
                 deleting = nil
             }
-        } message: { Text("Agents that use it lose its tools. Its token is removed from this Mac.") }
+        } message: { Text(deleting?.isLocal == true ? "Agents that use it lose its tools. Nothing changes in Hermes Agent." : "Agents that use it lose its tools. Its token is removed from this Mac.") }
     }
 
     private func test(_ connector: WFConnector) {
         testing.insert(connector.id)
         results[connector.id] = nil
-        let token = workforce.store.secrets.secret(WFSecretKey.connector(connector.id))
         Task {
+            var connector = connector
+            var token = workforce.store.secrets.secret(WFSecretKey.connector(connector.id))
+            let opened = connector.isLocal
+            defer { if opened { hermes.close(token) } }
             do {
+                if opened { (connector.url, token) = try await hermes.open(connector, for: "") }
                 let tools = try await WFMCPClient.make(connector: connector, token: token, http: workforce.engine.http).listTools()
                 results[connector.id] = (true, tools.isEmpty ? "Connected. The server offers no tools." : "Connected. \(tools.count) tool\(tools.count == 1 ? "" : "s"): \(tools.map(\.name).joined(separator: ", "))")
             } catch {

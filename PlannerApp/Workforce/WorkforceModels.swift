@@ -479,6 +479,12 @@ struct WFConnector: Hashable, Sendable, Identifiable {
         return .object(object)
     }
 
+    /// Connectors of the Hermes Agent app on the owner's Mac have an address like `hermes://tavily`.
+    static let localScheme = "hermes://"
+    var isLocal: Bool { url.hasPrefix(WFConnector.localScheme) }
+    /// What to show as its address.
+    var place: String { isLocal ? "From Hermes Agent on the Mac" : url }
+
     /// Prefix for this connector's tools: the name lowercased, anything but a–z and 0–9 as "_".
     var slug: String { WFConnector.slug(name) }
 

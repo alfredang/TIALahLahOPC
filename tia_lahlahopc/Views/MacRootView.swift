@@ -153,6 +153,8 @@ struct MacRootView: View {
     @AppStorage("expandedLists") private var expandedListsRaw = ""
 
     /// Who "I" am, for the assigned-to filter (shared with the planner pane and iPhone app).
+    @AppStorage("sidebar.humanFolded") private var humanFolded = false
+    @AppStorage("sidebar.agentFolded") private var agentFolded = false
     @AppStorage("ownerName") private var ownerName = "Alfred"
     /// Colours the folders under ATO PROJECTS (see `ATOStatus`).
     @AppStorage(ATOStatus.storageKey) private var atoStatusRaw = ""
@@ -364,6 +366,8 @@ struct MacRootView: View {
                let list = lists.first(where: { $0.name.caseInsensitiveCompare(name) == .orderedSame }) {
                 selection = .userList(list.id)
             }
+            // `-debugHermesAsk YES` shows the question an agent's write asks.
+            if UserDefaults.standard.bool(forKey: "debugHermesAsk") { HermesConnectors.shared.showSampleAsk() }
             #endif
             WhatsAppReminders.shared.start(context: context)
         }
@@ -528,13 +532,17 @@ struct MacRootView: View {
             Section {
                 // Each page has everyone of its kind; under it, this company's own lists, then the
                 // groups made on that page.
-                categoryRow(.human)
-                workforceTree("Human Workforce", in: allRows, collapsed: collapsed, counts: counts)
-                workforceTree("Trainers", in: allRows, collapsed: collapsed, counts: counts)
-                groupRows(.human)
-                categoryRow(.agent)
-                workforceTree("Digital Workforce", in: allRows, collapsed: collapsed, counts: counts)
-                groupRows(.agent)
+                foldingRow(.human, isFolded: $humanFolded)
+                if !humanFolded {
+                    workforceTree("Human Workforce", in: allRows, collapsed: collapsed, counts: counts)
+                    workforceTree("Trainers", in: allRows, collapsed: collapsed, counts: counts)
+                    groupRows(.human)
+                }
+                foldingRow(.agent, isFolded: $agentFolded)
+                if !agentFolded {
+                    agentTree(in: allRows, collapsed: collapsed, counts: counts)
+                    groupRows(.agent)
+                }
                 categoryRow(.orgChart)
                 categoryRow(.work, count: runningTasks)
             } header: { sectionHeader("Workforce") }
@@ -642,6 +650,29 @@ struct MacRootView: View {
         }
     }
 
+    /// The staff agents, directly under the Agent row: the sub-lists of "Digital Workforce", which has
+    /// no row of its own, then the agents that have no list.
+    @ViewBuilder
+    private func agentTree(in all: [ListHierarchy.Row], collapsed: Set<UUID>, counts: [UUID: Int]) -> some View {
+        let root = rootList(Self.agentsRoot)
+        let tree = root.map { Array(treeRows($0, in: all).dropFirst()) } ?? []
+        ForEach(tree) { row in
+            userListRow(row.list, depth: row.depth, isCollapsed: collapsed.contains(row.list.id), count: counts[row.list.id] ?? 0)
+        }
+        .onMove { moveRows(tree, in: all, from: $0, to: $1) }
+        let listed = Set((root?.children ?? []).map { $0.name.lowercased() })
+        ForEach(AgentRoster.staffIDs.filter { !listed.contains($0) }, id: \.self) { id in
+            if let agent = staffRoster[id] {
+                let tag = SidebarSelection.digitalStaff(id)
+                LLNavRow(selected: selection == tag, level: 1) {
+                    Text(agent.fullName).padding(.leading, Self.childGutter)
+                }
+                .tag(tag)
+                .accessibilityLabel("Chat with \(agent.displayName)")
+            }
+        }
+    }
+
     private func groupRows(_ kind: WFMemberKind) -> some View {
         ForEach(Workforce.shared.store.doc.groups(of: kind)) { group in
             let tag = SidebarSelection.group(kind, group.id)
@@ -699,6 +730,34 @@ struct MacRootView: View {
         .accessibilityIdentifier("sidebar.\(item.rawValue)")
     }
 
+    /// Human or Agent: the row opens its page, the arrow folds everything under it.
+    private func foldingRow(_ item: SidebarItem, isFolded: Binding<Bool>) -> some View {
+        let tag = SidebarSelection.category(item)
+        return LLNavRow(selected: selection == tag) {
+            HStack(spacing: 0) {
+                LLNavLabel(title: item.title, icon: item.icon, selected: selection == tag)
+                foldArrow(item.title, isFolded: isFolded.wrappedValue) { isFolded.wrappedValue.toggle() }
+            }
+        }
+        .tag(tag)
+        .accessibilityIdentifier("sidebar.\(item.rawValue)")
+    }
+
+    /// A full-height hit area: the bare arrow was too small to click, so clicks fell through to the
+    /// row selection instead of folding.
+    private func foldArrow(_ name: String, isFolded: Bool, action: @escaping () -> Void) -> some View {
+        Button { withAnimation(.easeInOut(duration: 0.15), action) } label: {
+            LLIcon("chevron-right", size: 13)
+                .foregroundStyle(LL.muted)
+                .rotationEffect(.degrees(isFolded ? 0 : 90))
+                .frame(width: 22, height: 26)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(isFolded ? "Expand \(name)" : "Collapse \(name)")
+        .accessibilityLabel(isFolded ? "Expand \(name)" : "Collapse \(name)")
+    }
+
     private func userListRow(_ list: PlannerList, depth: Int, isCollapsed: Bool, count: Int) -> some View {
         let tag = selection(for: list)
         let status = ATOStatus.of(list, in: atoStatusRaw)
@@ -721,19 +780,7 @@ struct MacRootView: View {
                 .frame(width: Self.childGutter - 6, height: 16, alignment: .leading)
                 Text(name)
                 if !(list.children ?? []).isEmpty {
-                    Button {
-                        withAnimation(.easeInOut(duration: 0.15)) { toggleCollapsed(list.id) }
-                    } label: {
-                        LLIcon("chevron-right", size: 13)
-                            .foregroundStyle(LL.muted)
-                            .rotationEffect(.degrees(isCollapsed ? 0 : 90))
-                            // A full-height hit area: the bare glyph was too small to click, so
-                            // clicks fell through to row selection instead of collapsing.
-                            .frame(width: 22, height: 26)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(isCollapsed ? "Expand \(name)" : "Collapse \(name)")
+                    foldArrow(name, isFolded: isCollapsed) { toggleCollapsed(list.id) }
                 }
                 if list.isPinned {
                     LLIcon("pin", size: 11).foregroundStyle(LL.emberInk)
@@ -889,18 +936,22 @@ struct MacRootView: View {
 
     /// Root lists that get their own sidebar section instead of sitting in My Lists.
     static let projectsRoot = "Projects"
-    /// In this order: Human Workforce, Trainers, then Agent Workforce (the list is named "Digital Workforce").
-    static let workforceRoots = ["Human Workforce", "Trainers", "Digital Workforce"]
+    /// The staff agents' lists. It has no row: they show directly under Agent. Other code and the
+    /// worker scripts use the name.
+    static let agentsRoot = "Digital Workforce"
+    static let workforceRoots = ["Human Workforce", "Trainers", agentsRoot]
 
     private func rootList(_ name: String) -> PlannerList? {
         lists.first { $0.parent == nil && $0.name.caseInsensitiveCompare(name) == .orderedSame }
     }
 
-    /// The collapsed set the sidebar draws with. The Projects root has no row of its own (its
-    /// sub-lists are the Projects section), so it always counts as open.
+    /// The collapsed set the sidebar draws with. Projects and Digital Workforce have no row of
+    /// their own (their sub-lists show under Projects and Agent), so they always count as open.
     private var sidebarCollapsed: Set<UUID> {
         var set = collapsedLists
-        if let projects = rootList(Self.projectsRoot) { set.remove(projects.id) }
+        for name in [Self.projectsRoot, Self.agentsRoot] {
+            if let root = rootList(name) { set.remove(root.id) }
+        }
         return set
     }
 
@@ -923,27 +974,11 @@ struct MacRootView: View {
         return result
     }
 
-    /// A list row, plus (under an open Digital Workforce) the agents that have no list of their own.
-    @ViewBuilder
     private func listRows(_ row: ListHierarchy.Row, depth: Int, collapsed: Set<UUID>,
                           counts: [UUID: Int]) -> some View {
         userListRow(row.list, depth: depth,
                     isCollapsed: collapsed.contains(row.list.id),
                     count: counts[row.list.id] ?? 0)
-        if row.list.name.caseInsensitiveCompare("Digital Workforce") == .orderedSame,
-           !collapsed.contains(row.list.id) {
-            let listed = Set((row.list.children ?? []).map { $0.name.lowercased() })
-            ForEach(AgentRoster.staffIDs.filter { !listed.contains($0) }, id: \.self) { id in
-                if let agent = staffRoster[id] {
-                    let tag = SidebarSelection.digitalStaff(id)
-                    LLNavRow(selected: selection == tag, level: depth + 1) {
-                        Text(agent.fullName).padding(.leading, Self.childGutter)
-                    }
-                        .tag(tag)
-                        .accessibilityLabel("Chat with \(agent.displayName)")
-                }
-            }
-        }
     }
 
     /// `onMove` inside one section: its indices count only that section's rows, so map the

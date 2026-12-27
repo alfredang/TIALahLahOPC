@@ -33,7 +33,9 @@ final class AgentChat: ObservableObject {
     private var process: Process?
     var canStop: Bool { process?.isRunning == true }
     private var timer: Timer?
-    private var canSend: Bool { !isReplying && process?.isRunning != true }
+    /// Between sending a message and the worker's start, while the connectors open.
+    private var isOpening = false
+    private var canSend: Bool { !isReplying && !isOpening && process?.isRunning != true }
     private var historyURL: URL { root.appendingPathComponent("chats/\(agentID).json") }
 
     private init(agentID: String) {
@@ -63,6 +65,21 @@ final class AgentChat: ObservableObject {
     private func run(_ message: AgentChatMessage) {
         error = nil
         isReplying = true
+        isOpening = true
+        Task {
+            // Hermes' connectors, for this answer only.
+            let connectors = await HermesConnectors.shared.chatConfig(for: agentID)
+            isOpening = false
+            launch(message, connectors: connectors)
+        }
+    }
+
+    private func launch(_ message: AgentChatMessage, connectors: (file: URL, tokens: [String])?) {
+        func closeConnectors() {
+            guard let connectors else { return }
+            connectors.tokens.forEach(HermesConnectors.shared.close)
+            try? FileManager.default.removeItem(at: connectors.file)
+        }
         let requests = root.appendingPathComponent("chats/requests", isDirectory: true)
         let requestURL = requests.appendingPathComponent(message.id + ".json")
         do {
@@ -73,11 +90,15 @@ final class AgentChat: ObservableObject {
             let task = Process()
             task.executableURL = URL(fileURLWithPath: "/usr/bin/python3")
             task.arguments = [root.appendingPathComponent("bin/chat-agent.py").path, agentID, requestURL.path]
+            if let connectors {
+                task.environment = ProcessInfo.processInfo.environment.merging(["TIA_MCP_CONFIG": connectors.file.path, "MCP_TOOL_TIMEOUT": "900000"]) { $1 }
+            }
             // The worker saves the reply; it must not depend on an open view or stdout pipe.
             task.standardOutput = FileHandle.nullDevice
             task.standardError = FileHandle.nullDevice
             task.terminationHandler = { [weak self] task in
                 Task { @MainActor in
+                    closeConnectors()
                     guard let self else { return }
                     self.process = nil
                     self.reload()
@@ -93,6 +114,7 @@ final class AgentChat: ObservableObject {
             process = task
             try task.run()
         } catch {
+            closeConnectors()
             process = nil
             isReplying = false
             self.error = "Couldn't start this conversation: \(error.localizedDescription)"
@@ -106,11 +128,11 @@ final class AgentChat: ObservableObject {
     private func reload() {
         guard let data = try? Data(contentsOf: historyURL),
               let saved = try? JSONDecoder().decode(Conversation.self, from: data) else {
-            isReplying = process?.isRunning == true
+            isReplying = isOpening || process?.isRunning == true
             return
         }
         // Keep a just-sent message while the worker is waiting to acquire its lock.
-        if process?.isRunning == true, let pending = messages.last,
+        if isOpening || process?.isRunning == true, let pending = messages.last,
            pending.role == "user", !saved.messages.contains(where: { $0.id.lowercased() == pending.id.lowercased() }) {
             let next = saved.messages + [pending]
             if messages != next { messages = next }
@@ -118,7 +140,7 @@ final class AgentChat: ObservableObject {
             if messages != saved.messages { messages = saved.messages }
         }
         let workerAlive = saved.activePID.map { kill($0, 0) == 0 } ?? false
-        let replying = process?.isRunning == true || workerAlive
+        let replying = isOpening || process?.isRunning == true || workerAlive
         if isReplying != replying { isReplying = replying }
         if !isReplying, let index = messages.lastIndex(where: { $0.status == "pending" }) {
             messages[index].status = "failed"

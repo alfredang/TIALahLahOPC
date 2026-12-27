@@ -401,6 +401,74 @@ struct WorkforceTests {
         }
     }
 
+    /// Connectors of another app on the Mac (Hermes Agent).
+    @MainActor
+    static func localConnectors() async {
+        func hermes(_ name: String) -> WFConnector {
+            var connector = WFConnector()
+            connector.id = "hermes-\(name)"
+            connector.name = name.capitalized
+            connector.url = WFConnector.localScheme + name
+            return connector
+        }
+        let found = [hermes("tavily"), hermes("blender")]
+        var doc = makeStore().doc
+        var seen = Set<String>()
+        check(doc.link(found, seen: &seen), "local: connectors are brought in")
+        let agents = doc.members.filter(\.isAgent)
+        check(!agents.isEmpty && agents.allSatisfy { $0.connectorIds.suffix(2) == ["hermes-tavily", "hermes-blender"] }, "local: every AI agent has them")
+        check(doc.members.filter { !$0.isAgent }.allSatisfy { $0.connectorIds.isEmpty }, "local: people do not")
+        check(!doc.link(found, seen: &seen), "local: a second look changes nothing")
+        let nova = doc.members.firstIndex { $0.name == "Nova" }!
+        doc.members[nova].connectorIds.removeAll { $0 == "hermes-tavily" }
+        check(!doc.link(found, seen: &seen), "local: one the owner took from an agent stays off")
+        var hire = WFMember()
+        hire.name = "Pixel"
+        doc.members.append(hire)
+        check(doc.link([], seen: &seen) && doc.members.last!.connectorIds.count == 2, "local: a new agent gets them")
+        doc.connectors.removeAll { $0.id == "hermes-blender" }
+        for index in doc.members.indices { doc.members[index].connectorIds.removeAll { $0 == "hermes-blender" } }
+        check(!doc.link(found, seen: &seen) && !doc.connectors.contains { $0.id == "hermes-blender" }, "local: a deleted connector stays deleted")
+        check(doc.link(found, seen: &seen, restore: true) && doc.members.last!.connectorIds.contains("hermes-blender"), "local: reading Hermes again brings it back for the agents")
+        check(!doc.members[nova].connectorIds.contains("hermes-tavily"), "local: and leaves the owner's other choices alone")
+        equal(try? WorkforceDoc(json: doc.json).connectors.map(\.url), doc.connectors.map(\.url), "local: the address survives the team file")
+
+        // A run opens it under the agent's name, uses it, and closes it; without the other app it says so.
+        final class Door: WFLocalConnectors {
+            var opened: [String] = [], closed: [String] = []
+            func open(_ connector: WFConnector, for member: String) async throws -> (url: String, token: String) {
+                opened.append("\(connector.name) for \(member)")
+                return ("http://127.0.0.1:1/mcp", "t\(opened.count)")
+            }
+            func close(_ token: String) { closed.append(token) }
+        }
+        final class Runner: WFExternalRunner {
+            var got: [(connector: WFConnector, token: String)] = []
+            func canRun(_ member: WFMember) -> Bool { true }
+            func run(member: WFMember, system: String, input: String, tools: [WFToolSpec], connectors: [(connector: WFConnector, token: String)],
+                     callTool: @escaping @MainActor (WFToolCall) async -> WFToolResult) async throws -> String {
+                got = connectors
+                return "ok"
+            }
+        }
+        let store = makeStore()
+        store.settings.consented = true
+        var again = Set<String>()
+        store.update { _ = $0.link(found, seen: &again) }
+        var member = store.doc.members.first { $0.name == "Nova" }!
+        member.runner = "claude-code"
+        let engine = WorkforceEngine(store: store, http: FakeHTTP())
+        let door = Door(), runner = Runner()
+        engine.externalRunners = [.claudeCode: runner]
+        let alone = await engine.run(member, input: "x", origin: "task")
+        check(alone.output == "ok" && runner.got.allSatisfy { !$0.connector.isLocal } && alone.steps.filter { $0.title.contains("not available") }.count == 2, "local: without Hermes the run goes on and says what is missing")
+        engine.localConnectors = door
+        _ = await engine.run(member, input: "x", origin: "task")
+        equal(door.opened, ["Tavily for Nova", "Blender for Nova"], "local: opened for the agent that runs")
+        equal(runner.got.filter { $0.token.hasPrefix("t") }.map(\.connector.url), ["http://127.0.0.1:1/mcp", "http://127.0.0.1:1/mcp"], "local: the runner gets the address on this device")
+        equal(door.closed, ["t1", "t2"], "local: closed when the run ends")
+    }
+
     /// 4.6: groups, scheduled jobs in one list, and agents on a subscription.
     @MainActor
     static func version46() async {
@@ -554,6 +622,7 @@ struct WorkforceTests {
         await version41()
         await version42()
         await version46()
+        await localConnectors()
         live()
         chartDrops()
         cardDrops()

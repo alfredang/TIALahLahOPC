@@ -136,7 +136,8 @@ final class WFMCPClient {
     /// Runs a tool. Returns its text and whether the server marked it as an error.
     func callTool(_ name: String, arguments: JSONValue) async throws -> (text: String, isError: Bool) {
         try await initialize()
-        let result = try await call("tools/call", ["name": .string(name), "arguments": arguments])
+        // On this device the answer may wait for the owner to allow it.
+        let result = try await call("tools/call", ["name": .string(name), "arguments": arguments], timeout: url.host == "127.0.0.1" ? 900 : 120)
         let parts = (result["content"].arrayValue ?? []).map { item -> String in
             if item["type"].stringValue == "text" { return item["text"].stringValue ?? "" }
             return "[\(item["type"].stringValue ?? "other") content]"

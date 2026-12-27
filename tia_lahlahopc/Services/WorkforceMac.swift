@@ -230,7 +230,8 @@ final class WFClaudeCodeRunner: WFExternalRunner {
         let arguments = WFClaudeCodeRunner.arguments(system: prompt, model: member.model.provider == "anthropic" ? member.model.model : "",
                                                      configPath: config.path, servers: servers.keys.sorted(),
                                                      fullAccess: store.settings.claudeCodeFullAccess)
-        let output = try await WFCommandLine.run("claude", arguments: arguments, input: input)
+        // A hand-over to another agent, or a question to the owner, can take minutes.
+        let output = try await WFCommandLine.run("claude", arguments: arguments, input: input, environment: ["MCP_TOOL_TIMEOUT": "900000"])
         guard let json = try? JSONValue.parse(output.stdout), json.objectValue != nil else {
             let detail = output.stderr.trimmingCharacters(in: .whitespacesAndNewlines)
             if detail.lowercased().contains("not found") || output.code == 127 {
@@ -275,6 +276,8 @@ final class WFCodexRunner: WFExternalRunner {
         for server in servers {
             let key = "mcp_servers.\(server.name)"
             arguments += ["-c", "\(key).url=\(toml(server.url))", "-c", #"\#(key).default_tools_approval_mode="approve""#]
+            // A hand-over to another agent, or a question to the owner, can take minutes.
+            arguments += ["-c", "\(key).tool_timeout_sec=900"]
             if let variable = server.tokenVariable { arguments += ["-c", "\(key).bearer_token_env_var=\(toml(variable))"] }
         }
         return arguments + ["-"]
@@ -402,6 +405,8 @@ final class WorkforceMacSupport {
         started = true
         let workforce = Workforce.shared
         workforce.engine.externalRunners = [.claudeCode: WFClaudeCodeRunner(store: workforce.store), .codex: WFCodexRunner(store: workforce.store)]
+        workforce.engine.localConnectors = HermesConnectors.shared
+        HermesConnectors.shared.start()
         workforce.engine.linkedPrompt = { member in
             guard let name = member.claudeAgent else { return nil }
             return AgentRoster.load()[name]?.instructions
@@ -423,6 +428,7 @@ final class WorkforceMacSupport {
         rosterLoop = Task { @MainActor [weak self] in
             while !Task.isCancelled {
                 self?.mirrorRoster()
+                HermesConnectors.shared.link()
                 try? await Task.sleep(for: .seconds(900))
             }
         }
@@ -627,6 +633,13 @@ extension WorkforceMacSupport {
                     store.secrets.setSecret("self-test-secret", for: WFSecretKey.webhook(hook.id))
                 }
                 try? store.save(member)
+            }
+
+            if UserDefaults.standard.bool(forKey: "hermesTest") {
+                report["hermes"] = await HermesConnectors.shared.selfTest()
+                report["finished"] = true
+                NSApp.terminate(nil)
+                return
             }
 
             // 1. A public MCP server, straight through the connector client.

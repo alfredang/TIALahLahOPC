@@ -26,7 +26,7 @@ struct WFSetupView: View {
                 Section {
                     ForEach(doc.connectors) { connector in
                         Button { editingConnector = connector } label: {
-                            WFSetupRow(title: connector.name.isEmpty ? "Connector" : connector.name, detail: connector.url, off: !connector.enabled)
+                            WFSetupRow(title: connector.name.isEmpty ? "Connector" : connector.name, detail: connector.place, off: !connector.enabled)
                         }
                         .buttonStyle(.plain)
                     }

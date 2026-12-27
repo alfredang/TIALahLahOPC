@@ -20,8 +20,8 @@ packages:
 
 settings:
   base:
-    MARKETING_VERSION: "4.6"
-    CURRENT_PROJECT_VERSION: "81"
+    MARKETING_VERSION: "4.7"
+    CURRENT_PROJECT_VERSION: "82"
     SWIFT_VERSION: "5.0"
     DEVELOPMENT_TEAM: GU9WTSTX9M
     CODE_SIGN_STYLE: Automatic
@@ -37,6 +37,8 @@ targets:
       - path: Views
       - path: Fonts
       - path: Assets.xcassets
+      - path: Resources
+        buildPhase: resources
       # Shared with the iPhone and iPad app. A change here changes both apps.
       - path: ../PlannerApp/Models
       - path: ../PlannerApp/Services

@@ -1,5 +1,13 @@
 # Changelog
 
+## [Mac 4.6.0] — 2026-12-27
+
+Mac and Windows, the same app. iPhone, iPad and Android are unchanged.
+
+- **Human** and **Agent** have their own pages under Workforce, with groups such as Staff and Trainer. Both fold in the sidebar
+- **Plugins** holds Connectors and Skills
+- **Planner** is now **Schedules**, with **Scheduled jobs** for your agents above Appointments
+
 ## [Mac 4.5.0] — 2026-12-27
 
 Mac and Windows, the same app. iPhone, iPad and Android are unchanged.
