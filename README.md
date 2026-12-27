@@ -4,7 +4,7 @@
 and people**: build the team, draw the org chart, set up each agent (name, role, instructions,
 manager, tools, skills, model, schedules, webhooks) and hand out work in three ways — **Hub and
 Spoke**, **Kanban** or **A2A**. The same app keeps your **to-dos, appointments, calendar and
-projects**, by voice or touch, synced across your iPhone, iPad and Mac through your private iCloud.
+projects**. On iPhone and iPad they sync through your private iCloud.
 
 Formerly LahLah OPC and Tertiary Planner. Your tasks, appointments and lists are unchanged.
 
@@ -27,17 +27,22 @@ Formerly LahLah OPC and Tertiary Planner. Your tasks, appointments and lists are
 | Platform | Get it | Source |
 |---|---|---|
 | iPhone / iPad | [App Store](https://apps.apple.com/app/id6785397240) (version 4.0; 4.2 is in App Review since 27 Dec 2026) | this repo (`PlannerApp/`) |
-| Mac | [LahLah-OPC.dmg](https://github.com/alfredang/lahlahopc/releases/latest/download/LahLah-OPC.dmg): open it and drag the app onto **Applications** (signed and notarized, no App Store needed) | this repo (`PlannerAppMac/`) |
+| Mac | [LahLah-OPC.dmg](https://github.com/alfredang/lahlahopc/releases/latest/download/LahLah-OPC.dmg): macOS 13 or newer, Apple silicon and Intel. Open it and drag the app onto **Applications** (signed and notarized). The same app as on Windows | [lahlahopc_windows](https://github.com/alfredang/lahlahopc_windows) |
 | Windows | [LahLah-OPC-Setup.exe](https://github.com/alfredang/lahlahopc_windows/releases/latest/download/LahLah-OPC-Setup.exe) (unsigned: Windows SmartScreen asks you to confirm) | [lahlahopc_windows](https://github.com/alfredang/lahlahopc_windows) |
 | Android | [Google Play](https://play.google.com/store/apps/details?id=com.tertiaryinfotech.tertiaryplannerapp) | [lahlahopc_android](https://github.com/alfredang/lahlahopc_android) |
 
-The iPhone, iPad and Mac apps share one private iCloud database. A team moves to Windows or
-Android as a file (**Workforce ▸ Settings ▸ Export**): all four apps read the same
-`workforce.json` ([format](docs/WORKFORCE-SPEC.md)).
+**On a Mac with version 4.2 or older?** Since 4.3.1 the Mac download is the same app as on Windows. It keeps its
+data in a new place and does not sync with iCloud, so export your team from the old app first:
+[how to move](https://github.com/alfredang/lahlahopc_windows#moving-from-the-earlier-mac-app).
 
-## Key features (Mac and Windows 4.2)
+The iPhone and iPad apps share one private iCloud database. A team moves between devices as a file
+(**Settings ▸ Export team file**): all the apps read the same `workforce.json` ([format](docs/WORKFORCE-SPEC.md)).
 
-- **Org chart**: add members, set who reports to whom and pick the coordinator.
+## Key features (Mac and Windows 4.3)
+
+- **Live team view**: watch the agents work, hand tasks to each other and finish, step by step.
+- **Org chart** you build by dragging, with as many layers as you like: add members, draw the lines and
+  give out connectors on the chart.
 - **People and AI agents, or AI agents only**: start a company with you as the CEO at the top, or
   with an AI Chief of Staff at the top.
 - **Projects and tasks**: to-dos, appointments and pages grouped by project, which agents can read
@@ -60,8 +65,7 @@ Android as a file (**Workforce ▸ Settings ▸ Export**): all four apps read th
 
 ### Start a company in five minutes
 
-1. Install the app (Mac DMG or Windows EXE above) and open **Team & Agents** (Mac) or
-   **Workforce** (Windows).
+1. Install the app (Mac DMG or Windows EXE above) and open **Work**.
 2. Choose a start: **people and AI agents**, **AI agents only**, or **Load a sample company**
    (Sunrise Bakes, a made-up home bakery with a team, a skill, a connector, a schedule and three
    board cards). The sample is only offered while the team is empty, and it adds planner items
@@ -76,7 +80,7 @@ Android as a file (**Workforce ▸ Settings ▸ Export**): all four apps read th
 
 ![LahLah OPC — org chart, team and work on iPhone](docs/workforce.png)
 
-![LahLah OPC for Mac — month calendar with appointments written into each day](screenshot.png)
+![LahLah OPC for Mac and Windows — the live team at work: one agent writes while the others wait or are done](docs/live-team.png)
 
 ## AI Workforce
 
@@ -246,13 +250,10 @@ Android as a file (**Workforce ▸ Settings ▸ Export**): all four apps read th
   across iPhone, iPad and Mac, with a live sync status, last-sync time and **Sync Now** in
   Settings, plus a refresh button on the iPhone Calendar and report pages and pull-to-refresh
   on the Tasks, Schedule and Updates pages. The Schedule tab shows when the phone last synced, so stale data is easy to spot.
-- 🖥 **macOS desktop edition** — a two-column Mac app that opens on the **Calendar**. The sidebar is grouped
-  into sections: **Strategy** (Updates, Goals, Ideas), **Workforce** (Team & Agents, Human Workforce, Trainers,
-  Agent Workforce, Agent Jobs, Hermes Agent), **Schedule** (Today, Appointments, Calendar),
-  **Projects** (each project folder), **Tasks** (To-Do, Pinned), **Content**
-  (Pages), **Logs**, then your own lists; the item list with the capture bar is on the right. Distributed as a
-  [DMG](https://github.com/alfredang/lahlahopc/releases/latest/download/LahLah-OPC.dmg); build it
-  yourself with `./scripts/build-macos-dmg.sh`.
+- 🖥 **LahLah OPC for Mac and Windows** — one app, the same on both, with the team, the live view of the work, the
+  org chart and the planner. Its source and notes are in
+  [lahlahopc_windows](https://github.com/alfredang/lahlahopc_windows). `PlannerAppMac/` here is the earlier native Mac
+  app; it is no longer offered for download, and the Mac notes below are about it.
 - 💚 **WhatsApp digests (Mac)** — today's appointments at 8 am and tomorrow's at 3 pm (times
   adjustable), sent automatically through the Hermes WhatsApp bridge or opened in WhatsApp
   for you to send. Set the recipient number in Settings — none is built in.

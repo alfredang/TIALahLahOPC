@@ -1,5 +1,11 @@
 # Changelog
 
+## [Mac 4.3.1] — 2026-12-27
+
+- The Mac download is now the same app as on Windows, with the live team view and the org chart you build by dragging. Its source is in [lahlahopc_windows](https://github.com/alfredang/lahlahopc_windows)
+- It keeps its data in a new place and does not sync with iCloud. Coming from 4.2 or older? [Export your team first](https://github.com/alfredang/lahlahopc_windows#moving-from-the-earlier-mac-app)
+- The version is shown at the bottom of the sidebar
+
 ## [4.2, Mac build 76] — 2026-12-27
 
 Mac only. The iPhone, iPad, Windows and Android apps are unchanged.
