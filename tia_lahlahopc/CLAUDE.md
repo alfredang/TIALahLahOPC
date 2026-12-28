@@ -71,7 +71,7 @@ the workspace `memory/` folder.
   use it, not `.font(.caption)`, in views the Mac compiles (it is the system font on iPhone).
   Buttons and switches: `llButton()`, `LLSegmented`. Icons: `swift scripts/icon/make_icon.swift`.
 - Bundle id `com.tertiaryinfotech.plannerapp` (same as iOS), team `GU9WTSTX9M`, macOS 14+.
-- Mac overrides `CURRENT_PROJECT_VERSION` (currently "87") and `MARKETING_VERSION` ("4.11")
+- Mac overrides `CURRENT_PROJECT_VERSION` (currently "88") and `MARKETING_VERSION` ("4.12")
   separately from the iOS base values.
 - SwiftTerm is pinned `exactVersion: 1.11.2` — 1.12+ needs the Xcode Metal toolchain. Don't bump.
 
@@ -378,3 +378,25 @@ open "build/mac-dev/Build/Products/Debug/TIA LahLah OPC.app" --args -debugSideba
   everything else is collapsed, so newly synced lists start shut; launch clears it). Chevrons
   and row clicks are an accordion — opening a list folds its open siblings. Build the rows passed to
   `ListHierarchy.applyMove` with the same `collapsed:` set the sidebar shows, or indices misalign.
+
+## 4.12: projects, memory in four levels, CEO Update, avatars, steps and the team in motion
+Built from spec sections 20 to 24 (`docs/WORKFORCE-SPEC.md`), the same text LahLah OPC is built from.
+- **Sidebar.** Company {Company profile, CEO Update, Memory, CEO Notes}; Work {Projects, Tasks}; Workforce {Org chart, Teams,
+  Human, Agent}. Goals are a part of the Company page (`WFGoalsSection`); "CEO Notes" is the planner's ideas under a new name.
+- **Memory** (`WFMemoryView.swift`): company, project, team and agent. Keeper strings: a member id, `team:<id>`, `project:<id>`.
+  Instructions are always in the prompt; of the notes only the newest five per level, the rest through `memory_read` and `recall`.
+- **Projects**: `WFProject` in the team file; a task, a card and a job (`MacJob.projectId`) belong to at most one. A job's run
+  gets the project through `engine.run(..., project:)`. The job editor and `planner://jobadd|jobset?project=` set it.
+- **CEO Update** (`MacUpdatesPane`): agents' answers (`WFUpdate.all`) merged with the report pages.
+- **Avatars** (`PlannerApp/Workforce/WorkforceFaces.swift`, shared with the phone): `WFFace`, `doc.face(of:)`, `WFFaceView`,
+  `WFAvatar`, `WFAvatarPicker`, `WFPhoto` (160 by 160 JPEG, at most 30 000 bytes, a data URL in `member.photo`). A photo is never
+  in a prompt.
+- **Executions** (`WFExecutionView`): the table and the step boxes come from `WFLive.steps` and `WFLive.standing`.
+- **Live team** (`WFLiveFloor`): `WFLive.shape` picks the org chart (everyone), a ring (hub), a circle (A2A) or the board
+  (Kanban); `WFRun.mode` records how the task was run.
+- **Chat panel**: a message typed while Claude Code works is written to its open input at once (`PanelChatTurn.owed`); Codex
+  gets it as the next turn.
+- **Jobs from the chat panel**: `planner://jobs|jobadd|jobset|jobrun`. A job with full access, a program or its own allow list
+  cannot be changed that way.
+- Pictures of the pages on sample data: `-seedSampleData -workforceStarterTeam YES` (adds three sample tasks),
+  `-debugExecOpen YES`, `-debugMode a2a`.

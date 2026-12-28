@@ -54,7 +54,11 @@ struct WFLiveTeamView: View {
                     Button { workforce.engine.stop(top.id) } label: { Label("Stop", systemImage: "stop.fill") }.llButton()
                 }
             }
-            WFLiveFloor(tree: tree, top: top) { chosen = $0 }
+            if WFLive.shape(of: top, in: workforce.store.doc).shape == .board {
+                WFBoardView(team: top?.teamId)
+            } else {
+                WFLiveFloor(tree: tree, top: top) { chosen = $0 }
+            }
             if let top, let open {
                 WFFlowView(top: top, now: now, open: open.id) { chosen = $0 }
                 if width < 640 {
@@ -198,16 +202,33 @@ private struct WFLiveFloor: View {
 
     var body: some View {
         let doc = workforce.store.doc, runs = workforce.store.runs
-        let plan = WFLive.floorPlan(doc.members, shown: WFLive.onFloor(doc, involved: Set(tree.map(\.memberId))))
-        let slot = max(Self.slot, min(230, width / CGFloat(max(1, plan.slots))))
-        let inner = max(width, slot * CGFloat(plan.slots)), left = (inner - slot * CGFloat(plan.slots)) / 2
-        let height = Self.head + CGFloat(plan.layers) * Self.row
-        let at = Dictionary(uniqueKeysWithValues: plan.spots.map { ($0.memberId, CGPoint(x: left + $0.x * slot, y: Self.head + CGFloat($0.layer) * Self.row)) })
+        let (shape, team) = WFLive.shape(of: top, in: doc)
+        let plan = shape == .chart ? WFLive.floorPlan(doc.members, shown: WFLive.onFloor(doc, involved: Set(tree.map(\.memberId)))) : WFFloorPlan()
+        // A ring or a circle: the team's members, and whoever else took part.
+        var seenIDs = Set<String>()
+        let circled = shape == .chart ? [] : (team.memberIds + tree.map(\.memberId)).filter { doc.member($0) != nil && seenIDs.insert($0).inserted }
+        let lead: String? = if case .ring(let id) = shape { id } else { nil }
+        let unit = WFLive.ring(circled, lead: lead)
+        let radius = max(150, min(300, CGFloat(circled.count) * 96 / (2 * .pi)))
+        let slot = shape == .chart ? max(Self.slot, min(230, width / CGFloat(max(1, plan.slots)))) : 132
+        let inner = shape == .chart ? max(width, slot * CGFloat(plan.slots)) : max(width, 2 * radius + 300)
+        let left = (inner - slot * CGFloat(plan.slots)) / 2
+        let height = shape == .chart ? Self.head + CGFloat(plan.layers) * Self.row : 2 * radius + Self.row + Self.head
+        let at: [String: CGPoint] = shape == .chart
+            ? Dictionary(uniqueKeysWithValues: plan.spots.map { ($0.memberId, CGPoint(x: left + $0.x * slot, y: Self.head + CGFloat($0.layer) * Self.row)) })
+            : unit.mapValues { CGPoint(x: inner / 2 + $0.x * radius, y: Self.head + radius + $0.y * radius) }
+        let quiet: [(String, String)] = shape == .chart ? plan.spots.compactMap { spot in spot.managerId.map { ($0, spot.memberId) } }
+            : lead.map { lead in circled.filter { $0 != lead }.map { (lead, $0) } } ?? []
+        let standing = shape == .chart ? plan.spots.map(\.memberId) : circled
         ScrollView(.horizontal) {
             ZStack(alignment: .topLeading) {
-                wires(plan, at)
-                ForEach(plan.spots, id: \.memberId) { spot in
-                    if let member = doc.member(spot.memberId), let point = at[spot.memberId] {
+                if shape == .circle {
+                    Circle().strokeBorder(LL.hairlineStrong, style: StrokeStyle(lineWidth: 2, dash: [4, 6]))
+                        .frame(width: 2 * radius, height: 2 * radius).position(x: inner / 2, y: Self.head + radius + Self.mid)
+                }
+                wires(quiet, at, chart: shape == .chart)
+                ForEach(standing, id: \.self) { id in
+                    if let member = doc.member(id), let point = at[id] {
                         figure(member, WFLive.status(of: member.id, tree: tree, runs: runs), doc)
                             .frame(width: min(slot - 4, 150))
                             .overlay(alignment: .top) { bubble(member, runs, beside: point.x + 220 < inner) }
@@ -237,9 +258,9 @@ private struct WFLiveFloor: View {
     }
 
     /// The org chart's lines, plus any two members who talked without being next to each other on it.
-    private func wires(_ plan: WFFloorPlan, _ at: [String: CGPoint]) -> some View {
+    private func wires(_ quiet: [(String, String)], _ at: [String: CGPoint], chart: Bool) -> some View {
         var lines: [String: Wire] = [:]
-        for spot in plan.spots { if let manager = spot.managerId { lines["\(manager)>\(spot.memberId)"] = Wire(from: manager, to: spot.memberId) } }
+        for (from, to) in quiet { lines["\(from)>\(to)"] = Wire(from: from, to: to) }
         for run in tree {
             guard let from = tree.first(where: { $0.id == run.parentRunId })?.memberId, from != run.memberId, at[from] != nil, at[run.memberId] != nil else { continue }
             let back = "\(run.memberId)>\(from)", key = lines[back] == nil ? "\(from)>\(run.memberId)" : back
@@ -270,7 +291,7 @@ private struct WFLiveFloor: View {
                                    style: wire.state == .quiet ? StrokeStyle(lineWidth: 2, dash: [4, 6]) : StrokeStyle(lineWidth: 3, dash: wire.state == .on ? [8, 8] : [], dashPhase: phase))
                     guard wire.state != .quiet else { continue }
                     // An arrowhead pointing where the work or the answer goes, just under the upper one's name.
-                    let drop = abs(end.y - start.y), below = drop < Self.row / 2 ? 0.5 : (Self.row - Self.mid - 10) / drop
+                    let drop = abs(end.y - start.y), below = !chart || drop < Self.row / 2 ? 0.5 : (Self.row - Self.mid - 10) / drop
                     let part = start.y <= end.y ? below : 1 - below
                     var head = context
                     head.translateBy(x: start.x + (end.x - start.x) * part, y: start.y + (end.y - start.y) * part)
@@ -315,7 +336,7 @@ private struct WFLiveFloor: View {
         return Button { if let mine { pick(mine.id) } } label: {
             VStack(spacing: 1) {
                 Group {
-                    if member.isAgent { WFRobotView(index: doc.members.firstIndex { $0.id == member.id } ?? 0, state: status.state) } else { WFPersonView() }
+                    WFFaceView(member, in: doc, state: status.state, still: false)
                 }
                 .frame(width: 66, height: 66)
                 .overlay(alignment: .bottomTrailing) {

@@ -27,6 +27,8 @@ struct MacJob: Codable, Equatable, Identifiable {
     /// A run that starts later than this after its time is left out.
     var lateMinutes: Int?
     var tellsPhone: Bool?
+    /// The project this job belongs to: its runs read and add to that project's memory.
+    var projectId: String?
     /// Shown under the job, such as why it is off.
     var note: String?
 
@@ -182,6 +184,14 @@ final class MacJobs {
         return lines
     }
 
+    /// What the programs had to tell, for CEO Update.
+    var updates: [WFUpdate] {
+        entries.filter { !$0.text.isEmpty }.map { entry in
+            WFUpdate(id: entry.id, at: entry.at.addingTimeInterval(Double(entry.seconds)), name: Self.logName,
+                     title: jobs.first { $0.id == entry.job }?.name ?? entry.job, text: entry.text, failed: entry.failed, kind: .report)
+        }
+    }
+
     // MARK: Running
 
     /// Due when a run was owed since the last one. After a sleep only the latest one counts, and only
@@ -310,7 +320,7 @@ final class MacJobs {
                                   allow: (job.allow ?? []) + ["Edit(/\(notes.path))"], fullAccess: job.fullAccess == true,
                                   minutes: job.minutes)
         let text = input
-        let run = await Self.$access.withValue(access) { await engine.run(member, input: text, origin: "job") }
+        let run = await Self.$access.withValue(access) { await engine.run(member, input: text, origin: "job", project: job.projectId) }
         guard run.status == .succeeded else {
             if Task.isCancelled { throw CancellationError() }
             throw WFRunError.message(run.error)

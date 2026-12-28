@@ -748,6 +748,34 @@ struct WFClaudeAgentImportView: View {
 extension WorkforceMacSupport {
     func runSelfTestIfRequested() {
         NSLog("WF-SELFTEST demo=%d path=%@", Workforce.isDemo ? 1 : 0, UserDefaults.standard.string(forKey: "workforceSelfTest") ?? "none")
+        // `-workforceStarterTeam YES` on sample data: the starter team, for pictures of the pages.
+        if Workforce.isDemo, UserDefaults.standard.bool(forKey: "workforceStarterTeam") {
+            let store = Workforce.shared.store
+            store.createStarterTeam()
+            // Three tasks to look at: one done with a hand-over, one that failed, one still running.
+            let agents = store.doc.members.filter(\.isAgent)
+            if agents.count >= 3, store.runs.isEmpty {
+                func run(_ member: WFMember, _ input: String, _ ago: Double, parent: WFRun? = nil) -> WFRun {
+                    var run = WFRun()
+                    (run.memberId, run.memberName, run.input, run.startedAt, run.parentRunId) = (member.id, member.name, input, Date().addingTimeInterval(-ago), parent?.id)
+                    return run
+                }
+                var done = run(agents[0], "Plan the launch of the Gula Melaka cold brew", 900)
+                var part = run(agents[2], "Find three places for a tasting", 840, parent: done)
+                part.steps = [WFRunStep(kind: .tool, title: "search"), WFRunStep(kind: .tool, title: "read")]
+                (part.status, part.output, part.endedAt) = (.succeeded, "Three places, with prices.", Date().addingTimeInterval(-700))
+                done.steps = [WFRunStep(kind: .handoff, title: "Asked \(agents[2].name)")]
+                (done.status, done.output, done.endedAt) = (.succeeded, "The plan, in five steps.", Date().addingTimeInterval(-640))
+                var failed = run(agents[1], "Compare our prices with two other coffee chains", 500)
+                (failed.status, failed.error, failed.endedAt) = (.failed, "The search tool did not answer.", Date().addingTimeInterval(-470))
+                var going = run(agents[0], "Write this week's update for the team", 95)
+                going.teamId = store.doc.allTeams.first { !$0.isEveryone }?.id
+                going.mode = UserDefaults.standard.string(forKey: "debugMode")
+                var waiting = run(agents[3 % agents.count], "List what each shop sold this week", 60, parent: going)
+                waiting.steps = [WFRunStep(kind: .tool, title: "read")]
+                for one in [done, part, failed, going, waiting] { store.record(one) }
+            }
+        }
         guard Workforce.isDemo, let path = UserDefaults.standard.string(forKey: "workforceSelfTest") else { return }
         Task { @MainActor in
             var report: [String: JSONValue] = [:] {
@@ -780,6 +808,12 @@ extension WorkforceMacSupport {
                 report["jobs"] = if let place = defaults.string(forKey: "jobPlace") {
                     await MacJobs.dryRun(place, ids: (defaults.string(forKey: "jobIds") ?? "").components(separatedBy: ","))
                 } else { await MacJobs.selfTest() }
+                report["finished"] = true
+                NSApp.terminate(nil)
+                return
+            }
+            if UserDefaults.standard.bool(forKey: "panelChatTest") {
+                report["panelChat"] = await PanelChat.selfTest()
                 report["finished"] = true
                 NSApp.terminate(nil)
                 return

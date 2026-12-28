@@ -21,6 +21,8 @@ enum PanelChatEvent: Equatable {
     case text(String)
     /// The agent is using a tool: one short line for the activity list.
     case step(String)
+    /// Claude Code has taken in a message it was given (it prints each one back).
+    case heard
     case done(ok: Bool, error: String?)
 }
 
@@ -40,6 +42,21 @@ struct PanelChatTurn {
     var messages: [PanelChatMessage]
     var session: String?
     var finished = false
+    /// Messages given to the agent that it has not taken in yet.
+    var owed = 0
+
+    /// A message sent while the agent works: what it wrote so far is closed, and the reply goes on below.
+    mutating func add(_ text: String) {
+        close()
+        messages.append(PanelChatMessage(role: .user, text: text))
+        messages.append(PanelChatMessage(role: .agent, text: "", live: true))
+        owed += 1
+    }
+
+    private mutating func close() {
+        for index in messages.indices { messages[index].live = false }
+        messages.removeAll { $0.role == .agent && $0.text.trimmed.isEmpty && $0.steps.isEmpty }
+    }
 
     /// Folds one event into the turn.
     mutating func apply(_ event: PanelChatEvent) {
@@ -47,9 +64,17 @@ struct PanelChatTurn {
         switch event {
         case .session(let id):
             session = id
+        case .heard:
+            owed = max(0, owed - 1)
         case .done(let ok, let error):
-            for index in messages.indices { messages[index].live = false }
-            messages.removeAll { $0.role == .agent && $0.text.trimmed.isEmpty && $0.steps.isEmpty }
+            // A message that came in just as the reply ended gets its own reply next.
+            if ok, owed > 0 {
+                if let last = messages.indices.last, messages[last].role == .agent, !messages[last].text.trimmed.isEmpty || !messages[last].steps.isEmpty {
+                    messages[last].live = false
+                }
+                return
+            }
+            close()
             if !ok { messages.append(PanelChatMessage(role: .error, text: error ?? "The agent stopped with an error.")) }
             finished = true
         case .delta(let text):
@@ -103,6 +128,10 @@ enum PanelChatStream {
                     return nil
                 }
             }
+        case "user":
+            // Its own tool results come as "user" too; only a typed message has a text block.
+            let content = (m["message"] as? [String: Any])?["content"] as? [[String: Any]] ?? []
+            return content.contains { $0["type"] as? String == "text" } ? [.heard] : []
         case "result":
             var out: [PanelChatEvent] = session.map { [.session($0)] } ?? []
             let subtype = m["subtype"] as? String ?? ""
@@ -178,7 +207,9 @@ enum PanelChatStream {
         // A session id that could be read as a flag is dropped (a new conversation instead).
         let session = session.flatMap { valid($0) ? $0 : nil }
         if claude {
-            var a = ["-p", "--verbose", "--output-format", "stream-json", "--include-partial-messages"]
+            // Messages go in as JSON lines for as long as it works, so more can follow the first.
+            var a = ["-p", "--verbose", "--output-format", "stream-json", "--include-partial-messages",
+                     "--input-format", "stream-json", "--replay-user-messages"]
             a += access == .full
                 ? ["--permission-mode", "bypassPermissions"]
                 : ["--permission-mode", "default", "--strict-mcp-config", "--tools", "Read,Glob,Grep",
@@ -196,6 +227,12 @@ enum PanelChatStream {
         a += ["-c", "sandbox_mode=\"\(access == .full ? "danger-full-access" : "read-only")\"",
               "-c", "approval_policy=\"never\"", "-"]
         return a
+    }
+
+    /// One message as the line Claude Code reads (`--input-format stream-json`).
+    static func line(_ text: String) -> String {
+        let message: [String: Any] = ["type": "user", "message": ["role": "user", "content": [["type": "text", "text": text]]]]
+        return String(decoding: (try? JSONSerialization.data(withJSONObject: message)) ?? Data(), as: UTF8.self) + "\n"
     }
 
     static func failure(_ stderr: String, code: Int32) -> String {

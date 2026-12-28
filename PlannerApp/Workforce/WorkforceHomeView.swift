@@ -136,18 +136,19 @@ struct WFAvatar: View {
     var size: CGFloat = 34
 
     var body: some View {
+        let face = Workforce.shared.store.doc.face(of: member)
         ZStack {
-            Circle().fill(member.isAgent ? Theme.accent.opacity(0.18) : Theme.secondaryText.opacity(0.16))
-            if member.isAgent {
-                Text(member.initials).font(.ll(size: size * 0.38, weight: .bold)).foregroundStyle(Theme.accent)
-            } else {
-                Image(systemName: "person.fill").font(.system(size: size * 0.42)).foregroundStyle(Theme.secondaryText)
-            }
+            if case .robot = face { Circle().fill(Theme.accent.opacity(0.12)) }
+            WFFaceView(face: face, headOnly: true).padding(face.isRobot ? size * 0.12 : 0)
         }
         .frame(width: size, height: size)
         .opacity(member.enabled ? 1 : 0.45)
         .accessibilityHidden(true)
     }
+}
+
+extension WFFace {
+    var isRobot: Bool { if case .robot = self { true } else { false } }
 }
 
 extension WFCardStatus {
@@ -300,7 +301,12 @@ struct WFCardTile: View {
                 .lineLimit(3)
             HStack(spacing: 6) {
                 if let assignee = doc.member(card.assigneeId) {
-                    WFAvatar(member: assignee, size: 18)
+                    // The agent that is working on the card types at its desk.
+                    if card.status == .running, assignee.isAgent {
+                        WFFaceView(assignee, in: doc, state: .thinking, still: false).frame(width: 34, height: 34)
+                    } else {
+                        WFAvatar(member: assignee, size: 22)
+                    }
                     Text(assignee.displayName).font(.ll(.caption)).foregroundStyle(Theme.secondaryText)
                 } else {
                     Text("Unassigned").font(.ll(.caption)).foregroundStyle(Theme.faintText)

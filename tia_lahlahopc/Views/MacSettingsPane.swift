@@ -259,7 +259,7 @@ struct MacSettingsPane: View {
                     }
                 }
             if !backupNote.isEmpty { note(backupNote) }
-            note("To-dos, appointments, pages, goals, ideas and lists, archived ones included, in one file. The file is not encrypted. Restoring only adds what is missing: it never changes or deletes anything.")
+            note("To-dos, appointments, pages, goals, CEO notes and lists, archived ones included, in one file. The file is not encrypted. Restoring only adds what is missing: it never changes or deletes anything.")
         }
     }
 

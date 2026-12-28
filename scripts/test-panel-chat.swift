@@ -25,6 +25,28 @@ struct PanelChatTests {
         check(turn.messages.last?.steps == ["Updating your plan: add"], "plan step: \(turn.messages.last?.steps ?? [])")
         check(!turn.messages.contains { $0.live }, "nothing left live")
 
+        // A message sent while Claude Code works: it is taken in and the same turn goes on.
+        var steered = PanelChatTurn(messages: [PanelChatMessage(role: .user, text: "tidy up"), PanelChatMessage(role: .agent, text: "", live: true)], owed: 1)
+        let heard = #"{"type":"user","message":{"role":"user","content":[{"type":"text","text":"x"}]}}"#
+        let toolResult = #"{"type":"user","message":{"role":"user","content":[{"type":"tool_result","content":"ok"}]}}"#
+        let result = #"{"type":"result","subtype":"success","session_id":"abc-1"}"#
+        check(PanelChatStream.claude(heard) == [.heard] && PanelChatStream.claude(toolResult).isEmpty, "a typed message is heard, a tool result is not")
+        PanelChatStream.claude(heard).forEach { steered.apply($0) }
+        steered.apply(.step("Reading a file"))
+        steered.add("and send it at 9")
+        check(steered.owed == 1 && steered.messages.map(\.role) == [.user, .agent, .user, .agent] && steered.messages.last?.live == true, "message added mid-run: \(steered.messages.map(\.role))")
+        steered.apply(.text("Half way."))
+        PanelChatStream.claude(result).forEach { steered.apply($0) }
+        check(!steered.finished, "a reply that ends before the new message is taken in does not end the turn")
+        PanelChatStream.claude(heard).forEach { steered.apply($0) }
+        steered.apply(.text("Done, at 9."))
+        PanelChatStream.claude(result).forEach { steered.apply($0) }
+        check(steered.finished && steered.messages.map(\.text) == ["tidy up", "", "and send it at 9", "Half way.", "Done, at 9."], "steered bubbles: \(steered.messages.map(\.text))")
+        let typed = PanelChatStream.line("say \"hi\"\nnow")
+        check(typed.hasSuffix("\n") && typed.dropLast().firstIndex(of: "\n") == nil && typed.contains(#"say \"hi\"\nnow"#), "one JSON line for a message: \(typed)")
+        check(PanelChatStream.arguments(claude: true, access: .full, model: "", session: nil).contains("--replay-user-messages"), "claude reads messages as they come")
+        check(!PanelChatStream.arguments(claude: false, access: .full, model: "", session: nil).contains("--input-format"), "codex is given one message")
+
         var codex = PanelChatTurn(messages: [])
         for line in [
             #"{"type":"thread.started","thread_id":"01a-2"}"#,

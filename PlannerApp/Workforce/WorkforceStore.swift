@@ -29,6 +29,10 @@ struct WFRun: Hashable, Sendable, Codable, Identifiable {
     var teamId: String?
     /// The to-do it was started from, if any.
     var itemId: String?
+    /// The project it is part of, if any (spec section 20).
+    var projectId: String?
+    /// How the team worked on it: `hub`, `kanban` or `a2a`. Nil in older records and when the team's own way applied.
+    var mode: String?
 
     var id8: String { String(id.prefix(8)) }
 }
@@ -116,6 +120,8 @@ struct WFSyncState: Equatable {
             out.doc.reviewBeforeDone = remote.doc.reviewBeforeDone
             out.doc.groups = remote.doc.groups
             out.doc.teams = remote.doc.teams
+            out.doc.projects = remote.doc.projects
+            out.doc.teamMemory = remote.doc.teamMemory
             out.doc.extra = remote.doc.extra
         }
         out.deleted = local.deleted.merging(remote.deleted) { max($0, $1) }
@@ -569,11 +575,10 @@ final class WorkforceStore {
     /// Saves a note to a member's memory (the `remember` tool). False when the note is empty or the member is gone.
     @discardableResult
     func remember(_ text: String, kind: WFMemoryNote.Kind = .note, why: String = "", by: String = "", memberId: String, at date: Date = Date()) -> Bool {
+        // `memberId` is a keeper: a member, or `team:<id>` or `project:<id>` (spec section 20).
         var saved = false
-        update { doc in
-            guard let index = doc.members.firstIndex(where: { $0.id == memberId }) else { return }
-            saved = doc.members[index].remember(text, kind: kind, why: why, by: by, at: date)
-            if saved { doc.members[index].updatedAt = date }
+        update(meta: !isMember(memberId)) { doc in
+            doc.changeMemory(of: memberId, at: date) { saved = $0.remember(text, kind: kind, why: why, by: by, at: date) }
         }
         return saved
     }
@@ -590,12 +595,30 @@ final class WorkforceStore {
 
     /// Takes one entry out of a member's memory (the `forget` tool).
     func forget(_ note: WFMemoryNote, memberId: String, at date: Date = Date()) {
-        update { doc in
-            guard let index = doc.members.firstIndex(where: { $0.id == memberId }) else { return }
-            doc.members[index].memory.removeAll { $0 == note }
-            doc.members[index].updatedAt = date
+        update(meta: !isMember(memberId)) { doc in
+            doc.changeMemory(of: memberId, at: date) { $0.memory.removeAll { $0 == note } }
         }
     }
+
+    /// A team's and a project's memory are team-wide settings; a member's travels with the member.
+    private func isMember(_ keeper: String) -> Bool { !keeper.hasPrefix(WFMemoryLevel.teamPrefix) && !keeper.hasPrefix(WFMemoryLevel.projectPrefix) }
+
+    /// Replaces a team's or a project's whole memory, from the Memory page.
+    func setMemory(_ entries: [WFMemoryNote], of keeper: String) {
+        update(meta: !isMember(keeper)) { doc in doc.changeMemory(of: keeper) { $0.memory = entries } }
+    }
+
+    func save(_ project: WFProject) {
+        update(meta: true) { doc in
+            var project = project
+            project.name = WFGroup.clean(project.name)
+            project.about = String(project.about.prefix(WFProject.aboutLimit))
+            guard !project.name.isEmpty else { return }
+            if let index = doc.projects.firstIndex(where: { $0.id == project.id }) { doc.projects[index] = project } else { doc.projects.append(project) }
+        }
+    }
+
+    func deleteProject(_ id: String) { update(meta: true) { doc in doc.projects.removeAll { $0.id == id } } }
 
     // MARK: The diary: what each agent did, on this device
 
@@ -630,14 +653,23 @@ final class WorkforceStore {
     }
 
     /// The memory and diary entries that match a search best, best first, as lines with their dates.
-    func recall(_ query: String, memberId: String, limit: Int = 8) -> [String] {
+    func recall(_ query: String, memberId: String, teamId: String? = nil, projectId: String? = nil, level: String = "", limit: Int = 8) -> [String] {
         let small: Set<String> = ["the", "and", "for", "what", "when", "did", "was", "were", "that", "this", "with", "about", "you", "our", "how", "who", "are", "from"]
         let words = Set(query.lowercased().split { !$0.isLetter && !$0.isNumber }.map(String.init).filter { $0.count > 2 && !small.contains($0) })
         guard !words.isEmpty else { return [] }
         func day(_ date: Date) -> String { String(WFTime.string(date).prefix(10)) }
         func score(_ text: String) -> Int { let text = text.lowercased(); return words.reduce(0) { $0 + (text.contains($1) ? 1 : 0) } }
-        let kept = ((doc.member(memberId)?.memory ?? []) + (doc.ceo?.memory ?? [])).map { (score($0.text) * 2, $0.at, "\(day($0.at)), \($0.kind.rawValue): \($0.line)") }
-        let done = diary(memberId).map { (score($0.asked) * 2 + score($0.answer), $0.at, "\(day($0.at)), asked: \($0.asked)\n  Your answer: \($0.answer)") }
+        // Every match names its level, so the agent knows how far it holds.
+        let places: [(String, String, [WFMemoryNote])] = [
+            ("me", "your memory", doc.member(memberId)?.memory ?? []),
+            ("project", "the project", projectId.map { doc.memory(of: WFMemoryLevel.project($0)) } ?? []),
+            ("team", "the team", teamId.map { doc.memory(of: WFMemoryLevel.team($0)) } ?? []),
+            ("everyone", "the company", doc.ceo?.memory ?? []),
+        ]
+        let kept = places.filter { level.isEmpty || level == $0.0 }.flatMap { place in
+            place.2.map { (score($0.text) * 2, $0.at, "\(day($0.at)), \(place.1), \($0.kind.rawValue): \($0.line)") }
+        }
+        let done = level.isEmpty || level == "diary" ? diary(memberId).map { (score($0.asked) * 2 + score($0.answer), $0.at, "\(day($0.at)), your diary, asked: \($0.asked)\n  Your answer: \($0.answer)") } : []
         return (kept + done).filter { $0.0 > 0 }.sorted { ($0.0, $0.1) > ($1.0, $1.1) }.prefix(limit).map(\.2)
     }
 

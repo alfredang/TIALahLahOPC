@@ -1,4 +1,5 @@
 import Foundation
+import CoreGraphics
 
 // What the Live team view shows, worked out from the run records, and what dropping something on the
 // org chart does. No views here, so scripts/test-workforce.swift covers it. The same rules as the
@@ -55,6 +56,61 @@ struct WFLogFilter: Equatable {
     var state = State.all
 }
 
+/// One entry of CEO Update (spec section 23): what an agent reports to the CEO at the end of a task or a scheduled run.
+struct WFUpdate: Identifiable, Equatable {
+    enum Kind: String { case report, task }
+    var id: String
+    var at: Date
+    var memberId = ""
+    var name: String
+    var title: String
+    var text: String
+    var failed = false
+    var kind = Kind.task
+
+    /// The first two lines of the answer.
+    var summary: String {
+        let lines = text.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        let two = lines.prefix(2).joined(separator: " ")
+        return two.count > 240 ? two.prefix(240) + "…" : two
+    }
+
+    /// The ends of the top-level runs, the newest first. A chat, a look back and a report with nothing to tell are left out.
+    static func all(_ runs: [WFRun]) -> [WFUpdate] {
+        runs.compactMap { run -> WFUpdate? in
+            guard run.parentRunId == nil, run.status != .running, !["chat", "review"].contains(run.origin) else { return nil }
+            let failed = run.status == .failed
+            let said = run.output.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !failed, said.isEmpty || said.hasPrefix("[SILENT]") || said.hasSuffix("[SILENT]") { return nil }
+            let first = run.input.split(whereSeparator: \.isNewline).first.map(String.init) ?? ""
+            let job = "Scheduled job: "
+            let title = run.origin == "job" && first.hasPrefix(job) ? String(first.dropFirst(job.count)) : WFUpdate.short(run.input, 80)
+            return WFUpdate(id: run.id, at: run.endedAt ?? run.startedAt, memberId: run.memberId, name: run.memberName, title: title,
+                            text: failed ? (run.error.isEmpty ? "It did not finish." : run.error) : said, failed: failed,
+                            kind: ["job", "schedule"].contains(run.origin) ? .report : .task)
+        }
+        .sorted { $0.at > $1.at }
+    }
+
+    static func short(_ text: String, _ limit: Int) -> String {
+        let line = text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        return line.count > limit ? "\(line.prefix(limit - 1))…" : line
+    }
+
+    /// Which entries the owner has opened, on this device.
+    static let openedKey = "ceoUpdate.opened"
+    static func unopened(_ updates: [WFUpdate], on day: Date = Date(), calendar: Calendar = .current, defaults: UserDefaults = .standard) -> Int {
+        let opened = Set(defaults.stringArray(forKey: openedKey) ?? [])
+        return updates.filter { calendar.isDate($0.at, inSameDayAs: day) && !opened.contains($0.id) }.count
+    }
+    static func markOpened(_ id: String, defaults: UserDefaults = .standard) {
+        var opened = defaults.stringArray(forKey: openedKey) ?? []
+        guard !opened.contains(id) else { return }
+        opened.append(id)
+        defaults.set(Array(opened.suffix(1_000)), forKey: openedKey)
+    }
+}
+
 /// One hand-over of a task (spec section 14): the task comes in, each piece of work goes out (`ask`) and its
 /// answer comes back to whoever asked (`back`), and the first agent gives the final answer.
 /// `from` and `to` are member ids; nil is the person or the trigger outside the team.
@@ -67,6 +123,21 @@ struct WFFlowStep: Identifiable, Equatable {
     var to: String?
     var state = State.done
     var id: String { "\(run.id):\(kind.rawValue)" }
+}
+
+/// One box of a task's steps in the Executions table (spec section 22).
+struct WFExecStep: Identifiable, Equatable {
+    enum State: String { case completed, failed, running, notReached }
+    var id: String
+    var title: String
+    /// Who did it.
+    var memberId: String?
+    var state = State.completed
+    var at: Date?
+    /// The tools used, or the error.
+    var detail = ""
+    var asked = ""
+    var answered = ""
 }
 
 /// Where a member stands on the floor: the org chart as rows, each manager above the middle of its reports.
@@ -129,6 +200,70 @@ enum WFLive {
         }
         return [WFFlowStep(kind: .task, run: top, from: boss, to: top.memberId)] + under(top)
             + [WFFlowStep(kind: .answer, run: top, from: top.memberId, to: boss, state: ended(top))]
+    }
+
+    /// "3 tools: search, read, planner".
+    static func tools(_ run: WFRun) -> String {
+        let names = run.steps.filter { $0.kind == .tool }.map(\.title)
+        guard !names.isEmpty else { return "" }
+        var seen = Set<String>()
+        let unique = names.filter { seen.insert($0).inserted }
+        return "\(names.count) tool\(names.count == 1 ? "" : "s"): " + unique.prefix(4).joined(separator: ", ") + (unique.count > 4 ? " and more" : "")
+    }
+
+    /// The steps of a task as boxes: it comes in, each hand-over, each answer coming back, the final answer.
+    static func steps(_ top: WFRun, in runs: [WFRun]) -> [WFExecStep] {
+        let flow = flow(top, in: runs, boss: nil)
+        let waiting = flow.contains { $0.kind == .back && $0.state == .running }
+        func state(_ run: WFRun) -> WFExecStep.State { run.status == .running ? .running : run.status == .failed ? .failed : .completed }
+        return flow.map { step in
+            let run = step.run
+            switch step.kind {
+            case .task:
+                return WFExecStep(id: step.id, title: "Task comes in", memberId: run.memberId, at: run.startedAt, asked: run.input)
+            case .ask:
+                return WFExecStep(id: step.id, title: "Asked \(run.memberName)", memberId: step.from, at: run.startedAt, asked: run.input)
+            case .back:
+                return WFExecStep(id: step.id, title: "\(run.memberName) answered", memberId: run.memberId, state: state(run), at: run.endedAt,
+                                  detail: run.status == .failed ? run.error : tools(run), asked: run.input, answered: run.output)
+            case .answer:
+                return WFExecStep(id: step.id, title: "Final answer", memberId: run.memberId, state: run.status == .running && waiting ? .notReached : state(run),
+                                  at: run.endedAt, detail: run.status == .failed ? run.error : tools(run), asked: run.input, answered: run.output)
+            }
+        }
+    }
+
+    /// The line under the marks: where the task is, where it went wrong, or that it is done.
+    static func standing(_ steps: [WFExecStep]) -> String {
+        if let failed = steps.first(where: { $0.state == .failed }) { return "Issue at: \(failed.title)" }
+        if let running = steps.first(where: { $0.state == .running }) { return "Now at: \(running.title)" }
+        return "All steps done"
+    }
+
+    /// How the Live view draws the team of a task (spec section 22): a named team by the way it works, everyone as the org chart.
+    enum Shape: Equatable { case chart, ring(lead: String), circle, board }
+
+    static func shape(of top: WFRun?, in doc: WorkforceDoc) -> (shape: Shape, team: WFTeam) {
+        let team = doc.team(top?.teamId)
+        guard let top, !team.isEveryone else { return (.chart, team) }
+        switch WFMode(rawValue: top.mode ?? "") ?? team.mode {
+        case .kanban: return (.board, team)
+        case .a2a: return (.circle, team)
+        case .hub: return (.ring(lead: top.memberId), team)
+        }
+    }
+
+    /// Where each member stands on a ring: the lead in the middle and the others around it, or everyone on the circle.
+    /// Points are in units of the radius, with the middle at (0, 0); the first member stands at the top.
+    static func ring(_ members: [String], lead: String?) -> [String: CGPoint] {
+        let around = members.filter { $0 != lead }
+        var at: [String: CGPoint] = [:]
+        if let lead, members.contains(lead) { at[lead] = .zero }
+        for (index, id) in around.enumerated() {
+            let angle = -Double.pi / 2 + 2 * Double.pi * Double(index) / Double(max(1, around.count))
+            at[id] = CGPoint(x: cos(angle), y: sin(angle))
+        }
+        return at
     }
 
     /// The person the first agent reports to, who gave the task and gets the answer.

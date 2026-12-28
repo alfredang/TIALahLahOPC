@@ -895,3 +895,166 @@ team file.
   {"title": "price list"}` returns the price list; an agent without entries is not offered the two tools.
 - Six library skills on Nova: each is one line under `## Your skills`; `skill_read {"name": "Given 3"}` returns its instructions.
 - A task for a person adds one `todo` card with their id as `assigneeId` and starts no run.
+
+## 20. Memory in four levels, opened when needed
+
+Section 17 gave two levels: the handbook and an agent's own memory. There are four, from the widest to the narrowest:
+
+| Level | What it holds | Where it is stored |
+|---|---|---|
+| Company | What holds for every agent | The CEO's own `memory` (the handbook of section 17) |
+| Project | What holds for one piece of work, across teams | `projects[].memory` |
+| Team | How one team works | `teamMemory[<team id>]` |
+| Agent | What one agent learnt about its own job | The agent's `memory` |
+
+### Team file
+- Top-level `projects`, left out when empty: `[{"id", "name", "about"?, "memory"?, "archived"?}]`. `about` is one paragraph
+  (2 000 characters). Only a person adds, renames, archives or deletes a project. An archived project is not offered for new work.
+- Top-level `teamMemory`, left out when empty: an object from a team id of section 18 (`dept:Marketing`, a UUID) to a list of
+  entries. Everyone has none: that is the handbook. A list for a team that no longer exists is kept and does nothing.
+- Every list has the entry shape and the limits of section 17: 100 entries, at most 40 instructions, the oldest note dropped first.
+- A task, a card and a scheduled job may name one project: `projectId` on the run (device-local) and on the card, left out when
+  there is none. A run that a run starts keeps its project. A `projectId` that no longer exists counts as none.
+
+### What the prompt carries
+A memory is read like a skill: the prompt has what must be followed and a short list of the rest, and the agent opens the rest
+when the task needs it.
+- **Instructions** of all four levels are always in the prompt, in full.
+- **Notes**: of each level the newest 5, each cut to 160 characters, then `N more notes. Open them with memory_read, or search
+  with recall.` when there are more. (This replaces "then its notes" and `## Your memory` of section 17, which showed every note.)
+- After the handbook in `## Working for <CEO>` come, when the task has them:
+  1. `## The <name> project`: its `about`, then `### What <CEO> wants in this project` (instructions), then `### Project notes`.
+  2. `## The <name> team`: `### How <CEO> wants this team to work` (instructions), then `### Team notes`. The team is the task's
+     team; for a task of Everyone it is the agent's department team, if it has one.
+  Then `## Standing instructions for you` and `## Your memory` as before.
+- What the CEO says in the task wins over the agent's own instructions, these over the project's, these over the team's, these
+  over the handbook; within a level a later one wins over an earlier one.
+
+### Tools
+- `remember {note, kind?, for?, why?, replaces?}`: `for` is `me` (default), `team`, `project` or `everyone`. `team` and `project`
+  mean the team and the project of this task; when the task has none, the entry is saved for the agent itself and the result says so.
+- `recall {query, level?}`: searches all four levels and the agent's diary. Each match names its level. `level` (`me`, `team`,
+  `project`, `everyone`, `diary`) narrows it.
+- `memory_read {level}`: every entry of one level (`me`, `team`, `project`, `everyone`), with its date and kind.
+- `forget {text}`: looks in the agent's own memory, then the project's, the team's, the handbook.
+- The rule of section 17 holds at every level: only the owner's own words become an instruction. In any other run `remember`
+  saves a plain note for the agent itself.
+- Looking back (section 17) also asks: was something learnt that the whole team, or everyone on this project, should know? It
+  may then save a note with `for: team` or `for: project`.
+
+### Screens
+A **Memory** page under Company shows the four levels side by side: the handbook; the projects (add, rename, archive, `about`,
+entries); each team's memory; and a link to each agent's own memory. A person can add, edit and delete any entry, and switch one
+between instruction and note. The task composer and the card editor have a **Project** menu when there is at least one project.
+A scheduled job can name a project.
+
+### Test vectors
+- A team file without `projects` and `teamMemory` is written exactly as before.
+- A level with 7 notes: the prompt has the newest 5 and the line `2 more notes. Open them with memory_read, or search with recall.`
+- `remember {note, for: "project"}` in a task without a project saves the note for the agent and says so.
+- In a webhook run, `remember {kind: "instruction", for: "team"}` saves a plain note for the agent only.
+- `recall` with a word that stands in one entry of each level returns four matches, each naming its level.
+- A run started by `delegate_task` from a run with `projectId` has the same `projectId`.
+
+## 21. Avatars
+
+Every member has a face, drawn wherever the member shows: lists, the org chart, teams, the live view, executions, CEO Update.
+- `member.avatar`, left out when empty: `robot-1` to `robot-12` for an agent, `person-1` to `person-8` or `photo` for a person.
+- **Robots.** Robot `n` (and, for an agent without a choice, its place in the member list plus one, wrapping after 12) is drawn
+  from `i = n - 1`: colour `i mod 12` of `#C9603A #2F7F7C #2F62C9 #B5820F #A8327A #5B52C8 #3F8A4A #8A5A2B #4A5568 #D2456B
+  #1F8FA8 #7A4FB3`; head shape `i mod 5` (oval, rounded square, dome, hexagon, tall); two antennas when `i mod 3 = 1`, else
+  one; eyes `i mod 4` (two dots, visor, two squares, one eye).
+- **People.** Eight drawings, a head and shoulders in a circle. Odd numbers have short hair, even numbers long hair:
+
+  | | Skin | Hair | Top |
+  |---|---|---|---|
+  | `person-1`, `person-2` | `#E8B98F` | `#211F1C` | `#2F7F7C`, `#C9603A` |
+  | `person-3`, `person-4` | `#B97A56` | `#16130F` | `#2F62C9`, `#A8327A` |
+  | `person-5`, `person-6` | `#F1CDB0` | `#9A9A9A`, `#8A3B1E` | `#4A5568`, `#3F8A4A` |
+  | `person-7`, `person-8` | `#7B4B32` | `#16130F` | `#B5820F`, `#5B52C8` |
+
+  A person without a choice is `person-1`. The picker calls them "Man 1" to "Man 4" (odd) and "Woman 1" to "Woman 4" (even).
+- **A photo.** A person, the CEO included, can use their own picture instead: `avatar` is `photo` and `member.photo` holds it
+  as a `data:image/jpeg;base64,` URL. The app crops the chosen picture to a square, scales it to 160 by 160 pixels and saves it
+  as JPEG, at most 30 000 bytes (lower the quality until it fits). It is part of the team file, so it travels with an export:
+  the picker says so. `photo` is left out when there is none; removing the photo removes it.
+- The member editor has **Avatar**: for an agent, Automatic and the twelve robots; for a person, the eight drawings,
+  "Use a photo…" and "Remove photo". A small avatar (under 40 points) shows the robot's head or the person's circle only.
+
+### Test vectors
+- A member without `avatar` and `photo` is written exactly as before.
+- The third agent in the member list without a choice is drawn as `robot-3`: blue, dome head, one antenna, two squares.
+- `avatar: "robot-14"` or any unknown value counts as no choice.
+
+## 22. Executions as steps, and a team in motion
+
+### Executions
+The Executions view of Tasks lists every task, the newest first, as a table: **Status** (a pill: Running, Completed, Failed,
+Stopped), the task with the team and the avatar of who took it, **Started**, **Ended**, **Duration**, and its **steps** as a row
+of small marks with one line under it: `Issue at: <the first failed step>`, else `Now at: <the first running step>`, else `All steps done`. The step names are
+`Task comes in`, `Asked <name>`, `<name> answered` and `Final answer`. Above the table: All, Running,
+Completed and Failed with their counts, and a search box.
+
+A row opens to its steps, as boxes joined by arrows, numbered from 1:
+- The steps are the flow of section 14 in order: the task comes in, each hand-over (`Asked <name>`), each answer coming back
+  (`<name> answered`), and the final answer to the CEO. A scheduled job run by a program has two: `Started` and `Finished`.
+- Each box has the avatar and name of who did it, its state, its time, and a detail line: the number of tools used and their
+  names, or the error. States: **Completed** (green, a tick), **Failed** (red, a cross, the error in red), **Running** (blue,
+  three dots, a slow pulse), **Not reached** (a dashed outline). The final answer is Not reached while a hand-over is still
+  running; otherwise it is Running, Completed or Failed as the first agent's own run is.
+- Clicking a box shows what that agent was asked and what it answered. The log lines of section 19 stay below, for the task picked.
+
+### A team in motion
+The Live view draws the team of the task by the structure of the task, with every member's avatar:
+- **Hub**: the lead in the middle and the others on a ring around it. Work travels out along a spoke when the lead hands a part
+  over, and back along it with the answer.
+- **A2A**: the members on a circle. A message travels straight from its sender to its receiver.
+- **Kanban**: the columns of the board. Each card carries the avatar of who has it and slides to its new column when its
+  status changes; the avatar of an agent that is working on a card types.
+- **Everyone**: the org chart, as before.
+An agent that is working bobs faster and types; one that waits shows whom it waits for; a finished one has a tick, a failed one
+a cross. With "reduce motion" on, nothing moves and the states still show.
+
+## 23. CEO Update
+
+A page under Company, named **CEO Update**: what the agents report to the CEO.
+- An entry is the end of a top-level run: the answer to a task, the report of a schedule or of a scheduled job, or the problem
+  that stopped it. Runs with the origin `chat` or `review` are not entries, and neither is a report that says there is nothing
+  to tell (`[SILENT]`, or an empty answer).
+- Newest first, grouped by day, today open. Each entry: the avatar and name of the agent, a title (the name of the schedule or
+  job; else the first 80 characters of the task), when, and the first two lines of the answer. It opens to the whole answer,
+  with a link to the task in Tasks. A failed one is marked as a problem and shows the error.
+- Above the list: All, Reports (schedules and jobs), Tasks, Problems, and a search box.
+- The sidebar shows how many of today's entries have not been opened yet. Which ones were opened is device-local.
+
+## 24. The two ladders: what is done, and who does it
+
+The app is built on two ladders, and the sidebar shows them in this order.
+
+**Work**: Company goals → Projects → Tasks. A task is the smallest unit of work.
+- A goal is what the company wants to reach. Top-level `goals`, left out when empty: `[{"id", "name", "achieved"?}]`. An app that
+  already keeps the owner's goals elsewhere (the Mac and phone planner) shows those and stores none here.
+- A project (section 20) serves one goal: `project.goal` is the goal's name, left out when there is none. The prompt's
+  `## The <name> project` then starts with `It serves the goal: <goal>.`
+- A task, a card and a scheduled job belong to at most one project (`projectId`, section 20). A project's page lists its
+  tasks, newest first, with their state, and has "New task" with the project already chosen.
+- Goals have no page of their own: they are a part of the Company page, under the mission and vision, where they can be
+  added, renamed, ticked as achieved and removed.
+- Sidebar section **Work**: Projects, Tasks.
+
+**Workforce**: Org chart → Teams → Humans → Agents.
+- Sidebar section **Workforce**, in this order: Org Chart, Teams, Human, Agent.
+
+**Company** holds what is above both, in this order: Company (name, mission, vision, strategy, goals), CEO Update, Memory,
+CEO Notes.
+
+**CEO Notes** is the CEO's own notebook: thoughts, ideas and reminders that are not yet a task. Top-level `ceoNotes`, left
+out when empty: `[{"id", "text", "at", "pinned"?}]`, newest first, pinned ones on top. The page has one box to add a note,
+a search box, and on each note: edit, pin, delete and "Make it a task", which opens the new-task box with the note as its
+text. Notes are the CEO's alone: they are never put in an agent's prompt and no agent tool reads or writes them. An app
+that already keeps the owner's ideas elsewhere (the Mac and phone planner) shows those under this name and stores none here.
+
+### Test vectors
+- A project with `goal` "Open a second shop" has `It serves the goal: Open a second shop.` under its heading in the prompt.
+- A team file without `goals` or `ceoNotes`, and a project without `goal`, are written exactly as before.
+- A prompt built for a company with CEO notes contains none of their text.

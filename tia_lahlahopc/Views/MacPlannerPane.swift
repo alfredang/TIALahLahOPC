@@ -521,7 +521,7 @@ struct MacPlannerPane: View {
         }
         if !ideas.isEmpty {
             let ordered = ideas
-            Section("Ideas") {
+            Section("CEO Notes") {
                 ForEach(ordered) { row($0) }
                     .onMove { moveItems(ordered, from: $0, to: $1) }
             }
@@ -655,9 +655,9 @@ struct MacPlannerPane: View {
                 }
             } else if selection == .category(.ideas) {
                 ContentUnavailableView {
-                    Label("No ideas yet", systemImage: "lightbulb")
+                    Label("No CEO notes yet", systemImage: "lightbulb")
                 } description: {
-                    Text("Say or type an idea below. Nova reviews it and writes a page with market research, competitor analysis, features, recommendations, a strategy and steps to implement.")
+                    Text("Say or type a note or an idea below. Nova reviews it and writes a page with market research, competitor analysis, features, recommendations, a strategy and steps to implement.")
                 }
             } else {
                 ContentUnavailableView {

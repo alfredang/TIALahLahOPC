@@ -250,6 +250,12 @@ private struct WFMacJobEditor: View {
                 if job.memberId != nil {
                     Picker("Agent", selection: $job.memberId) { ForEach(agents) { Text($0.nameAndRole).tag(Optional($0.id)) } }
                 }
+                if job.memberId != nil, !Workforce.shared.store.doc.openProjects.isEmpty || job.projectId != nil {
+                    Picker("Project", selection: $job.projectId) {
+                        Text("None").tag(String?.none)
+                        ForEach(Workforce.shared.store.doc.openProjects) { Text($0.name).tag(Optional($0.id)) }
+                    }
+                }
                 Toggle("Send the result to my phone", isOn: Binding(get: { job.tellsPhone == true }, set: { job.tellsPhone = $0 }))
                 if job.memberId != nil {
                     Toggle("May use everything on this Mac", isOn: Binding(get: { job.fullAccess == true }, set: { job.fullAccess = $0 }))

@@ -503,9 +503,79 @@ enum HermesBridge {
             context.delete(list)   // items are kept — the relationship nullifies
             return "OK: deleted list “\(name)” (its items were kept)"
 
+        case "jobs", "jobadd", "jobset", "jobrun":
+            // Commands arrive on the main thread (the inbox watcher and the URL handler).
+            return MainActor.assumeIsolated { job(command, params) }
+
         default:
             return "ERROR: unknown command “\(command)”"
         }
+    }
+
+    /// The timetable of this Mac (Schedules ▸ Scheduled jobs), for the agent in the panel. It can add a job for an agent of
+    /// the team and change the ones it added. A job with full access or a program is the owner's to change, in the app.
+    @MainActor private static func job(_ command: String, _ params: [String: String]) -> String {
+        let jobs = MacJobs.shared, doc = Workforce.shared.store.doc
+        func line(_ job: MacJob) -> String {
+            let who = job.memberId.map { doc.member($0)?.displayName ?? "an agent that is gone" } ?? "a program"
+            let next = jobs.next(job).map { dateFormatter.string(from: $0) } ?? "off"
+            return "\(job.id) | \(job.name) | \(job.cron) | \(who) | next: \(next)\(job.tellsPhone == true ? " | report to the phone" : "")"
+        }
+        if command == "jobs" {
+            return "OK: \(jobs.jobs.count) scheduled jobs (id | name | cron | who | next run)\n" + jobs.jobs.map(line).joined(separator: "\n")
+        }
+        let existing = jobs.jobs.first { $0.id == params["id"] }
+        if command == "jobrun" {
+            guard let existing else { return "ERROR: no job with that id; see `jobs`" }
+            jobs.run(existing)
+            return "OK: “\(existing.name)” started. Its report shows in CEO Update\(existing.tellsPhone == true ? " and goes to the phone" : "")."
+        }
+        if let existing, existing.fullAccess == true || existing.memberId == nil || existing.allow?.isEmpty == false {
+            return "REFUSED: “\(existing.name)” has its own permissions. Only the owner changes it, in Schedules ▸ Scheduled jobs."
+        }
+        if command == "jobset", existing == nil { return "ERROR: no job with that id; see `jobs`" }
+        var job = existing ?? MacJob(id: "", name: "", cron: "")
+        if let name = params["name"], !name.isEmpty { job.name = name }
+        if let cron = params["cron"], !cron.isEmpty { job.cron = cron.split(whereSeparator: \.isWhitespace).joined(separator: " ") }
+        if let agent = params["agent"], !agent.isEmpty {
+            guard let member = doc.members.first(where: { $0.isAgent && $0.enabled && ($0.name.caseInsensitiveCompare(agent) == .orderedSame || $0.displayName.caseInsensitiveCompare(agent) == .orderedSame) }) else {
+                return "ERROR: no agent named “\(agent)”. The agents: " + doc.members.filter { $0.isAgent && $0.enabled }.map(\.nameAndRole).joined(separator: "; ")
+            }
+            job.memberId = member.id
+        }
+        if let name = params["project"] {
+            if name.isEmpty || name.lowercased() == "none" { job.projectId = nil } else {
+                guard let project = doc.openProjects.first(where: { $0.name.caseInsensitiveCompare(name) == .orderedSame }) else {
+                    return "ERROR: no project named “\(name)”. The projects: " + doc.openProjects.map(\.name).joined(separator: "; ")
+                }
+                job.projectId = project.id
+            }
+        }
+        if let raw = params["enabled"] { job.enabled = ["yes", "true", "1", "on"].contains(raw.lowercased()) }
+        if let raw = params["phone"] { job.tellsPhone = ["yes", "true", "1", "on"].contains(raw.lowercased()) }
+        var page = params["instructions"].flatMap { $0.isEmpty ? nil : $0 }
+        if let file = params["file"], !file.isEmpty {
+            let url = URL(fileURLWithPath: file, relativeTo: workspaceURL).standardizedFileURL
+            guard url.path.hasPrefix(workspaceURL.standardizedFileURL.path + "/"), let text = try? String(contentsOf: url, encoding: .utf8) else {
+                return "ERROR: `file` must be a text file inside \(workspaceURL.path)"
+            }
+            page = text
+        }
+        if existing == nil {
+            guard !job.name.isEmpty, job.memberId != nil, page != nil else { return "ERROR: a new job needs name, cron, agent and instructions (or file)" }
+            let slug = job.name.lowercased().map { $0.isLetter || $0.isNumber ? $0 : "-" }.reduce(into: "") { if $1 != "-" || $0.last != "-" { $0.append($1) } }
+            job.id = String(slug.trimmingCharacters(in: CharacterSet(charactersIn: "-")).prefix(40))
+            if job.id.isEmpty || jobs.jobs.contains(where: { $0.id == job.id }) { job.id += "-" + UUID().uuidString.prefix(6).lowercased() }
+            job.enabled = params["enabled"].map { _ in job.enabled } ?? true
+            job.tellsPhone = params["phone"].map { _ in job.tellsPhone ?? false } ?? true
+            (job.minutes, job.lateMinutes, job.folder) = (30, 240, workspaceURL.path)
+            job.note = "Added from the chat panel. The agent can read and use its connectors to read; it cannot send or change anything."
+        }
+        guard job.cron.split(separator: " ").count == 5, WFScheduleMath.nextRun(job.schedule, after: Date()) != nil || !job.enabled else {
+            return "ERROR: bad cron “\(job.cron)”: five fields, minute hour day month weekday, in this Mac's time (weekly on Monday 09:00 is `0 9 * * 1`)"
+        }
+        jobs.save(job, instructions: page)
+        return "OK: \(existing == nil ? "added" : "changed") " + line(job)
     }
 
     // MARK: - Command inbox
@@ -800,6 +870,32 @@ enum HermesBridge {
     | Show a page | `planner://browse?file=2026-10-09-oracle.html` opens a report from `reports/` in LahLah OPC's page window; `planner://browse?url=https://…` opens any web page or absolute file path |
     | ATO status | `planner://atostatus?list=ACME%20PTE%20LTD&status=ongoing` (`successful`, `ongoing`, `rejected`, `none`), only for lists under ATO PROJECTS, SWDA ATO PROJECTS or IBF ATO PROJECTS; colours the folder green, brown or red. Set `successful` or `rejected` only once the outcome is confirmed |
     | Delete list | `planner://deletelist?name=Errands` — **disabled by default, see below** |
+
+    ## Scheduled jobs: this app runs them
+
+    Recurring work for the user's AI agents (a weekly report, a daily scan) is a **scheduled job of this app**
+    (Schedules ▸ Scheduled jobs). Do not build it anywhere else: `~/DigitalWorkforce`, launchd, cron and Hermes are
+    paused or retired, and a job put there never runs. Use the same helper:
+
+    | Action | URL |
+    |---|---|
+    | List the jobs and the agents' next runs | `planner://jobs` |
+    | Add a job | `planner://jobadd?name=Weekly%20open%20source%20picks&cron=0%209%20*%20*%201&agent=Forge&file=jobs-draft/picks.md` |
+    | Change one you added | `planner://jobset?id=weekly-open-source-picks&cron=0%208%20*%20*%201` (also `name`, `agent`, `project`, `enabled=no`, `phone=no`, `instructions`/`file`) |
+    | Run one now, to test it | `planner://jobrun?id=weekly-open-source-picks` |
+
+    * `cron` is five fields in this Mac's local time. `agent` is the name of one agent of the team: pick the one whose
+      role fits (the `jobs` list and an unknown name both show who there is). For work that needs several agents, give the
+      job to their lead and say in the instructions whom to hand parts to.
+    * `project` is the name of one of the company's projects (Projects page), or `none`. The job then reads and adds to
+      that project's memory.
+    * The instructions are a page of plain text: what to find, how to judge it, and the shape of the report. Write them
+      to a file in this folder and pass `file=`, or pass short ones as `instructions=`.
+    * The agent's final answer is the report. It shows in **CEO Update**, and goes to the user's phone (Telegram)
+      unless `phone=no`. A job you add can read, search the web and read with its connectors; it cannot send, post or
+      change anything. A job that must do more is set up by the user in the app.
+    * For "send it to me tomorrow at 9 to try it", add the job with its real timetable, then add a second one for that
+      single time (for 29 December 09:00: `0 9 29 12 *`) and tell the user to switch that one off afterwards; or run it now.
 
     Notes:
     * `kind` is `task` (a to-do: work to finish), `appointment` (anything at a specific

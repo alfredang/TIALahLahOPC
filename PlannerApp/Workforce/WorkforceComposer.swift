@@ -28,8 +28,26 @@ struct WFComposer: View {
     @State private var target = ""
     @State private var showingConsent = false
     @FocusState private var composing: Bool
+    /// The project the task belongs to (spec section 20); none by default.
+    @State private var projectID: String
+
+    init(project: String = "", onSent: @escaping (String?) -> Void) {
+        self.onSent = onSent
+        _projectID = State(initialValue: project)
+    }
 
     private var doc: WorkforceDoc { workforce.store.doc }
+
+    @ViewBuilder private var projectMenu: some View {
+        if !doc.openProjects.isEmpty {
+            Picker("Project", selection: $projectID) {
+                Text("No project").tag("")
+                ForEach(doc.openProjects) { Text($0.name).tag($0.id) }
+            }
+            .fixedSize()
+            .accessibilityIdentifier("workforce.composer.project")
+        }
+    }
 
     var body: some View {
         let team = doc.team(teamID), lead = doc.member(team.leadId), peopleOnly = !team.isEveryone && lead == nil
@@ -43,8 +61,8 @@ struct WFComposer: View {
                 .focused($composing)
                 .accessibilityIdentifier("workforce.composer")
             ViewThatFits(in: .horizontal) {
-                HStack(spacing: 10) { teamMenu(team, alone); if alone == nil { structure(mode, peopleOnly) } }
-                VStack(alignment: .leading, spacing: 10) { teamMenu(team, alone); if alone == nil { structure(mode, peopleOnly) } }
+                HStack(spacing: 10) { teamMenu(team, alone); if alone == nil { structure(mode, peopleOnly) }; projectMenu }
+                VStack(alignment: .leading, spacing: 10) { teamMenu(team, alone); if alone == nil { structure(mode, peopleOnly) }; projectMenu }
             }
             HStack(spacing: 10) {
                 if let alone {
@@ -125,8 +143,9 @@ struct WFComposer: View {
         if mode != .kanban, !workforce.store.settings.consented { showingConsent = true; return }
         // One member alone: an agent starts at once, a person gets a card.
         let alone = doc.member(agentID).flatMap { $0.enabled ? $0 : nil }
-        let run = alone.map { workforce.engine.submit(text, to: $0.id, team: WFTeam.everyoneID, mode: $0.isAgent ? .a2a : .kanban) }
-            ?? workforce.engine.submit(text, to: target.isEmpty ? nil : target, team: teamID, mode: picked)
+        let project = projectID.isEmpty ? nil : projectID
+        let run = alone.map { workforce.engine.submit(text, to: $0.id, team: WFTeam.everyoneID, mode: $0.isAgent ? .a2a : .kanban, project: project) }
+            ?? workforce.engine.submit(text, to: target.isEmpty ? nil : target, team: teamID, mode: picked, project: project)
         (task, target, picked, composing) = ("", "", nil, false)
         onSent(run)
     }
@@ -140,6 +159,10 @@ struct WFBoardView: View {
     @State private var editingCard: WFCard?
     /// Nil shows the cards of every team.
     @State private var teamID: String?
+    @Namespace private var slide
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    init(team: String? = nil) { _teamID = State(initialValue: team) }
 
     var body: some View {
         let doc = workforce.store.doc, used = Set(doc.cards.map { $0.teamId ?? "" })
@@ -181,6 +204,8 @@ struct WFBoardView: View {
                 }
             }
             .scrollIndicators(.hidden)
+            // A card slides to its new column when its status changes.
+            .animation(reduceMotion ? nil : .snappy(duration: 0.45), value: doc.cards.map { "\($0.id)\($0.status.rawValue)" })
         }
         .sheet(isPresented: $reviewingConsent) { WFConsentSheet() }
         .background { Color.clear.sheet(item: $editingCard) { WFCardEditor(card: $0) } }
@@ -198,6 +223,7 @@ struct WFBoardView: View {
             ForEach(cards) { card in
                 Button { editingCard = card } label: { WFCardTile(card: card, doc: doc) }
                     .buttonStyle(.plain)
+                    .matchedGeometryEffect(id: card.id, in: slide)
                     #if os(macOS)
                     .draggable(card.id)
                     #endif

@@ -28,12 +28,16 @@ final class PanelChat: ObservableObject {
     let agent: TerminalAgent
     @Published private(set) var thread = PanelChatThread()
     @Published private(set) var running = false
+    /// Messages typed while Codex works. They go to it, together, when it finishes.
+    @Published private(set) var waiting: [String] = []
     /// What is in the message box (kept here so it survives hiding the panel).
     @Published var draft = ""
     /// The images and files that go with it.
     let attachments = ChatAttachments()
 
     private var process: Process?
+    /// Where Claude Code reads its messages. Open for as long as it works.
+    private var input: FileHandle?
     private var turn: PanelChatTurn?
     private var stopped = false
 
@@ -63,15 +67,21 @@ final class PanelChat: ObservableObject {
     func send(_ text: String) {
         let typed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !typed.isEmpty || !attachments.files.isEmpty else { return }
-        // A voice note that lands mid-reply waits in the box.
+        let prompt = attachments.attach(to: typed)
+        // While it works: Claude Code reads the message at once, Codex after this reply.
         guard !running else {
-            draft = draft.isEmpty ? typed : "\(draft) \(typed)"
+            if let input, turn != nil {
+                turn?.add(prompt)
+                thread.messages = turn?.messages ?? thread.messages
+                write(prompt, to: input)
+            } else {
+                waiting.append(prompt)
+            }
             return
         }
-        let prompt = attachments.attach(to: typed)
         thread.messages.append(PanelChatMessage(role: .user, text: prompt))
         turn = PanelChatTurn(messages: thread.messages + [PanelChatMessage(role: .agent, text: "", live: true)],
-                             session: thread.session)
+                             session: thread.session, owed: agent == .claude ? 1 : 0)
         thread.messages = turn?.messages ?? thread.messages
         running = true
         stopped = false
@@ -100,12 +110,17 @@ final class PanelChat: ObservableObject {
             return
         }
         self.process = process
-        DispatchQueue.global().async {
-            try? input.fileHandleForWriting.write(contentsOf: Data((prompt + "\n").utf8))
-            try? input.fileHandleForWriting.close()
+        let claude = agent == .claude
+        if claude {
+            self.input = input.fileHandleForWriting
+            write(prompt, to: input.fileHandleForWriting)
+        } else {
+            DispatchQueue.global().async {
+                try? input.fileHandleForWriting.write(contentsOf: Data((prompt + "\n").utf8))
+                try? input.fileHandleForWriting.close()
+            }
         }
 
-        let claude = agent == .claude
         let errorTail = ErrorTail()
         let readers = DispatchGroup()
         DispatchQueue.global().async(group: readers) {
@@ -141,6 +156,21 @@ final class PanelChat: ObservableObject {
         }
     }
 
+    /// One after the other, so two messages cannot mix.
+    private static let writing = DispatchQueue(label: "panel-chat.input")
+
+    private func write(_ text: String, to handle: FileHandle) {
+        let line = Data(PanelChatStream.line(text).utf8)
+        Self.writing.async { try? handle.write(contentsOf: line) }
+    }
+
+    /// Closing its input lets Claude Code end.
+    private func closeInput() {
+        guard let handle = input else { return }
+        input = nil
+        Self.writing.async { try? handle.close() }
+    }
+
     private func apply(_ events: [PanelChatEvent], from source: Process? = nil) {
         // Lines from a run that was stopped or replaced are dropped.
         guard source == nil || source === process, var turn else { return }
@@ -154,25 +184,46 @@ final class PanelChat: ObservableObject {
     private func finish(_ source: Process, code: Int32, errors: String) {
         guard source === process else { return }
         if turn?.finished == false {
+            // It has ended: nothing more will be taken in.
+            turn?.owed = 0
             apply([stopped || code == 0 ? .done(ok: true, error: nil)
                    : .done(ok: false, error: PanelChatStream.failure(errors, code: code))])
         }
         process = nil
+        closeInput()
         running = false
+        sendWaiting()
     }
 
     private func end() {
+        closeInput()
         running = false
         turn = nil
         thread.updated = Date()
         save()
+        if agent != .claude { sendWaiting() }
+    }
+
+    /// What was typed while Codex worked goes to it as the next message.
+    private func sendWaiting() {
+        guard !running, !stopped, !waiting.isEmpty else { return }
+        let text = waiting.joined(separator: "\n\n")
+        waiting = []
+        send(text)
     }
 
     func stop() {
         stopped = true
         process?.terminate()
         process = nil
+        // A stopped turn no longer waits for a message to be taken in.
+        turn?.owed = 0
         apply([.done(ok: true, error: nil)])
+        closeInput()
+        if !waiting.isEmpty {
+            draft = (waiting + [draft]).filter { !$0.isEmpty }.joined(separator: "\n\n")
+            waiting = []
+        }
     }
 
     // MARK: - Chats
@@ -187,7 +238,7 @@ final class PanelChat: ObservableObject {
         thread = earlier
     }
 
-    private var folder: URL {
+    fileprivate var folder: URL {
         HermesBridge.workspaceURL.appendingPathComponent("chats/\(agent.rawValue)", isDirectory: true)
     }
 
@@ -207,6 +258,31 @@ final class PanelChat: ObservableObject {
             .prefix(15).map { $0 }
     }
 }
+
+#if DEBUG
+extension PanelChat {
+    /// `-workforceSelfTest <file> -panelChatTest YES -panelChatAccess ask`: a second message goes to Claude Code while it
+    /// works on the first, and one to Codex waits for its reply to end. Read-only, and the test chats are not kept.
+    static func selfTest() async -> JSONValue {
+        guard UserDefaults.standard.string(forKey: accessKey) == PanelChatAccess.ask.rawValue else { return ["problem": "Start it with -panelChatAccess ask"] }
+        var report: [String: JSONValue] = [:]
+        for chat in [claude, codex] {
+            chat.newChat()
+            chat.send("Count the files in this folder with your file tools, then reply with the single word ALPHA.")
+            try? await Task.sleep(for: .seconds(2))
+            let midRun = chat.running
+            chat.send("One more thing: put the word BRAVO after it.")
+            let shownAtOnce = chat.thread.messages.filter { $0.role == .user }.count, waited = chat.waiting.count
+            for _ in 0..<240 where chat.running || !chat.waiting.isEmpty { try? await Task.sleep(for: .milliseconds(500)) }
+            report[chat.agent.rawValue] = ["sentWhileWorking": .bool(midRun), "shownAtOnce": .number(Double(shownAtOnce)), "waited": .number(Double(waited)),
+                                           "stillRunning": .bool(chat.running),
+                                           "messages": .strings(chat.thread.messages.map { "\($0.role.rawValue): \($0.text) \($0.steps)" })]
+            try? FileManager.default.removeItem(at: chat.folder.appendingPathComponent("\(chat.thread.id.uuidString).json"))
+        }
+        return .object(report)
+    }
+}
+#endif
 
 /// The last few kilobytes of stderr, gathered off the main thread.
 private final class ErrorTail: @unchecked Sendable {

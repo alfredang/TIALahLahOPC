@@ -422,6 +422,7 @@ struct WFMemberEditor: View {
     private var identity: some View {
         Section {
             TextField("Name", text: $member.name).accessibilityIdentifier("workforce.member.name")
+            LabeledContent("Avatar") { WFAvatarPicker(member: $member, doc: workforce.store.doc) }
             TextField("Role", text: $member.role, prompt: Text("e.g. Head of Marketing")).accessibilityIdentifier("workforce.member.role")
             TextField("Responsibilities", text: $member.responsibilities, prompt: Text("What this \(member.isAgent ? "agent" : "person") answers for, one per line"), axis: .vertical)
                 .lineLimit(2...6).accessibilityIdentifier("workforce.member.responsibilities")

@@ -10,7 +10,7 @@ enum SidebarItem: String, CaseIterable, Identifiable, Hashable {
     // Smart lists
     case all, today, scheduled, pinned, todos, appointments, pages, goals, ideas
     // Browse
-    case calendar, jobs, company, human, agent, teams, work, orgChart, connectors, skills, channels, updates, logs, archive
+    case calendar, jobs, company, memory, projects, human, agent, teams, work, orgChart, connectors, skills, channels, updates, logs, archive
     // Support
     case settings, feedback, about
 
@@ -26,7 +26,7 @@ enum SidebarItem: String, CaseIterable, Identifiable, Hashable {
         case .appointments: return "Appointments"
         case .pages:        return "All documents"
         case .goals:        return "Goals"
-        case .ideas:        return "Ideas"
+        case .ideas:        return "CEO Notes"
         case .calendar:     return "Calendar"
         case .jobs:         return "Scheduled jobs"
         case .work:         return "Tasks"
@@ -35,10 +35,12 @@ enum SidebarItem: String, CaseIterable, Identifiable, Hashable {
         case .teams:        return "Teams"
         case .orgChart:     return "Org chart"
         case .company:      return "Company profile"
+        case .memory:       return "Memory"
+        case .projects:     return "Projects"
         case .connectors:   return "Connectors"
         case .skills:       return "Skills"
         case .channels:     return "Channels"
-        case .updates:      return "Updates"
+        case .updates:      return "CEO Update"
         case .logs:         return "Logs"
         case .archive:      return "Archive"
         case .settings:     return "Settings"
@@ -66,6 +68,8 @@ enum SidebarItem: String, CaseIterable, Identifiable, Hashable {
         case .teams:        return "users"
         case .orgChart:     return "git-fork"
         case .company:      return "building-2"
+        case .memory:       return "brain"
+        case .projects:     return "folder-kanban"
         case .connectors:   return "cable"
         case .skills:       return "sparkles"
         case .channels:     return "message-square"
@@ -355,6 +359,9 @@ struct MacRootView: View {
             WhatsAppReminders.shared.start(context: context)
         }
         .background(HermesSnapshotObserver())
+        .onReceive(NotificationCenter.default.publisher(for: .llOpenPage)) { note in
+            if let page = (note.object as? String).flatMap(SidebarItem.init(rawValue:)) { selection = .category(page) }
+        }
         .onOpenURL { url in
             guard url.scheme == "planner" else { return }
             HermesBridge.handle(url, context: context)
@@ -523,10 +530,18 @@ struct MacRootView: View {
                 categoryRow(.company)
                 // The agents' reports (Morning Brief etc.), opened in the page window.
                 categoryRow(.updates, count: todaysUpdates)
-                categoryRow(.goals, count: count(for: .goals))
+                categoryRow(.memory)
                 categoryRow(.ideas, count: count(for: .ideas))
             }
+            // What is done: the company's goals (on the Company page) → projects → tasks.
+            category("Work") {
+                categoryRow(.projects, count: workforceProjects)
+                categoryRow(.work, count: count(for: .all))
+            }
+            // Who does it: the org chart → teams → people → agents.
             category("Workforce") {
+                categoryRow(.orgChart)
+                categoryRow(.teams)
                 // Each page has everyone of its kind; under it, this company's own lists, then the
                 // groups made on that page.
                 foldingRow(.human, isFolded: $humanFolded)
@@ -540,9 +555,6 @@ struct MacRootView: View {
                     agentTree(in: allRows, collapsed: collapsed, counts: counts)
                     groupRows(.agent)
                 }
-                categoryRow(.orgChart)
-                categoryRow(.teams)
-                categoryRow(.work, count: count(for: .all))
             }
             category("Plugins") {
                 categoryRow(.connectors)
@@ -559,7 +571,7 @@ struct MacRootView: View {
                 let tree = Array(treeRows(projects, in: allRows).dropFirst())
                 // The Projects folder's sub-lists sit directly under the header, one level up;
                 // the folder itself has no row.
-                category("Projects", add: ("New project folder", { startNewList(under: projects) })) {
+                category("Project folders", add: ("New project folder", { startNewList(under: projects) })) {
                     ForEach(tree) { row in
                         listRows(row, depth: row.depth - 1, collapsed: collapsed, counts: counts)
                     }
@@ -860,12 +872,14 @@ struct MacRootView: View {
 
     @ObservedObject private var agentBrowser = AgentBrowser.shared
 
-    /// Updates badge: reports published today.
+    private var workforceProjects: Int { Workforce.shared.store.doc.openProjects.count }
+
+    /// CEO Update badge: report pages published today, and what the agents reported today that was not opened yet.
     private var todaysUpdates: Int {
         let today = Date().formatted(.iso8601.year().month().day())
         return agentBrowser.reports.filter {
             $0.date == today && ReportPresentation.isUpdate(file: $0.file, title: $0.displayTitle)
-        }.count
+        }.count + WFUpdate.unopened(WFUpdate.all(Workforce.shared.store.runs) + MacJobs.shared.updates)
     }
 
     /// Calendar badge: appointments from today onwards (everyone's — the calendar shows all).
@@ -1036,6 +1050,10 @@ struct MacRootView: View {
             WorkforceHomeView(.chart).id(SidebarItem.orgChart)
         case .category(.company):
             WorkforceHomeView(.company).id(SidebarItem.company)
+        case .category(.memory):
+            WFMemoryView().environment(Workforce.shared)
+        case .category(.projects):
+            WFProjectsView().environment(Workforce.shared)
         case .category(.connectors):
             WorkforceHomeView(.connectors).id(SidebarItem.connectors)
         case .category(.skills):
@@ -1043,9 +1061,9 @@ struct MacRootView: View {
         case .category(.channels):
             WFChannelsView().environment(Workforce.shared)
         case .category(.updates):
-            MacUpdatesPane(feed: .updates)
+            MacUpdatesPane(feed: .updates).environment(Workforce.shared)
         case .category(.logs):
-            MacUpdatesPane(feed: .logs)
+            MacUpdatesPane(feed: .logs).environment(Workforce.shared)
         case .category(.archive):
             ArchiveView()
         case .category(.settings):

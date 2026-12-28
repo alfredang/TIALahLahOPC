@@ -430,6 +430,10 @@ struct WFMember: Hashable, Sendable, Identifiable {
     var knowledge: [WFKnowledge] = []
     /// The agent's soul.md: who it is, what it values, how it speaks. Left out of the file when empty.
     var soul = ""
+    /// The chosen face (spec section 21): `robot-1`…`robot-12`, `person-1`…`person-8` or `photo`. Empty: none chosen.
+    var avatar = ""
+    /// The person's own picture, a small JPEG as a data URL. Never part of a prompt or a log.
+    var photo = ""
     /// Notes the agent (or the owner) saved for later work, oldest first. Left out of the file when empty.
     var memory: [WFMemoryNote] = []
     var model = WFModelRef()
@@ -463,6 +467,8 @@ struct WFMember: Hashable, Sendable, Identifiable {
         enabled = reader.bool("enabled", true)
         systemPrompt = reader.string("systemPrompt")
         soul = reader.string("soul")
+        avatar = reader.string("avatar")
+        photo = reader.string("photo")
         memory = reader.array("memory").map(WFMemoryNote.init(json:))
         model = WFModelRef(json: reader.take("model"))
         runner = reader.string("runner", "api")
@@ -490,6 +496,8 @@ struct WFMember: Hashable, Sendable, Identifiable {
         object["enabled"] = .bool(enabled)
         object["systemPrompt"] = .string(systemPrompt)
         if !soul.isEmpty { object["soul"] = .string(soul) }
+        if !avatar.isEmpty { object["avatar"] = .string(avatar) }
+        if !photo.isEmpty { object["photo"] = .string(photo) }
         if !memory.isEmpty { object["memory"] = .array(memory.map(\.json)) }
         object["model"] = model.json
         object["runner"] = .string(runner)
@@ -752,6 +760,8 @@ struct WFCard: Hashable, Sendable, Identifiable {
     var teamId: String?
     /// The to-do it was made from, if any.
     var itemId: String?
+    /// The project it belongs to (spec section 20). Left out of the file when there is none.
+    var projectId: String?
     var comments: [WFComment] = []
     var result = ""
     var runningOn = ""
@@ -772,6 +782,7 @@ struct WFCard: Hashable, Sendable, Identifiable {
         parentId = reader.optionalString("parentId")
         teamId = reader.optionalString("teamId")
         itemId = reader.optionalString("itemId")
+        projectId = reader.optionalString("projectId")
         comments = reader.array("comments").map(WFComment.init(json:))
         result = reader.string("result")
         runningOn = reader.string("runningOn")
@@ -791,6 +802,7 @@ struct WFCard: Hashable, Sendable, Identifiable {
         object["parentId"] = parentId.map(JSONValue.string) ?? .null
         if let teamId { object["teamId"] = .string(teamId) }
         if let itemId { object["itemId"] = .string(itemId) }
+        if let projectId { object["projectId"] = .string(projectId) }
         object["comments"] = .array(comments.map(\.json))
         object["result"] = .string(result)
         object["runningOn"] = .string(runningOn)
@@ -822,6 +834,133 @@ enum WFImportError: LocalizedError, Equatable {
     }
 }
 
+/// A piece of work that runs across teams, with a memory of its own (spec section 20).
+struct WFProject: Hashable, Sendable, Identifiable {
+    static let aboutLimit = 2_000
+    var id = UUID().uuidString.lowercased()
+    var name = ""
+    var about = ""
+    /// The company goal it serves, by name (spec section 24). Left out when there is none.
+    var goal = ""
+    var memory: [WFMemoryNote] = []
+    var archived = false
+    var extra: [String: JSONValue] = [:]
+
+    init(name: String = "") { self.name = name }
+
+    init?(json: JSONValue) {
+        var reader = JSONReader(json)
+        id = reader.string("id")
+        name = reader.string("name")
+        about = reader.string("about")
+        goal = reader.string("goal")
+        memory = reader.array("memory").map(WFMemoryNote.init(json:))
+        archived = reader.bool("archived", false)
+        extra = reader.rest
+        guard !id.isEmpty else { return nil }
+    }
+
+    var json: JSONValue {
+        var object = extra
+        object["id"] = .string(id)
+        object["name"] = .string(name)
+        if !about.isEmpty { object["about"] = .string(String(about.prefix(WFProject.aboutLimit))) }
+        if !goal.isEmpty { object["goal"] = .string(goal) }
+        if !memory.isEmpty { object["memory"] = .array(memory.map(\.json)) }
+        if archived { object["archived"] = .bool(true) }
+        return .object(object)
+    }
+}
+
+/// The face a member is drawn with (spec section 21).
+enum WFFace: Hashable, Sendable {
+    /// 0…11: the colour, head, antennas and eyes all follow from it.
+    case robot(Int)
+    /// 1…8.
+    case person(Int)
+    /// A `data:image/jpeg;base64,` URL.
+    case photo(String)
+
+    static let robots = 12, people = 8
+    static let photoSide = 160, photoBytes = 30_000
+    static let photoPrefix = "data:image/jpeg;base64,"
+    static let robotColours: [UInt32] = [0xC9603A, 0x2F7F7C, 0x2F62C9, 0xB5820F, 0xA8327A, 0x5B52C8, 0x3F8A4A, 0x8A5A2B, 0x4A5568, 0xD2456B, 0x1F8FA8, 0x7A4FB3]
+    /// Skin, hair and top of each person, 1…8.
+    static let peopleColours: [(skin: UInt32, hair: UInt32, top: UInt32)] = [
+        (0xE8B98F, 0x211F1C, 0x2F7F7C), (0xE8B98F, 0x211F1C, 0xC9603A), (0xB97A56, 0x16130F, 0x2F62C9), (0xB97A56, 0x16130F, 0xA8327A),
+        (0xF1CDB0, 0x9A9A9A, 0x4A5568), (0xF1CDB0, 0x8A3B1E, 0x3F8A4A), (0x7B4B32, 0x16130F, 0xB5820F), (0x7B4B32, 0x16130F, 0x5B52C8)]
+
+    static func personName(_ number: Int) -> String { (number % 2 == 1 ? "Man " : "Woman ") + String((number + 1) / 2) }
+    /// The number in `robot-3` or `person-7`, when it is one of the drawings.
+    static func number(_ avatar: String, _ prefix: String, upTo limit: Int) -> Int? {
+        guard avatar.hasPrefix(prefix), let number = Int(avatar.dropFirst(prefix.count)), (1...limit).contains(number) else { return nil }
+        return number
+    }
+}
+
+extension WorkforceDoc {
+    /// An agent without a choice gets the robot of its place in the member list; a person without one is the first drawing.
+    func face(of member: WFMember) -> WFFace {
+        if member.isAgent {
+            if let number = WFFace.number(member.avatar, "robot-", upTo: WFFace.robots) { return .robot(number - 1) }
+            return .robot((members.firstIndex { $0.id == member.id } ?? 0) % WFFace.robots)
+        }
+        if member.avatar == "photo", member.photo.hasPrefix(WFFace.photoPrefix) { return .photo(member.photo) }
+        return .person(WFFace.number(member.avatar, "person-", upTo: WFFace.people) ?? 1)
+    }
+}
+
+/// The four places a memory entry can be kept (spec section 20), and how the tools name them.
+enum WFMemoryLevel: String, CaseIterable, Sendable {
+    case me, team, project, everyone
+
+    static let teamPrefix = "team:", projectPrefix = "project:"
+    static func team(_ id: String) -> String { teamPrefix + id }
+    static func project(_ id: String) -> String { projectPrefix + id }
+    /// How many notes of a level the prompt shows, and how long each may be.
+    static let notesShown = 5, noteLength = 160
+}
+
+extension WorkforceDoc {
+    /// The entries kept under a keeper: a member's id, `team:<id>` or `project:<id>`.
+    func memory(of keeper: String) -> [WFMemoryNote] {
+        if keeper.hasPrefix(WFMemoryLevel.teamPrefix) { return teamMemory[String(keeper.dropFirst(WFMemoryLevel.teamPrefix.count))] ?? [] }
+        if keeper.hasPrefix(WFMemoryLevel.projectPrefix) { return projects.first { $0.id == keeper.dropFirst(WFMemoryLevel.projectPrefix.count) }?.memory ?? [] }
+        return member(keeper)?.memory ?? []
+    }
+
+    /// Changes one keeper's entries under the rules of a member's memory (limits, no entry twice). False when there is no such keeper.
+    @discardableResult
+    mutating func changeMemory(of keeper: String, at date: Date = Date(), _ change: (inout WFMember) -> Void) -> Bool {
+        if keeper.hasPrefix(WFMemoryLevel.teamPrefix) {
+            let id = String(keeper.dropFirst(WFMemoryLevel.teamPrefix.count))
+            guard !id.isEmpty else { return false }
+            var holder = WFMember()
+            holder.memory = teamMemory[id] ?? []
+            change(&holder)
+            teamMemory[id] = holder.memory.isEmpty ? nil : holder.memory
+            return true
+        }
+        if keeper.hasPrefix(WFMemoryLevel.projectPrefix) {
+            guard let index = projects.firstIndex(where: { $0.id == keeper.dropFirst(WFMemoryLevel.projectPrefix.count) }) else { return false }
+            var holder = WFMember()
+            holder.memory = projects[index].memory
+            change(&holder)
+            projects[index].memory = holder.memory
+            return true
+        }
+        guard let index = members.firstIndex(where: { $0.id == keeper }) else { return false }
+        change(&members[index])
+        members[index].updatedAt = date
+        return true
+    }
+
+    /// The project with this id that is still there.
+    func project(_ id: String?) -> WFProject? { id.flatMap { id in projects.first { $0.id == id } } }
+    /// The projects new work can be given to.
+    var openProjects: [WFProject] { projects.filter { !$0.archived } }
+}
+
 struct WorkforceDoc: Hashable, Sendable {
     static let schemaID = "lahlah.workforce/1"
     static let cardLimit = 300
@@ -841,6 +980,10 @@ struct WorkforceDoc: Hashable, Sendable {
     var groups: [WFGroup] = []
     /// Teams a person made, and the lead and structure chosen for the default ones (spec section 18). Left out when empty.
     var teams: [WFTeamRecord] = []
+    /// Work that runs across teams, each with its own memory (spec section 20). Left out when empty.
+    var projects: [WFProject] = []
+    /// What each team knows, by team id. Left out when empty.
+    var teamMemory: [String: [WFMemoryNote]] = [:]
     var members: [WFMember] = []
     var connectors: [WFConnector] = []
     var skills: [WFSkill] = []
@@ -868,6 +1011,12 @@ struct WorkforceDoc: Hashable, Sendable {
         groups = reader.array("groups").compactMap(WFGroup.init(json:)).filter { groupIDs.insert($0.id).inserted }
         var teamIDs = Set<String>()
         teams = reader.array("teams").compactMap(WFTeamRecord.init(json:)).filter { teamIDs.insert($0.id).inserted }
+        var projectIDs = Set<String>()
+        projects = reader.array("projects").compactMap(WFProject.init(json:)).filter { projectIDs.insert($0.id).inserted }
+        for (id, entries) in reader.take("teamMemory").objectValue ?? [:] {
+            let notes = (entries.arrayValue ?? []).map(WFMemoryNote.init(json:))
+            if !notes.isEmpty { teamMemory[id] = notes }
+        }
         members = reader.array("members").map(WFMember.init(json:))
         connectors = reader.array("connectors").map(WFConnector.init(json:))
         skills = reader.array("skills").map(WFSkill.init(json:))
@@ -901,6 +1050,8 @@ struct WorkforceDoc: Hashable, Sendable {
         object["reviewBeforeDone"] = .bool(reviewBeforeDone)
         if !groups.isEmpty { object["groups"] = .array(groups.map(\.json)) }
         if !teams.isEmpty { object["teams"] = .array(teams.map(\.json)) }
+        if !projects.isEmpty { object["projects"] = .array(projects.map(\.json)) }
+        if !teamMemory.isEmpty { object["teamMemory"] = .object(teamMemory.mapValues { .array($0.map(\.json)) }) }
         object["members"] = .array(members.map(\.json))
         object["connectors"] = .array(connectors.map(\.json))
         object["skills"] = .array(skills.map(\.json))

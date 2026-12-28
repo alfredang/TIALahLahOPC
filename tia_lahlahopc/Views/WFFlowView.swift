@@ -60,7 +60,7 @@ struct WFFlowView: View {
             ForEach(Array(lanes.enumerated()), id: \.offset) { _, id in
                 VStack(spacing: 2) {
                     Group {
-                        if let id, doc.member(id)?.isAgent == true { WFRobotView(index: doc.members.firstIndex { $0.id == id } ?? 0, state: .idle, still: true) } else { WFPersonView() }
+                        if let member = doc.member(id) { WFFaceView(member, in: doc) } else { WFPersonView() }
                     }
                     .frame(width: 34, height: 34)
                     Text(name(id)).font(.ll(.caption, .bold)).lineLimit(1)

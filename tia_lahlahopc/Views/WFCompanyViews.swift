@@ -18,6 +18,7 @@ struct WFCompanyView: View {
                 if saved { Text("Saved. Agents use this from their next task.").foregroundStyle(LL.ok).accessibilityIdentifier("workforce.company.saved") }
             }
             .listRowBackground(Theme.card)
+            WFGoalsSection().listRowBackground(Theme.card)
             WFHandbookSection().listRowBackground(Theme.card)
         }
         .formStyle(.ll)

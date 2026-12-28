@@ -159,13 +159,18 @@ struct PanelChatView: View {
 
     private var composer: some View {
         VStack(spacing: 4) {
+            if !chat.waiting.isEmpty {
+                Text("Goes to \(chat.agent.title) when this reply ends: \(chat.waiting.joined(separator: " · "))")
+                    .font(.ll(size: 12)).foregroundStyle(LL.muted).lineLimit(2).frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityIdentifier("panelchat.waiting")
+            }
             if !attachments.files.isEmpty { AttachmentChips(files: attachments.files, remove: attachments.remove) }
             if let problem = attachments.problem {
                 Text(problem).font(.ll(size: 12)).foregroundStyle(LL.danger).frame(maxWidth: .infinity, alignment: .leading)
             }
             ZStack(alignment: .topLeading) {
                 if chat.draft.isEmpty {
-                    Text(listening ? "Listening… say what to change" : "Ask for a change, or about your plan")
+                    Text(listening ? "Listening… say what to change" : chat.running ? "Add to this while \(chat.agent.title) works" : "Ask for a change, or about your plan")
                         .font(.ll(size: 13.5))
                         .foregroundStyle(LL.muted)
                         .padding(.leading, 5)
@@ -223,25 +228,37 @@ struct PanelChatView: View {
     /// LahLah Video's `.btn.cta`, always solid so it is easy to find. With an empty box it does
     /// nothing; `.disabled` would fade it until it can barely be read.
     private var sendButton: some View {
-        let ready = chat.running || !chat.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !attachments.files.isEmpty
-        return Button {
-            if chat.running { chat.stop() } else if ready { submit() }
-        } label: {
-            Text(chat.running ? "Stop" : "Send")
-                .font(.ll(size: 13, weight: .bold))
-                .foregroundStyle(chat.running ? LL.onInk : LL.onEmber)
-                .padding(.horizontal, 16)
-                .frame(height: 32)
-                .background(chat.running ? LL.ink : LL.ember, in: RoundedRectangle(cornerRadius: 9))
-                .contentShape(Rectangle())
+        let typed = !chat.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !attachments.files.isEmpty
+        // While the agent works: Stop with an empty box, Send as soon as something is typed.
+        let stops = chat.running && !typed
+        return HStack(spacing: 6) {
+            if chat.running && typed {
+                Button { chat.stop() } label: {
+                    Image(systemName: "stop.fill").font(.system(size: 11, weight: .bold)).foregroundStyle(LL.onInk)
+                        .frame(width: 32, height: 32).background(LL.ink, in: RoundedRectangle(cornerRadius: 9)).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain).help("Stop the agent").accessibilityLabel("Stop the agent")
+            }
+            Button {
+                if stops { chat.stop() } else if typed { submit() }
+            } label: {
+                Text(stops ? "Stop" : "Send")
+                    .font(.ll(size: 13, weight: .bold))
+                    .foregroundStyle(stops ? LL.onInk : LL.onEmber)
+                    .padding(.horizontal, 16)
+                    .frame(height: 32)
+                    .background(stops ? LL.ink : LL.ember, in: RoundedRectangle(cornerRadius: 9))
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help(stops ? "Stop the agent" : !typed ? "Type a message first"
+                  : !chat.running ? "Send (Return)"
+                  : chat.agent == .claude ? "Send now: Claude Code reads it while it works (Return)" : "Send: Codex gets it when this reply ends (Return)")
+            .accessibilityLabel(stops ? "Stop the agent" : "Send")
         }
-        .buttonStyle(.plain)
-        .help(chat.running ? "Stop the agent" : ready ? "Send (Return)" : "Type a message first")
-        .accessibilityLabel(chat.running ? "Stop the agent" : "Send")
     }
 
     private func submit() {
-        guard !chat.running else { return }
         let text = chat.draft
         chat.draft = ""
         chat.send(text)
