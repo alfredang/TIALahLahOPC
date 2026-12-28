@@ -425,6 +425,9 @@ scripts/test-*.swift                    — standalone regression tests (capture
 scripts/embed-samples.py                — writes the two sample companies into WorkforceSamples.swift
 scripts/icon/make_icon.swift            — draws the iOS + Mac app icons
 docs/WORKFORCE-SPEC.md                  — the workforce.json format shared by all four apps
+                                          (sections 25–28: CEO Notes board, Company Ontology, agentic
+                                          workflows, shared chat bots)
+CLAUDE.md                               — notes for Claude Code: commands, tests and the big picture
 ```
 
 ## Getting Started
@@ -446,7 +449,7 @@ xcodebuild test -project PlannerApp.xcodeproj -scheme PlannerApp \
 
 # Standalone regression tests (no simulator) — the run line is at the top of each file
 head -6 scripts/test-capture-edits.swift scripts/test-follow-up-actions.swift scripts/test-item-researcher.swift \
-  scripts/test-project-board.swift scripts/test-workforce.swift
+  scripts/test-project-board.swift scripts/test-workforce.swift scripts/test-channels.swift
 ```
 
 ### Enabling iCloud sync on a device
