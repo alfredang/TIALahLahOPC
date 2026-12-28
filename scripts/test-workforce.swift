@@ -176,8 +176,8 @@ struct WorkforceTests {
                                          secrets: WFMemorySecrets(), defaults: UserDefaults(suiteName: "wf-test-" + UUID().uuidString)!)
         check(sampleStore.loadSampleCompany(now: at("2026-12-26T02:00:00Z")), "the sample company loads into an empty team")
         let sample = sampleStore.doc
-        check(sample.members.count == 11 && sample.members.filter(\.isAgent).count == 8 && sample.skills.count == 1 && sample.connectors.count == 1 && sample.cards.count == 3,
-              "Kopi Kakis: 11 members, 8 of them agents, 1 skill, 1 connector, 3 cards: \(sample.members.count) \(sample.skills.count) \(sample.connectors.count) \(sample.cards.count)")
+        check(sample.members.count == 11 && sample.members.filter(\.isAgent).count == 8 && sample.skills.count == 1 && sample.connectors.isEmpty && sample.cards.count == 3,
+              "Kopi Kakis: 11 members, 8 of them agents, 1 skill, no connector, 3 cards: \(sample.members.count) \(sample.skills.count) \(sample.connectors.count) \(sample.cards.count)")
         equal(sample.companyName, "Kopi Kakis", "the first sample is Kopi Kakis")
         check(sample.mission.hasPrefix("To celebrate local coffee culture") && !sample.vision.isEmpty && !sample.about.isEmpty, "with its mission, vision and profile")
         equal(sample.coordinator?.name, "Denise", "Denise is the coordinator")
@@ -185,8 +185,8 @@ struct WorkforceTests {
         let briefs = sample.members.flatMap(\.schedules)
         check(briefs.first?.name == "Morning brief" && briefs.allSatisfy { !$0.enabled && $0.kind == .daily }, "its schedules are daily and switched off")
         check(!WFScheduleMath.isDue(briefs[0], firstSeen: at("2026-01-01T00:00:00Z"), now: at("2027-01-01T00:00:00Z"), calendar: singapore), "so none is ever due")
-        check(sample.members.contains { $0.connectorIds == [sample.connectors[0].id] } && sample.members.contains { $0.skillIds == [sample.skills[0].id] } && sample.members.contains { !$0.memory.isEmpty },
-              "the connector, the skill and a memory note belong to someone")
+        check(sample.members.allSatisfy { $0.connectorIds.isEmpty } && sample.members.contains { $0.skillIds == [sample.skills[0].id] } && sample.members.contains { !$0.memory.isEmpty },
+              "the skill and a memory note belong to someone, and nobody has a connector")
         check(sample.cards.allSatisfy { $0.createdBy == "admin" && sample.member($0.assigneeId) != nil }, "the cards are created by admin and assigned")
         check((try? sample.validate()) != nil, "the sample is a valid team file")
         check(!sampleStore.loadSampleCompany() && sampleStore.doc == sample, "loading it again is refused and changes nothing")
@@ -202,7 +202,7 @@ struct WorkforceTests {
         // Replacing a team: the old one is deleted, not merged back by iCloud.
         let mode = sampleStore.doc.mode
         check(sampleStore.loadSampleCompany(WFSample.all[1], replace: true) && sampleStore.doc.companyName == "Drama Mama" && sampleStore.doc.coordinator?.name == "Ah Long", "Drama Mama takes the place of Kopi Kakis")
-        check(sampleStore.doc.members.count == 17 && sampleStore.doc.members.filter(\.isAgent).count == 16 && sampleStore.doc.cards.count == 3 && sampleStore.doc.skills.count == 1 && sampleStore.doc.connectors.count == 1,
+        check(sampleStore.doc.members.count == 17 && sampleStore.doc.members.filter(\.isAgent).count == 16 && sampleStore.doc.cards.count == 3 && sampleStore.doc.skills.count == 1 && sampleStore.doc.connectors.isEmpty,
               "17 members, 16 of them agents, and nothing of the old team")
         check(sampleStore.doc.mode == mode, "the mode is kept")
         let sampleEngine = WorkforceEngine(store: sampleStore, http: FakeHTTP())
@@ -969,7 +969,7 @@ struct WorkforceTests {
         let store = makeStore()
         var tool = WFConnector()
         tool.id = "c1"
-        tool.name = "DeepWiki"
+        tool.name = "Team notes"
         store.update { doc in
             doc.members = [person(id: "ceo", kind: .human, name: "Cy")] + (0..<5).map { person(id: "m\($0)", name: "M\($0)", managerId: "ceo") } + [person(id: "h", kind: .human, name: "Hana", managerId: "ceo")]
             doc.connectors = [tool]

@@ -100,7 +100,7 @@ struct WFConnectorsView: View {
             WFPageHeader("Remote servers")
             let remote = connectors.filter { !$0.isLocal }
             if remote.isEmpty {
-                WFPageCard { Text("None yet. To try one, add DeepWiki with the address https://mcp.deepwiki.com/mcp. It needs no token.").foregroundStyle(LL.muted).textSelection(.enabled) }
+                WFPageCard { Text("None yet. A remote server is an MCP server you reach by its address.").foregroundStyle(LL.muted).textSelection(.enabled) }
             }
             ForEach(remote) { card($0) }
         }

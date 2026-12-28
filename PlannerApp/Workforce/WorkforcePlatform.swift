@@ -334,8 +334,8 @@ final class Workforce {
     private static func playDemo(_ store: WorkforceStore) {
         func named(_ name: String) -> WFMember { store.doc.members.first { $0.name == name } ?? WFMember() }
         var tool = WFConnector()
-        tool.name = "DeepWiki"
-        tool.url = "https://mcp.deepwiki.com/mcp"
+        tool.name = "Tavily"
+        tool.url = "https://mcp.tavily.com/mcp/"
         try? store.save(tool)
         let atlas = named("Atlas"), nova = named("Nova"), echo = named("Echo")
         _ = store.setManager(echo.id, nova.id)
@@ -361,7 +361,7 @@ final class Workforce {
             start("live-2", nova, "live-1", "Which morning offers work for small cafes?")
             await wait(2)
             if var run = store.run("live-2") {
-                run.steps.append(WFRunStep(kind: .tool, title: "DeepWiki: search", detail: "cafe offers"))
+                run.steps.append(WFRunStep(kind: .tool, title: "Tavily: search", detail: "cafe offers"))
                 store.record(run)
             }
             await wait(2)

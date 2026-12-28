@@ -746,16 +746,16 @@ extension WorkforceMacSupport {
                 return
             }
 
-            // 1. A public MCP server, straight through the connector client.
+            // 1. An MCP server that needs no token (-selfTestMCP <address>), straight through the connector client.
             var connector = WFConnector()
-            connector.name = "DeepWiki"
-            connector.url = "https://mcp.deepwiki.com/mcp"
-            do {
+            connector.name = "Self test"
+            connector.url = UserDefaults.standard.string(forKey: "selfTestMCP") ?? ""
+            if !connector.url.isEmpty { do {
                 let tools = try await WFMCPClient.make(connector: connector, token: "", http: workforce.engine.http).listTools()
                 report["mcpTools"] = .array(tools.map { .string($0.name) })
             } catch {
                 report["mcpError"] = .string(error.localizedDescription)
-            }
+            } }
 
             // 2. A hub run on Claude Code: the coordinator uses a team tool and hands work down.
             @MainActor func finish(_ id: String) async -> WFRun? {

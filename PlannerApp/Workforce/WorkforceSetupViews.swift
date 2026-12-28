@@ -504,7 +504,7 @@ struct WFConnectorEditor: View {
             Form {
                 Group {
                     Section {
-                        TextField("Name", text: $connector.name, prompt: Text("e.g. DeepWiki")).accessibilityIdentifier("workforce.connector.name")
+                        TextField("Name", text: $connector.name, prompt: Text("e.g. Team notes")).accessibilityIdentifier("workforce.connector.name")
                         TextField("https://…/mcp", text: $connector.url).wfPlainInput().accessibilityIdentifier("workforce.connector.url")
                         Toggle("Enabled", isOn: $connector.enabled)
                         SecureField("Access token (optional)", text: $token)

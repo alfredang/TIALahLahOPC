@@ -102,7 +102,7 @@ Wrong id or secret → 404 with no detail. Phones show the webhook and say it ru
 
 ### Connector (MCP server the agents can use as tools)
 ```jsonc
-{ "id": "…", "name": "DeepWiki", "url": "https://mcp.deepwiki.com/mcp", "enabled": true, "updatedAt": "…" }
+{ "id": "…", "name": "Team notes", "url": "https://notes.example.com/mcp", "enabled": true, "updatedAt": "…" }
 ```
 Remote MCP over **Streamable HTTP** only. An optional bearer token is device-local (section 6) and is
 sent as `Authorization: Bearer <token>`. Section 4 has the protocol.
@@ -538,7 +538,6 @@ for starting from scratch. It is refused when the team has members. It makes, in
 - Team: the "People and AI agents" company team (You, Atlas, Oracle, Nova, Forge, Echo).
 - Skill `House style` (description `How Sunrise Bakes writes to customers.`, instructions
   `Write in plain, warm English. Keep replies under 120 words. Give prices in Singapore dollars. Never promise a delivery time the owner has not confirmed.`), switched on for Echo.
-- Connector `DeepWiki` at `https://mcp.deepwiki.com/mcp` (public, no token), switched on for Nova.
 - Schedule on Atlas, **disabled**: name `Morning brief`, daily `08:00`, prompt
   `Look at the planner and the board, then give me today's three priorities and anything overdue.`
 - Memory: one note on Echo, `Customers ask most often about delivery times and halal ingredients.`
