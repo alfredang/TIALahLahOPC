@@ -8,6 +8,7 @@ import SwiftUI
 struct AppSectionView: View {
     var section: AppNavigator.Section
     @Environment(AppNavigator.self) private var navigator
+    @Environment(\.verticalSizeClass) private var heightClass
 
     var body: some View {
         @Bindable var navigator = navigator
@@ -20,7 +21,7 @@ struct AppSectionView: View {
                 .pickerStyle(.segmented)
                 .labelsHidden()
                 .padding(.horizontal, 16)
-                .padding(.vertical, 8)
+                .padding(.vertical, heightClass == .compact ? 4 : 8)
                 .accessibilityIdentifier("section.areas")
                 Divider()
             }
@@ -39,6 +40,8 @@ struct AppSectionView: View {
         case .humans: stack("Human") { WFTeamView(kind: .human) }
         case .agents: stack("Agents") { WFTeamView(kind: .agent) }
         case .teams: stack("Teams") { TeamsPhoneView() }
+        // No title bar: the bar above already says Org chart, and a phone on its side needs the height.
+        case .chart: stack("Org chart") { OrgChartPhoneView().toolbar(heightClass == .compact ? .hidden : .visible, for: .navigationBar) }
         case .projects: ProjectsView()
         case .tasks: TodoListView()
         case .work: stack("Work") { WFWorkView() }
@@ -58,6 +61,31 @@ struct AppSectionView: View {
                 .navigationBarTitleDisplayMode(.inline)
                 .navigationDestination(for: WFRunLink.self) { WFRunDetailView(runID: $0.id) }
                 .toolbar { ToolbarItem(placement: .topBarTrailing) { AppMoreMenu() } }
+        }
+    }
+}
+
+// MARK: Workforce
+
+/// Workforce ▸ Org chart: who reports to whom. A phone turns on its side for it (`MainTabView.turn`).
+struct OrgChartPhoneView: View {
+    @Environment(Workforce.self) private var workforce
+
+    var body: some View {
+        ScrollView {
+            if workforce.store.doc.members.isEmpty {
+                WFEmptyTeam().padding(18)
+            } else {
+                VStack(spacing: 10) {
+                    WFOrgChartCard()
+                    Text("Tap a member to edit them or change who they report to.")
+                        .font(.ll(.caption))
+                        .foregroundStyle(Theme.faintText)
+                }
+                .frame(maxWidth: .infinity)
+                .cardSurface()
+                .padding(.horizontal, 18).padding(.vertical, 10)
+            }
         }
     }
 }

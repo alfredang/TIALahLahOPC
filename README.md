@@ -88,10 +88,10 @@ The iPhone and iPad apps share one private iCloud database. A team moves between
 ## AI Workforce
 
 - 🧭 **Six bottom tabs (iPhone and iPad, from 4.3)** — **Company** (Company Profile, CEO Update, CEO Notes),
-  **Workforce** (All, Humans, Agents, Teams), **Project** (Projects, Tasks, Work), **Schedules**
+  **Workforce** (All, Humans, Agents, Teams, Org chart; the chart turns an iPhone on its side), **Project** (Projects, Tasks, Work), **Schedules**
   (Scheduled jobs, Calendar), **Workflows** (every scheduled workflow with its steps, and Executions) and **Settings**. Archive, Feedback and About are in the ⋯ menu.
-- 🏠 **CEO Update (iPhone and iPad)** — the app opens here: what your agents reported after their work, three
-  numbers (AI agents, projects, pending tasks), your organisation chart, **Key reminders** (overdue items,
+- 🏠 **CEO Update (iPhone and iPad)** — the app opens here: three numbers (AI agents, projects, pending tasks), what your
+  agents reported after their work, **Key reminders** (overdue items,
   today's appointments, critical and high-priority to-dos and the next seven days, worked out on your device)
   and **Key opportunities** (your team's latest opportunity scan, with a button to ask for a new one).
 - 🟢 **Active, Stopped and onboarding** — every agent shows **Active** (green) or **Stopped** (red). You can

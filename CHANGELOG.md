@@ -5,8 +5,9 @@
 iPhone and iPad.
 
 - Six tabs: **Company**, **Workforce**, **Project**, **Schedules**, **Workflows** and **Settings**
-- **Company** holds Company Profile, CEO Update and CEO Notes. CEO Update lists what your agents report after their work, and CEO Notes is a board of coloured notes
-- **Workforce** shows everyone, or only Humans, Agents or Teams
+- **Company** holds Company Profile, CEO Update and CEO Notes. CEO Update lists what your agents report after their work, your reminders and opportunities, and CEO Notes is a board of coloured notes
+- **Workforce** shows everyone, or only Humans, Agents or Teams, and the **Org chart**. On an iPhone the org chart turns the screen on its side so the whole chart has room
+- **CEO Update** starts with what your agents report; the org chart is no longer on it
 - Each agent shows **Active** in green or **Stopped** in red. Stop an agent, make it active again, or terminate it from its menu
 - **Workflows** lists every scheduled workflow with its next run and how its last run ended. Open one for its steps and its executions. **Executions** lists every run
 - **Agent onboarding**: an agent reads your company pages and answers Confirmed. Start it from Workflows

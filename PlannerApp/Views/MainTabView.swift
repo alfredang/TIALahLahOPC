@@ -31,7 +31,7 @@ final class AppNavigator {
         var pages: [Tab] {
             switch self {
             case .company: return [.profile, .updates, .notes]
-            case .workforce: return [.everyone, .humans, .agents, .teams]
+            case .workforce: return [.everyone, .humans, .agents, .teams, .chart]
             case .project: return [.projects, .tasks, .work]
             case .schedules: return [.jobs, .schedule]
             case .workflows: return [.workflows, .executions]
@@ -42,7 +42,7 @@ final class AppNavigator {
 
     /// A page. Each belongs to one section and is one choice in that section's bar.
     enum Tab: Hashable, CaseIterable {
-        case profile, updates, notes, everyone, humans, agents, teams, projects, tasks, work, jobs, schedule, workflows, executions, settings
+        case profile, updates, notes, everyone, humans, agents, teams, chart, projects, tasks, work, jobs, schedule, workflows, executions, settings
         var section: Section { Section.allCases.first { $0.pages.contains(self) } ?? .company }
         var title: String {
             switch self {
@@ -53,6 +53,7 @@ final class AppNavigator {
             case .humans: return "Human"
             case .agents: return "Agents"
             case .teams: return "Teams"
+            case .chart: return "Org chart"
             case .projects: return "Projects"
             case .tasks: return "Tasks"
             case .work: return "Work"
@@ -126,6 +127,8 @@ struct MainTabView: View {
     @State private var opened: Set<AppNavigator.Section> = []
     /// True while the keyboard is up: the bar gives its room to the page.
     @State private var typing = false
+    @Environment(\.verticalSizeClass) private var heightClass
+    private var short: Bool { heightClass == .compact }
 
     // Settings ▸ Appearance. Changing the accent rebuilds the tab content (`.id`) so every
     // view re-reads `Theme.accent`; the selected tab survives because it lives out here.
@@ -185,6 +188,12 @@ struct MainTabView: View {
         #endif
     }
 
+    private func turn(landscape: Bool) {
+        guard UIDevice.current.userInterfaceIdiom == .phone,
+              let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first else { return }
+        scene.requestGeometryUpdate(.iOS(interfaceOrientations: landscape ? .landscape : .portrait))
+    }
+
     var body: some View {
         @Bindable var navigator = navigator
         // Six sections are one more than the system tab bar shows on an iPhone, so the bar is the app's own.
@@ -204,13 +213,15 @@ struct MainTabView: View {
                     ForEach(AppNavigator.Section.allCases) { section in
                         let showing = section == navigator.section
                         Button { navigator.section = section } label: {
-                            VStack(spacing: 3) {
-                                Image(systemName: section.symbol).font(.system(size: 19, weight: .medium)).frame(height: 24)
-                                Text(section.title).font(.system(size: 10, weight: showing ? .semibold : .regular)).lineLimit(1).minimumScaleFactor(0.8)
+                            // On its side a phone is short: the icon and the name share one line.
+                            let layout = short ? AnyLayout(HStackLayout(spacing: 5)) : AnyLayout(VStackLayout(spacing: 3))
+                            layout {
+                                Image(systemName: section.symbol).font(.system(size: short ? 14 : 19, weight: .medium)).frame(height: short ? 18 : 24)
+                                Text(section.title).font(.system(size: short ? 11 : 10, weight: showing ? .semibold : .regular)).lineLimit(1).minimumScaleFactor(0.8)
                             }
                             .foregroundStyle(showing ? Theme.accent : Theme.secondaryText)
                             .frame(maxWidth: .infinity)
-                            .padding(.top, 7).padding(.bottom, 3)
+                            .padding(.top, short ? 6 : 7).padding(.bottom, short ? 2 : 3)
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
@@ -219,13 +230,17 @@ struct MainTabView: View {
                         .accessibilityIdentifier("tab.\(section.rawValue)")
                     }
                 }
-                .frame(maxWidth: 640)
+                .frame(maxWidth: short ? 760 : 640)
                 .frame(maxWidth: .infinity)
                 .background(Theme.card)
             }
         }
         .background(Theme.card.ignoresSafeArea())
         .onChange(of: navigator.section, initial: true) { _, section in opened.insert(section) }
+        // The org chart is wide, so a phone turns on its side for it and back when the page is left.
+        .onChange(of: navigator.tab, initial: true) { old, new in
+            if new == .chart { turn(landscape: true) } else if old == .chart { turn(landscape: false) }
+        }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in typing = true }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in typing = false }
         .id(accentRaw)

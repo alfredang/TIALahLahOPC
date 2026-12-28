@@ -74,7 +74,7 @@ final class HomeNavigationTests: XCTestCase {
         for page in ["Company Profile", "CEO Notes"] { XCTAssertTrue(areas.buttons[page].exists, page) }
 
         go(app, "Workforce")
-        for page in ["All", "Human", "Agents", "Teams"] {
+        for page in ["All", "Human", "Agents", "Teams", "Org chart"] {
             XCTAssertTrue(app.segmentedControls.matching(identifier: "section.areas").buttons[page].firstMatch.waitForExistence(timeout: 5), page)
         }
         go(app, "Project", "Tasks")
@@ -121,6 +121,10 @@ final class HomeNavigationTests: XCTestCase {
         let agents = element(app, "home.kpi.agents")
         XCTAssertTrue(agents.waitForExistence(timeout: 10))
         XCTAssertEqual(agents.label, "AI agents: 5")
+        // The chart is a page of its own under Workforce; a phone turns on its side for it.
+        XCTAssertFalse(element(app, "workforce.chart.Atlas").exists, "no chart on CEO Update")
+        go(app, "Workforce", "Org chart")
+        XCTAssertTrue(element(app, "workforce.chart.Mei Tan").waitForExistence(timeout: 10))
         for name in ["Mei Tan", "Atlas", "Nova", "Arun Pillai", "Grace Wong"] {
             XCTAssertTrue(element(app, "workforce.chart.\(name)").exists, "\(name) is on the chart")
         }
@@ -135,8 +139,10 @@ final class HomeNavigationTests: XCTestCase {
         XCTAssertTrue(element(app, "workforce.chart.Omar Farid").waitForExistence(timeout: 5))
 
         // An agent's page: role, model, instructions, tools and skills from its agent file.
-        let atlas = element(app, "workforce.chart.Atlas")
-        for _ in 0..<4 where !atlas.isHittable { app.swipeDown() }
+        // Opened from the list, where the phone is upright again and the page has its full height.
+        go(app, "Workforce", "All")
+        let atlas = element(app, "workforce.member.Atlas")
+        XCTAssertTrue(atlas.waitForExistence(timeout: 10))
         atlas.tap()
         let role = element(app, "workforce.member.role")
         XCTAssertTrue(role.waitForExistence(timeout: 5))
@@ -183,8 +189,6 @@ final class HomeNavigationTests: XCTestCase {
         XCTAssertEqual(agents.label, "AI agents: 5")
         XCTAssertEqual(element(app, "home.kpi.projects").label, "Projects: 1")
         XCTAssertEqual(element(app, "home.kpi.tasks").label, "Pending tasks: 5")
-        XCTAssertTrue(element(app, "workforce.chart.You").exists)
-        XCTAssertTrue(element(app, "workforce.chart.Atlas").exists)
         shoot("home-top")
 
         // Built on the device from the sample items: yesterday's unticked appointment and the critical to-do.

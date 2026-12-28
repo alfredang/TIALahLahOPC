@@ -36,10 +36,12 @@ final class WorkforceTests: XCTestCase {
         let starter = element(app, "workforce.starter")
         XCTAssertTrue(starter.waitForExistence(timeout: 10))
         starter.tap()
-        // The app opens on CEO Update, which carries the org chart.
-        XCTAssertTrue(element(app, "workforce.chart.You").waitForExistence(timeout: 5))
-        XCTAssertTrue(element(app, "workforce.chart.Atlas").exists)
+        // The app opens on CEO Update; the org chart is under Workforce.
+        XCTAssertTrue(element(app, "home.kpi.agents").waitForExistence(timeout: 5))
         XCTAssertEqual(element(app, "home.kpi.agents").label, "AI agents: 5")
+        go(app, "Workforce", "Org chart")
+        XCTAssertTrue(element(app, "workforce.chart.You").waitForExistence(timeout: 10))
+        XCTAssertTrue(element(app, "workforce.chart.Atlas").exists)
 
         go(app, "Project", "Work")
         XCTAssertTrue(element(app, "workforce.mode").waitForExistence(timeout: 5))
@@ -50,8 +52,8 @@ final class WorkforceTests: XCTestCase {
         XCTAssertTrue(element(app, "workforce.member.You").exists)
         XCTAssertTrue(app.staticTexts["Coordinator"].exists)
 
-        go(app, "Company", "CEO Update")
-        XCTAssertTrue(element(app, "workforce.chart.You").waitForExistence(timeout: 5))
+        go(app, "Workforce", "Org chart")
+        XCTAssertTrue(element(app, "workforce.chart.You").waitForExistence(timeout: 10))
         XCTAssertTrue(element(app, "workforce.chart.Echo").exists)
     }
 

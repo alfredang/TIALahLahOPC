@@ -19,7 +19,7 @@ CloudKit sync with the Mac edition; Mac notes are in `../tia_lahlahopc/CLAUDE.md
   `AboutView`, `RemindersSettingsView`. Changes there must still build for macOS: keep
   UIKit-only code behind `#if os(iOS)` and check the Mac build too.
 - `MARKETING_VERSION` / `CURRENT_PROJECT_VERSION` live in `project.yml` `settings.base`
-  (currently 4.0 / 52; build 51 is the one submitted to App Review on 24 Dec 2026). The Mac target overrides its own build number. iOS 3.0 actually shipped
+  (currently 4.3 / 57, the build submitted to App Review on 29 Dec 2026). The Mac target overrides its own build number. iOS 3.0 actually shipped
   as build **2611121139** (the upload script's old timestamp default), so any further 3.0 upload
   needs a higher number; later versions went back to small numbers (3.1 = 49, 3.2 = 50, 4.0 = 51). The project's `upload_binary.sh` now defaults to
   the `project.yml` number.
@@ -55,7 +55,9 @@ CloudKit sync with the Mac edition; Mac notes are in `../tia_lahlahopc/CLAUDE.md
   bar is the app's own (buttons `tab.<section>`; hidden while the keyboard is up; a section is built
   when first opened and then kept). Each tab shows a segmented bar of its pages
   (`AppNavigator.Tab`, drawn by `AppSectionView` in `Views/AppSections.swift`, iOS only):
-  Company = Profile, CEO Update, CEO Notes; Workforce = All, Humans, Agents, Teams; Project =
+  Company = Profile, CEO Update, CEO Notes; Workforce = All, Humans, Agents, Teams, Org chart (`OrgChartPhoneView`; on a phone `MainTabView.turn`
+  asks for landscape when the page opens and portrait when it is left, and the bar and title shrink
+  for the short screen); Project =
   Projects, Tasks, Work (the composer); Schedules = Scheduled jobs, Calendar; Workflows = Workflows
   (`WorkflowsPhoneView`: onboarding, then each scheduled job with next run and last result) and
   Executions (`ExecutionsPhoneView`: runs of workflows, or All); Settings. The app opens on
@@ -64,8 +66,7 @@ CloudKit sync with the Mac edition; Mac notes are in `../tia_lahlahopc/CLAUDE.md
   with a Done button. Agents show Active or Stopped and their onboarding state, and Workflows
   lists Agent onboarding first (spec section 29). CEO Update is `WFHomeView`
   (`Views/WorkforceHomeDashboard.swift`, iOS only): "From your agents" (`WFUpdate.all`), three
-  KPI tiles (enabled AI agents, projects, open to-dos; they open Team, Projects, Tasks), the org
-  chart (`WFOrgChartCard`), **Key reminders** (`KeyReminders.build`, on device, at most five
+  KPI tiles (enabled AI agents, projects, open to-dos; they open Team, Projects, Tasks), **Key reminders** (`KeyReminders.build`, on device, at most five
   lines, the owner's own items only) and **Key opportunities** (the newest synced report whose
   title contains "opportunit", up to 14 days old, and the latest run whose task starts with
   `WFOpportunityScan.marker`; the button starts `WFOpportunityScan.task` on the coordinator after

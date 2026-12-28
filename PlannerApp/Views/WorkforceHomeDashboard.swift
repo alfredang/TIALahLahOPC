@@ -164,7 +164,7 @@ struct WFHomeView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 kpis
-                chart
+                if doc.members.isEmpty { chart } else { agentUpdates }
                 if sizeClass == .regular {
                     HStack(alignment: .top, spacing: 18) {
                         remindersCard
@@ -174,7 +174,6 @@ struct WFHomeView: View {
                     remindersCard
                     opportunitiesCard
                 }
-                agentUpdates
             }
             .padding(18)
         }
@@ -258,21 +257,11 @@ struct WFHomeView: View {
 
     // MARK: Org chart
 
+    /// Shown until there is a team: how to start one. The chart itself is Workforce ▸ Org chart.
     private var chart: some View {
         VStack(alignment: .leading, spacing: 8) {
-            WFHeader("Organisation chart")
-            if doc.members.isEmpty {
-                WFEmptyTeam()
-            } else {
-                VStack(spacing: 10) {
-                    WFOrgChartCard()
-                    Text("Tap a member to edit them or change who they report to.")
-                        .font(.ll(.caption))
-                        .foregroundStyle(Theme.faintText)
-                }
-                .frame(maxWidth: .infinity)
-                .cardSurface()
-            }
+            WFHeader("Your team")
+            WFEmptyTeam()
         }
     }
 
