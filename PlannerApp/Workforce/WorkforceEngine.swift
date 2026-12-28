@@ -30,6 +30,12 @@ protocol WFLocalConnectors: AnyObject {
     func open(_ connector: WFConnector, for member: String, onCall: @escaping @MainActor (WFToolCall, WFToolResult) -> Void) async throws -> (url: String, token: String)
     /// Ends it. A question to the owner that the run left open goes with it.
     func close(_ token: String)
+    /// A remote connector whose calls this device carries itself, so that it can ask the owner before a change.
+    func proxies(_ connector: WFConnector) -> Bool
+}
+
+extension WFLocalConnectors {
+    func proxies(_ connector: WFConnector) -> Bool { false }
 }
 
 enum WFWebhookSigner {
@@ -449,7 +455,7 @@ final class WorkforceEngine {
         var used = taken
         for connector in member.connectorIds.compactMap({ id in doc.connectors.first { $0.id == id && $0.enabled } }) {
             // A local one is opened for this run only, so its questions carry this agent's name.
-            let key = connector.isLocal ? "\(connector.id)|\(runID)" : connector.id
+            let key = connector.isLocal || localConnectors?.proxies(connector) == true ? "\(connector.id)|\(runID)" : connector.id
             if context.connectors[key] == nil, context.connectorErrors[key] == nil {
                 do {
                     let reached = try await reach(connector)
@@ -520,7 +526,7 @@ final class WorkforceEngine {
         defer { for token in opened { localConnectors?.close(token) } }
         /// Where a connector answers, and its token. One that runs on this device is opened first.
         func reach(_ connector: WFConnector) async throws -> (connector: WFConnector, token: String) {
-            guard connector.isLocal else { return (connector, store.secrets.secret(WFSecretKey.connector(connector.id))) }
+            guard connector.isLocal || localConnectors?.proxies(connector) == true else { return (connector, store.secrets.secret(WFSecretKey.connector(connector.id))) }
             guard let localConnectors else { throw WFRunError.message("\(connector.name) runs on the Mac. Start this task there.") }
             let ownLoop = externalRunners[member.runnerKind]?.canRun(member) != true
             let door = try await localConnectors.open(connector, for: member.displayName) { call, result in

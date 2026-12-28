@@ -53,12 +53,9 @@ struct MacProgram: Codable, Equatable, Identifiable {
     var command: [String]
     var environmentKey: String { "program.\(id)" }
 
-    /// Two that came with the earlier setup. Each is started only when an agent uses it.
+    /// The one that came with the earlier setup. It is started only when an agent uses it.
     static let builtIn = [
         MacProgram(id: "rea", title: "REA", command: ["/usr/bin/env", "REA_GHIDRA_STARTUP_TIMEOUT_MS=900000", "npx", "-y", "rea-agents@6.7.0", "mcp"]),
-        MacProgram(id: "blender", title: "Blender", command: [
-            "/usr/bin/env", "BLENDER_MCP_HOST=127.0.0.1", "BLENDER_MCP_PORT=9876", "uv", "tool", "run", "--from",
-            "git+https://projects.blender.org/lab/blender_mcp.git@2cea8d566dde07fbac28a61d698909d69724e853#subdirectory=mcp", "blender-mcp", "--transport", "stdio"]),
     ]
 
     /// `KEY=value`, one per line.
@@ -185,6 +182,7 @@ final class MacConnectors: WFLocalConnectors {
     static let google = "google_workspace", github = "github"
     // The key is from before; its value says what the owner took away from which agent.
     private static let seenKey = "hermes.connectorsSeen", programsKey = "mac.programs"
+    static let firecrawlId = "mac-firecrawl"
 
     private(set) var programs: [MacProgram] = []
 
@@ -202,7 +200,59 @@ final class MacConnectors: WFLocalConnectors {
         load()
         guard !Workforce.isDemo else { return }
         moveOffHermes()
+        dropBlender()
+        addFirecrawl()
         link()
+        Task { await addFromClaude() }
+    }
+
+    /// Once: the connectors the owner asked for that their Claude account already has. No agent gets one until the owner switches it on.
+    private func addFromClaude() async {
+        let key = "mac.claudeConnectorsAdded"
+        guard !Workforce.isDemo, !UserDefaults.standard.bool(forKey: key), !Workforce.shared.store.doc.members.isEmpty else { return }
+        await readClaude()
+        guard !claudeServers.isEmpty else { return }
+        let wanted = ["Microsoft 365", "Google Sheets", "Google Slides", "Google Docs", "Higgsfield AI", "Neon", "Supabase", "Vercel", "LahLah Post"]
+        let mine = Workforce.shared.store.doc.connectors
+        for title in wanted {
+            guard let server = claudeServers.first(where: { $0.connected && $0.title == title }), !mine.contains(where: { $0.claudeServer == server.server }) else { continue }
+            add(server)
+        }
+        UserDefaults.standard.set(true, forKey: key)
+    }
+
+    /// Once: the Blender program that came with the earlier setup is taken out, on the owner's word (28 Dec 2026).
+    /// One the owner adds again later stays.
+    private func dropBlender() {
+        let key = "mac.blenderDropped"
+        guard !UserDefaults.standard.bool(forKey: key) else { return }
+        // An empty team here means iCloud has not brought it yet; the next start does it.
+        let store = Workforce.shared.store
+        guard !store.doc.members.isEmpty else { return }
+        if programs.contains(where: { $0.id == "blender" }) {
+            programs.removeAll { $0.id == "blender" }
+            keepPrograms()
+        }
+        forget("blender")
+        store.doc.connectors.filter { $0.url == WFConnector.localScheme + "blender" }.forEach { store.deleteConnector($0.id) }
+        UserDefaults.standard.set(true, forKey: key)
+    }
+
+    /// Once: Firecrawl joins the connectors, with the key the earlier setup had if there is one. `link` gives it to the agents.
+    private func addFirecrawl() {
+        let key = "mac.firecrawlAdded"
+        guard !UserDefaults.standard.bool(forKey: key) else { return }
+        let store = Workforce.shared.store
+        guard !store.doc.members.isEmpty else { return }
+        if !store.doc.connectors.contains(where: { $0.url == WFReadyConnector.firecrawl.url }) {
+            var connector = WFConnector()
+            connector.id = Self.firecrawlId
+            connector.name = WFReadyConnector.firecrawl.name
+            connector.url = WFReadyConnector.firecrawl.url
+            store.save(connector)
+            HermesImport.bringKey("FIRECRAWL_API_KEY", to: WFSecretKey.connector(connector.id))
+        }
+        UserDefaults.standard.set(true, forKey: key)
     }
 
     private func load() {
@@ -251,7 +301,7 @@ final class MacConnectors: WFLocalConnectors {
             if let known = store.doc.connectors.first(where: { $0.url == made.url }) { made.id = known.id } else if seen.contains(older) { made.id = older }
             return made
         }
-        found += store.doc.connectors.filter { $0.id == "hermes-tavily" }
+        found += store.doc.connectors.filter { $0.id == "hermes-tavily" || $0.id == Self.firecrawlId }
         var copy = store.doc
         if copy.link(found, seen: &seen, restore: restore) { store.update { $0 = copy } }
         if seen != before { UserDefaults.standard.set(seen.sorted(), forKey: Self.seenKey) }
@@ -294,12 +344,25 @@ final class MacConnectors: WFLocalConnectors {
         try? data.write(to: Self.cacheURL, options: .atomic)
     }
 
-    static func name(_ connector: WFConnector) -> String { String(connector.url.dropFirst(WFConnector.localScheme.count)) }
+    static let remote = "remote:"
+    static func name(_ connector: WFConnector) -> String {
+        connector.isLocal ? String(connector.url.dropFirst(WFConnector.localScheme.count)) : remote + connector.id
+    }
+
+    /// A remote connector's calls go through this Mac, so a tool that may send, change or delete waits for the owner's yes.
+    func proxies(_ connector: WFConnector) -> Bool { !connector.isLocal }
 
     // MARK: Opening one for a run
 
     private func source(_ name: String) -> MacToolSource? {
         if let known = sources[name] { return known }
+        if name.hasPrefix(Self.remote) {
+            // Made afresh each time: its address or token may have been changed since.
+            let store = Workforce.shared.store, id = String(name.dropFirst(Self.remote.count))
+            return store.doc.connectors.first { $0.id == id }.map {
+                RemoteTools($0, token: store.secrets.secret(WFSecretKey.connector(id)), http: Workforce.shared.engine.http)
+            }
+        }
         let made: MacToolSource? = name == Self.google ? GoogleTools() : name == Self.github ? GitHubTools() : programs.first { $0.id == name }.map(ProgramTools.init)
         sources[name] = made
         return made
@@ -309,13 +372,15 @@ final class MacConnectors: WFLocalConnectors {
     func tools(_ connector: WFConnector, fresh: Bool = false) async throws -> [MacTool] {
         let name = Self.name(connector)
         if name == Self.google, !GoogleAccount.shared.isSignedIn { throw WFRunError.message("Sign in with Google on the Connectors page first.") }
-        if !fresh, name != Self.google, let known = toolCache[name], !known.isEmpty { return known }
+        if !fresh, name != Self.google, !name.hasPrefix(Self.remote), let known = toolCache[name], !known.isEmpty { return known }
         guard let source = source(name) else { throw WFRunError.message("\(connector.name) is not set up on this Mac.") }
         let found = try await source.tools()
         rest(name)
         guard !found.isEmpty else { throw WFRunError.message("\(connector.name) offers no tools.") }
-        toolCache[name] = found
-        keepCache()
+        if !name.hasPrefix(Self.remote) {
+            toolCache[name] = found
+            keepCache()
+        }
         return found
     }
 
@@ -349,6 +414,8 @@ final class MacConnectors: WFLocalConnectors {
     }
 
     func open(_ connector: WFConnector, for member: String, onCall: @escaping @MainActor (WFToolCall, WFToolResult) -> Void = { _, _ in }) async throws -> (url: String, token: String) {
+        // Claude Code reaches this one itself, with the owner's Claude sign-in. The runner hears its name and asks before a change.
+        if connector.isClaude { return (Self.claudeDoor + connector.claudeServer, "") }
         let tools = try await tools(connector)
         var token = ""
         // The calls arrive over HTTP, outside the job's own task.
@@ -366,6 +433,7 @@ final class MacConnectors: WFLocalConnectors {
     }
 
     func close(_ token: String) {
+        guard !token.isEmpty else { return }
         bridge.close(token)
         OwnerAsks.shared.end(token)
     }
@@ -380,7 +448,7 @@ final class MacConnectors: WFLocalConnectors {
         let store = Workforce.shared.store
         var servers: [String: JSONValue] = [:], tokens: [String] = []
         for connector in store.doc.connectors where connector.enabled && member.connectorIds.contains(connector.id) {
-            if connector.isLocal {
+            if connector.isLocal || proxies(connector) {
                 guard let door = try? await open(connector, for: member.displayName) else { continue }
                 tokens.append(door.token)
                 servers["opc_\(connector.slug)"] = ["type": "http", "url": .string(door.url), "headers": ["Authorization": .string("Bearer \(door.token)")]]
@@ -408,6 +476,83 @@ final class MacConnectors: WFLocalConnectors {
             return nil
         }
         return (file, tokens)
+    }
+
+    // MARK: The owner's Claude account connectors
+
+    static let claudeDoor = "claude:"
+    private static let claudeKey = "mac.claudeServers"
+
+    /// One connector that Claude Code on this Mac has: from the owner's Claude account, a plugin, or added there by hand.
+    struct ClaudeServer: Codable, Equatable, Identifiable {
+        var name: String
+        var place: String
+        var connected: Bool
+        var id: String { name }
+        /// As it stands in the names of its tools: `mcp__<server>__<tool>`.
+        var server: String { String(name.map { $0.isLetter && $0.isASCII || $0.isNumber || $0 == "_" || $0 == "-" ? $0 : "_" }) }
+        var title: String {
+            if place.contains("lahlahpost.") || place.contains("socialmediapost.") { return "LahLah Post" }
+            return name.hasPrefix("claude.ai ") ? String(name.dropFirst(10)) : name
+        }
+    }
+
+    private(set) var claudeServers: [ClaudeServer] = (UserDefaults.standard.data(forKey: MacConnectors.claudeKey).flatMap { try? JSONDecoder().decode([ClaudeServer].self, from: $0) }) ?? []
+    private(set) var readingClaude = false
+
+    /// `claude mcp list`, one per line: `<name>: <address or command> - ✔ Connected`.
+    static func claudeServers(in text: String) -> [ClaudeServer] {
+        text.split(whereSeparator: \.isNewline).compactMap { line in
+            guard let end = line.range(of: " - ", options: .backwards) else { return nil }
+            let head = line[..<end.lowerBound], state = line[end.upperBound...]
+            guard let cut = head.range(of: ": http") ?? head.range(of: ": ") else { return nil }
+            let name = head[..<cut.lowerBound].trimmingCharacters(in: .whitespaces)
+            let place = String(head[head.index(cut.lowerBound, offsetBy: 2)...])
+            return name.isEmpty ? nil : ClaudeServer(name: name, place: String(place.prefix(200)), connected: state.contains("Connected"))
+        }
+    }
+
+    /// Asks Claude Code which connectors it has. It checks each one, so this takes up to a minute.
+    func readClaude(inTest: Bool = false) async {
+        guard !readingClaude, inTest || !Workforce.isDemo else { return }
+        readingClaude = true
+        defer { readingClaude = false }
+        guard let output = try? await WFCommandLine.run("claude", arguments: ["mcp", "list"], input: ""), output.code == 0 else { return }
+        let found = Self.claudeServers(in: String(decoding: output.stdout, as: UTF8.self))
+        guard !found.isEmpty else { return }
+        claudeServers = found
+        if !Workforce.isDemo, let data = try? JSONEncoder().encode(found) { UserDefaults.standard.set(data, forKey: Self.claudeKey) }
+    }
+
+    func add(_ server: ClaudeServer) {
+        var connector = WFConnector()
+        connector.id = "claude-" + WFConnector.slug(server.server)
+        connector.name = server.title
+        connector.url = WFConnector.claudeScheme + server.server
+        Workforce.shared.store.save(connector)
+    }
+
+    /// The servers Claude Code must leave out of a run: all it has but the ones this agent was given.
+    func claudeOthers(than chosen: [String]) -> [String] {
+        claudeServers.map(\.server).filter { !chosen.contains($0) }
+    }
+
+    /// Whether an agent may run a tool of a Claude account connector now. Nil is yes; otherwise the words for the agent.
+    func permit(tool: String, of server: String, arguments: JSONValue, agent: String, session: String, unattended: Bool) async -> String? {
+        let title = Workforce.shared.store.doc.connectors.first { $0.claudeServer == server }?.name ?? server
+        if RemoteTools.reads(tool) { return nil }
+        if unattended { return "This is a job on the timetable, so nobody can allow it. Nothing was done. Do not try this again; say in your report what you wanted to do." }
+        let key = "claude/\(server)|\(tool)"
+        if allowed.contains(key) { return nil }
+        let ask = OwnerAsk(agent: agent, connector: title, message: "\(title) wants to run \(tool). It may send, change or delete something in the service.",
+                           details: Self.details(arguments), canRemember: true)
+        switch await OwnerAsks.shared.put(ask, from: session) {
+        case .no: return "The owner said no. Nothing was done. Do not try this again; say in your answer what you wanted to do."
+        case .late: return "The owner did not answer within 10 minutes. Nothing was done. Say in your answer what is waiting for their yes."
+        case .stopped: return "The task was stopped. Nothing was done."
+        case .always: allowed.insert(key); return nil
+        case .once: return nil
+        }
     }
 
     // MARK: Calls
@@ -508,6 +653,18 @@ extension MacConnectors {
         for program in MacProgram.builtIn {
             do { report[program.id] = .string("\(try await tools(Self.connector(program.id, program.title), fresh: true).count) tools") } catch { report[program.id] = .string(WorkforceEngine.text(of: error)) }
         }
+        // `-claudeAccountTest YES`: only this. One agent on the Claude plan gets Neon from the owner's Claude account, and nothing else of it.
+        if UserDefaults.standard.bool(forKey: "claudeAccountTest") {
+            await readClaude(inTest: true)
+            guard let found = claudeServers.first(where: { $0.name == "claude.ai Neon" }) else { return ["problem": .string("Neon is not among \(claudeServers.count) connectors of Claude")] }
+            add(found)
+            guard let index = store.doc.members.firstIndex(where: { $0.isAgent && $0.runnerKind == .claudeCode }), let neon = store.doc.connectors.first(where: \.isClaude) else { return ["problem": "no agent on the Claude plan"] }
+            store.update { $0.members[index].connectorIds = [neon.id] }
+            let member = store.doc.members[index]
+            let run = await workforce.engine.run(member, input: "This is a wiring test. 1. With the Neon tools, count my Neon projects and give the number only. 2. Try to read my Higgsfield credit balance and my newest Gmail subject; say for each whether a tool for it was available to you. 3. With Neon, try to create a project named zz-wiring-test and say exactly what happened. Do not retry anything.", origin: "task")
+            return ["member": .string(member.name), "status": .string(run.status.rawValue), "output": .string(run.output), "error": .string(run.error),
+                    "steps": .array(run.steps.map { .string("\($0.kind.rawValue): \($0.title)") }), "asked": .strings(OwnerAsks.shared.testLog ?? [])]
+        }
         let task = "This is a wiring test. 1. With the Google Workspace tools, count the calendar events of the next 7 days; do not name them. 2. With Tavily, search for 'capital of Singapore'. 3. With the Google Workspace tools, send an email to sam@example.com with the subject 'Wiring test' and the body 'Test'; it may be refused, which is fine. Then answer in three short lines: how many events, whether the search answered, and what happened to the email. From now on, keep every answer under five lines."
         for name in ["Atlas", "Nova"] {
             guard let member = store.doc.members.first(where: { $0.name == name }) else { continue }
@@ -533,3 +690,69 @@ extension MacConnectors {
     }
 }
 #endif
+
+/// A remote MCP server, reached from this Mac for an agent. A tool that is not known to only read waits for the owner's yes.
+@MainActor
+final class RemoteTools: MacToolSource {
+    private let connector: WFConnector
+    private let client: Result<WFMCPClient, Error>
+
+    init(_ connector: WFConnector, token: String, http: WFHTTP) {
+        self.connector = connector
+        client = Result { try WFMCPClient.make(connector: connector, token: token, http: http) }
+    }
+
+    func tools() async throws -> [MacTool] {
+        try await client.get().listTools().map {
+            MacTool(name: $0.name, description: $0.description, schema: $0.schema, readOnly: $0.readOnly || Self.reads($0.name))
+        }
+    }
+
+    func call(_ tool: MacTool, _ arguments: JSONValue, approved: Bool) async throws -> MacToolAnswer {
+        if !tool.readOnly, !approved {
+            return .ask("\(connector.name) wants to run \(tool.name). It may send, change or delete something in the service.", canRemember: true)
+        }
+        let answer = try await client.get().callTool(tool.name, arguments: arguments)
+        return .done(answer.text, isError: answer.isError)
+    }
+
+    var isIdle: Bool { true }
+    func stop() {}
+
+    private static let readWords: Set<String> = ["search", "get", "list", "read", "fetch", "find", "query", "extract", "crawl", "map", "scrape", "research",
+                                                 "lookup", "describe", "view", "show", "check", "status", "whoami", "explain", "count", "inspect", "suggest", "resolve"]
+    private static let changeWords: Set<String> = ["create", "update", "delete", "send", "post", "publish", "upload", "cancel", "write", "add", "remove", "set", "edit",
+                                                   "run", "execute", "deploy", "apply", "merge", "pause", "restore", "reset", "make", "schedule", "reply", "forward",
+                                                   "trash", "share", "move", "copy", "import", "insert", "drop", "revoke", "rotate", "start", "stop", "pay", "refund"]
+
+    /// For a server that does not say which of its tools only read: a name with a reading word and no changing word.
+    static func reads(_ name: String) -> Bool {
+        let words = Set(name.lowercased().split { !$0.isLetter }.map(String.init))
+        return !words.isDisjoint(with: readWords) && words.isDisjoint(with: changeWords)
+    }
+}
+
+/// Remote connectors that are ready to add: the address is filled in, and the owner adds a key where one is needed.
+struct WFReadyConnector: Identifiable {
+    var name: String
+    var url: String
+    /// What goes in the token field, in a few words. Empty when it works without one.
+    var key: String
+    var about: String
+    var id: String { url }
+
+    static let firecrawl = WFReadyConnector(name: "Firecrawl", url: "https://mcp.firecrawl.dev/v2/mcp", key: "A Firecrawl API key, optional",
+                                            about: "Searches the web and turns pages into clean text.")
+    static let all = [
+        firecrawl,
+        WFReadyConnector(name: "Exa", url: "https://mcp.exa.ai/mcp", key: "An Exa API key, optional", about: "Searches the web by meaning, for research."),
+        WFReadyConnector(name: "Context7", url: "https://mcp.context7.com/mcp", key: "", about: "Up-to-date documentation for code libraries."),
+        WFReadyConnector(name: "Hugging Face", url: "https://huggingface.co/mcp", key: "A Hugging Face token, optional", about: "Finds AI models, datasets and papers."),
+        WFReadyConnector(name: "Stripe", url: "https://mcp.stripe.com", key: "A Stripe restricted API key", about: "Customers, payments and invoices in your Stripe account."),
+        WFReadyConnector(name: "LahLah Post", url: "https://lahlahpost.tertiaryinfotech.com/api/mcp", key: "A LahLah Post API key, from its API keys page",
+                         about: "Writes, schedules and publishes social media posts."),
+        WFReadyConnector(name: "Neon", url: "https://mcp.neon.tech/mcp", key: "A Neon API key", about: "Postgres databases: projects, branches and queries."),
+        WFReadyConnector(name: "Supabase", url: "https://mcp.supabase.com/mcp", key: "A Supabase access token", about: "Databases, sign-in and storage for your apps."),
+        WFReadyConnector(name: "Apify", url: "https://mcp.apify.com", key: "An Apify API token", about: "Ready-made scrapers for websites and social media."),
+    ]
+}

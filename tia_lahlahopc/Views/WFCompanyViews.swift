@@ -94,11 +94,26 @@ struct WFConnectorsView: View {
                 Spacer()
                 Button("Add program") { program = MacProgram(id: "", title: "", command: []) }.llButton().accessibilityIdentifier("workforce.addProgram")
             }
-            let programs = connectors.filter { $0.isLocal && ![MacConnectors.google, MacConnectors.github].contains(MacConnectors.name($0)) }
+            let programs = connectors.filter { $0.isLocal && !$0.isClaude && ![MacConnectors.google, MacConnectors.github].contains(MacConnectors.name($0)) }
             if programs.isEmpty { WFPageCard { Text("None yet. A program is an MCP server you start with a command, such as npx or uvx.").foregroundStyle(LL.muted) } }
             ForEach(programs) { card($0) }
-            WFPageHeader("Remote servers")
+            claudeSection(connectors.filter(\.isClaude))
             let remote = connectors.filter { !$0.isLocal }
+            HStack {
+                WFPageHeader("Remote servers")
+                Spacer()
+                Menu("Add ready-made") {
+                    ForEach(WFReadyConnector.all.filter { ready in !remote.contains { $0.url == ready.url } }) { ready in
+                        Button("\(ready.name): \(ready.about)\(ready.key.isEmpty || ready.key.hasSuffix("optional") ? "" : " Needs \(ready.key.prefix(1).lowercased() + ready.key.dropFirst()).")") {
+                            var connector = WFConnector()
+                            connector.name = ready.name
+                            connector.url = ready.url
+                            editing = connector
+                        }
+                    }
+                }
+                .fixedSize().accessibilityIdentifier("workforce.addReadyConnector")
+            }
             if remote.isEmpty {
                 WFPageCard { Text("None yet. A remote server is an MCP server you reach by its address.").foregroundStyle(LL.muted).textSelection(.enabled) }
             }
@@ -196,6 +211,42 @@ struct WFConnectorsView: View {
             HStack(spacing: 8) {
                 if let connector { test(button: connector) } else { Button("Give to agents") { mac.link(restore: true) }.llButton() }
                 Button("Use a token") { settingUpGitHub = true }.llButton()
+            }
+        }
+    }
+
+    /// Connectors the owner already has in Claude: Microsoft 365, Google Sheets and Slides, Higgsfield and the like.
+    @ViewBuilder private func claudeSection(_ mine: [WFConnector]) -> some View {
+        let open = mac.claudeServers.filter { server in server.connected && !mine.contains { $0.claudeServer == server.server } }
+        HStack {
+            WFPageHeader("From your Claude account")
+            Spacer()
+            if !open.isEmpty {
+                Menu("Add") {
+                    ForEach(open) { server in Button(server.title) { mac.add(server) } }
+                }
+                .fixedSize().accessibilityIdentifier("workforce.addClaudeConnector")
+            }
+            Button(mac.readingClaude ? "Reading…" : "Read from Claude") { Task { await mac.readClaude() } }
+                .llButton().disabled(mac.readingClaude).accessibilityIdentifier("workforce.readClaudeConnectors")
+        }
+        if mine.isEmpty {
+            WFPageCard {
+                Text("Connectors you signed in to in Claude, such as Microsoft 365, Google Sheets, Google Slides or Higgsfield, work here too for agents on the Claude plan. Press Read from Claude, then Add. Before one sends, changes or deletes something, you are asked.")
+                    .foregroundStyle(LL.muted)
+            }
+        }
+        ForEach(mine) { connector in
+            WFPageCard {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(connector.name).font(.ll(.body, .semibold))
+                    if let server = mac.claudeServers.first(where: { $0.server == connector.claudeServer }), !server.connected { WFTag("Sign in again in Claude") }
+                    Spacer()
+                    enabled(connector)
+                }
+                Text("For agents on the Claude plan. You sign in to it in Claude, not here.").font(.ll(.callout)).foregroundStyle(LL.muted)
+                users(connector)
+                Button("Delete") { deleting = connector }.llButton()
             }
         }
     }

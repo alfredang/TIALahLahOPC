@@ -71,7 +71,7 @@ the workspace `memory/` folder.
   use it, not `.font(.caption)`, in views the Mac compiles (it is the system font on iPhone).
   Buttons and switches: `llButton()`, `LLSegmented`. Icons: `swift scripts/icon/make_icon.swift`.
 - Bundle id `com.tertiaryinfotech.plannerapp` (same as iOS), team `GU9WTSTX9M`, macOS 14+.
-- Mac overrides `CURRENT_PROJECT_VERSION` (currently "86") and `MARKETING_VERSION` ("4.10")
+- Mac overrides `CURRENT_PROJECT_VERSION` (currently "87") and `MARKETING_VERSION` ("4.11")
   separately from the iOS base values.
 - SwiftTerm is pinned `exactVersion: 1.11.2` — 1.12+ needs the Xcode Metal toolchain. Don't bump.
 
@@ -257,6 +257,24 @@ the workspace `memory/` folder.
   one, then `codesign --verify --deep --strict` and `spctl -a -vv`.
 - **Checks**: `scripts/test-workforce.swift` (493 checks) compiles with the `PlannerApp/Workforce` engine files and runs without
   the app; the list of files is at the top of the script.
+
+## 4.11: connectors that ask first, and the owner's Claude account connectors
+
+- **Remote connectors go through this Mac.** `MacConnectors.proxies` is true for every https connector, so a run reaches it
+  at a 127.0.0.1 door like the programs (`RemoteTools`). A tool the server does not mark read-only, and whose name has no
+  reading word (`RemoteTools.reads`), waits for the owner's yes; a job on the timetable is refused it. Before 4.11 a remote
+  connector's calls ran unasked.
+- **Ready-made remote connectors** (`WFReadyConnector.all`, "Add ready-made" on Connectors): Firecrawl, LahLah Post, Neon,
+  Supabase, Exa, Context7, Hugging Face, Stripe, Apify. Each takes a key as the bearer token; there is no browser sign-in
+  for remote servers in this app. Firecrawl is added once for every agent, with the key of the earlier setup.
+- **Claude account connectors** (`mac://claude/<server>`, `WFConnector.isClaude`): what `claude mcp list` shows as
+  connected (Microsoft 365, Google Sheets and Slides, Higgsfield, Neon, and servers added in Claude Code such as LahLah
+  Post). Only an agent on the Claude plan can use one. Its run drops `--strict-mcp-config`, switches tool search on
+  (without it every connector's tools are sent at once and the request is too long), leaves out the servers the agent was
+  not given (`--disallowedTools`), and sends every other call to the team bridge's `approve` tool
+  (`--permission-prompt-tool`), which lets reads through and asks the owner for the rest. Full-access runs skip all of this,
+  as before. Test: `-seedSampleData -workforceSelfTest <file> -connectorTest YES -claudeAccountTest YES`.
+- Blender is no longer a built-in program, and DeepWiki is in no sample or hint.
 
 ## Build / run / test
 

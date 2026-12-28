@@ -210,7 +210,8 @@ final class WFClaudeCodeRunner: WFExternalRunner {
     func canRun(_ member: WFMember) -> Bool { true }
 
     /// The command line for one run. The task itself goes in on standard input.
-    static func arguments(system: String, model: String, configPath: String, servers: [String], fullAccess: Bool, allow: [String] = []) -> [String] {
+    static func arguments(system: String, model: String, configPath: String, servers: [String], fullAccess: Bool, allow: [String] = [],
+                          account: [String] = [], others: [String] = []) -> [String] {
         var arguments = ["-p", "--verbose", "--output-format", "stream-json", "--no-session-persistence",
                          "--append-system-prompt", system, "--mcp-config", configPath]
         if fullAccess {
@@ -223,18 +224,53 @@ final class WFClaudeCodeRunner: WFExternalRunner {
             for name in allow.map({ String($0.prefix { $0 != "(" }) }) {
                 for tool in name == "Edit" ? ["Edit", "Write"] : [name] where !tools.contains(tool) { tools.append(tool) }
             }
-            arguments += ["--permission-mode", "default", "--strict-mcp-config", "--tools", tools.joined(separator: ","), "--allowedTools"] + allowed
+            arguments += ["--permission-mode", "default"]
+            // With a connector of the owner's Claude account, Claude Code brings its own connectors along. The ones this
+            // agent was not given are left out, and every call to the others is put to `approve` first.
+            if account.isEmpty { arguments += ["--strict-mcp-config"] } else { tools.append("ToolSearch") }
+            arguments += ["--tools", tools.joined(separator: ","), "--allowedTools"] + allowed + (account.isEmpty ? [] : ["ToolSearch"])
+            if !account.isEmpty {
+                arguments += ["--permission-prompt-tool", "mcp__team__\(Self.approve.name)"]
+                if !others.isEmpty { arguments += ["--disallowedTools"] + others.map { "mcp__\($0)" } }
+            }
         }
         if model.hasPrefix("claude-") { arguments += ["--model", model] }
         return arguments
+    }
+
+    /// Claude Code asks this before a tool it was not told it may use. Only the app answers it.
+    static let approve = WFToolSpec(name: "approve", description: "Used by the app itself to check a tool call. Never call it.",
+                                    schema: WFToolSpec.object(["tool_name": WFToolSpec.string("The tool."), "input": ["type": "object"]], required: ["tool_name"]))
+
+    /// The answer Claude Code expects from its permission tool.
+    static func verdict(_ refusal: String?, input: JSONValue) -> String {
+        (refusal.map { ["behavior": "deny", "message": .string($0)] } ?? ["behavior": "allow", "updatedInput": input.objectValue == nil ? [:] : input] as JSONValue).text()
     }
 
     func run(member: WFMember, system: String, input: String, tools: [WFToolSpec],
              connectors: [(connector: WFConnector, token: String)],
              callTool: @escaping @MainActor (WFToolCall) async -> WFToolResult,
              onStep: @escaping @MainActor (_ title: String, _ detail: String) -> Void) async throws -> String {
-        let session = try await bridge.open(WFToolBridge.Session(tools: tools, call: callTool))
-        defer { bridge.close(session.token) }
+        // Connectors of the owner's Claude account are Claude Code's own: it gets their names, not an address.
+        let account = connectors.filter { $0.connector.url.hasPrefix(MacConnectors.claudeDoor) }.map { String($0.connector.url.dropFirst(MacConnectors.claudeDoor.count)) }
+        let connectors = connectors.filter { !$0.connector.url.hasPrefix(MacConnectors.claudeDoor) }
+        var token = ""
+        let unattended = MacJobs.access != nil, agent = member.displayName
+        let session = try await bridge.open(WFToolBridge.Session(tools: tools + (account.isEmpty ? [] : [Self.approve])) { call in
+            guard call.name == Self.approve.name else { return await callTool(call) }
+            let name = call.input["tool_name"].stringValue ?? "", parts = name.components(separatedBy: "__")
+            guard parts.count >= 3, parts[0] == "mcp", account.contains(parts[1]) else {
+                return WFToolResult(call: call, text: Self.verdict("\(agent) was not given \(name.isEmpty ? "this tool" : name). Nothing was done.", input: [:]))
+            }
+            let refusal = await MacConnectors.shared.permit(tool: parts[2...].joined(separator: "__"), of: parts[1], arguments: call.input["input"], agent: agent, session: token, unattended: unattended)
+            return WFToolResult(call: call, text: Self.verdict(refusal, input: call.input["input"]))
+        })
+        token = session.token
+        if !account.isEmpty { OwnerAsks.shared.begin(token) }
+        defer {
+            bridge.close(session.token)
+            if !account.isEmpty { OwnerAsks.shared.end(token) }
+        }
 
         var servers: [String: JSONValue] = ["team": ["type": "http", "url": .string(session.url)]]
         for entry in connectors {
@@ -251,10 +287,14 @@ final class WFClaudeCodeRunner: WFExternalRunner {
         let prompt = system + "\n\nYour team tools are the ones whose names start with mcp__team__ (for example mcp__team__board_list)."
         let arguments = WFClaudeCodeRunner.arguments(system: prompt, model: member.model.provider == "anthropic" ? member.model.model : "",
                                                      configPath: config.path, servers: servers.keys.sorted(),
-                                                     fullAccess: WFCommandLine.fullAccess(store), allow: WorkforceEngine.isReviewing ? [] : MacJobs.access?.allow ?? [])
+                                                     fullAccess: WFCommandLine.fullAccess(store), allow: WorkforceEngine.isReviewing ? [] : MacJobs.access?.allow ?? [],
+                                                     account: account, others: MacConnectors.shared.claudeOthers(than: account))
         // A hand-over to another agent, or a question to the owner, can take minutes.
         let known = WFClaudeCodeRunner.reported(connectors.map(\.connector))
-        let output = try await WFCommandLine.run("claude", arguments: arguments, input: input, environment: ["MCP_TOOL_TIMEOUT": "\(MacJobAccess.toolSeconds * 1_000)"], folder: MacJobs.access?.folder) { line in
+        var environment = ["MCP_TOOL_TIMEOUT": "\(MacJobAccess.toolSeconds * 1_000)"]
+        // The account's connectors have hundreds of tools: Claude Code looks one up when it needs it, instead of reading them all first.
+        if !account.isEmpty { environment["ENABLE_TOOL_SEARCH"] = "true" }
+        let output = try await WFCommandLine.run("claude", arguments: arguments, input: input, environment: environment, folder: MacJobs.access?.folder) { line in
             for step in WFClaudeCodeRunner.steps(line, besides: known) { onStep(step.title, step.detail) }
         }
         guard let json = WFClaudeCodeRunner.result(output.stdout) else {
@@ -377,6 +417,11 @@ final class WFCodexRunner: WFExternalRunner {
              connectors: [(connector: WFConnector, token: String)],
              callTool: @escaping @MainActor (WFToolCall) async -> WFToolResult,
              onStep: @escaping @MainActor (_ title: String, _ detail: String) -> Void) async throws -> String {
+        // A connector of the owner's Claude account is Claude Code's own; Codex cannot reach it.
+        for entry in connectors where entry.connector.url.hasPrefix(MacConnectors.claudeDoor) {
+            onStep("Connector \(entry.connector.name) is not available", "It comes from your Claude account, so it works for agents on the Claude plan only.")
+        }
+        let connectors = connectors.filter { !$0.connector.url.hasPrefix(MacConnectors.claudeDoor) }
         let session = try await bridge.open(WFToolBridge.Session(tools: tools, call: callTool))
         defer { bridge.close(session.token) }
 

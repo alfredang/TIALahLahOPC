@@ -711,7 +711,7 @@ struct WFMemberEditor: View {
                 })) {
                     VStack(alignment: .leading) {
                         Text(connector.name)
-                        Text(connector.enabled ? "MCP connector" : "MCP connector (off)").font(.ll(.caption)).foregroundStyle(Theme.secondaryText)
+                        Text((connector.isClaude ? "From your Claude account, for agents on the Claude plan" : "MCP connector") + (connector.enabled ? "" : " (off)")).font(.ll(.caption)).foregroundStyle(Theme.secondaryText)
                     }
                 }
             }

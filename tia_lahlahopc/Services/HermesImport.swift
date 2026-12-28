@@ -64,6 +64,15 @@ enum HermesImport {
         }
     }
 
+    /// One key from the earlier setup, for a connector added after the first import. Only fills what is empty.
+    static func bringKey(_ name: String, to key: String) {
+        let store = Workforce.shared.store
+        guard !Workforce.isDemo, store.secrets.secret(key).isEmpty,
+              let env = try? String(contentsOf: home.appendingPathComponent(".env"), encoding: .utf8),
+              let value = parse(env)[name], !value.isEmpty else { return }
+        store.secrets.setSecret(value, for: key)
+    }
+
     #if DEBUG
     /// The sign-ins only, for a test run: that keeps them in memory, not in the Keychain.
     static func forTest() {

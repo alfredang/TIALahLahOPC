@@ -634,7 +634,11 @@ struct WFConnector: Hashable, Sendable, Identifiable {
     static let localScheme = "mac://"
     var isLocal: Bool { url.hasPrefix(WFConnector.localScheme) }
     /// What to show as its address.
-    var place: String { isLocal ? "Runs on the Mac" : url }
+    var place: String { isClaude ? "From your Claude account" : isLocal ? "Runs on the Mac" : url }
+    /// A connector of the owner's Claude account (`mac://claude/<server>`): only an agent on the Claude plan, on the Mac, can use it.
+    static let claudeScheme = "mac://claude/"
+    var isClaude: Bool { url.hasPrefix(WFConnector.claudeScheme) }
+    var claudeServer: String { isClaude ? String(url.dropFirst(WFConnector.claudeScheme.count)) : "" }
 
     /// Prefix for this connector's tools: the name lowercased, anything but a–z and 0–9 as "_".
     var slug: String { WFConnector.slug(name) }
