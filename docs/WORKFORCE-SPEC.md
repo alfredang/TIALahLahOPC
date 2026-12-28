@@ -1045,16 +1045,135 @@ The app is built on two ladders, and the sidebar shows them in this order.
 **Workforce**: Org chart → Teams → Humans → Agents.
 - Sidebar section **Workforce**, in this order: Org Chart, Teams, Human, Agent.
 
-**Company** holds what is above both, in this order: Company (name, mission, vision, strategy, goals), CEO Update, Memory,
-CEO Notes.
-
-**CEO Notes** is the CEO's own notebook: thoughts, ideas and reminders that are not yet a task. Top-level `ceoNotes`, left
-out when empty: `[{"id", "text", "at", "pinned"?}]`, newest first, pinned ones on top. The page has one box to add a note,
-a search box, and on each note: edit, pin, delete and "Make it a task", which opens the new-task box with the note as its
-text. Notes are the CEO's alone: they are never put in an agent's prompt and no agent tool reads or writes them. An app
-that already keeps the owner's ideas elsewhere (the Mac and phone planner) shows those under this name and stores none here.
+**Company** holds what is above both, in this order: Company Profile (name, mission, vision, strategy, goals), Company
+Ontology (section 26), Company Memory (section 20), CEO Update (section 23), CEO Notes (section 25).
 
 ### Test vectors
 - A project with `goal` "Open a second shop" has `It serves the goal: Open a second shop.` under its heading in the prompt.
-- A team file without `goals` or `ceoNotes`, and a project without `goal`, are written exactly as before.
+- A team file without `goals`, and a project without `goal`, are written exactly as before.
+
+## 25. CEO Notes: a board of sticky notes
+
+CEO Notes is the CEO's own notebook: thoughts, ideas and reminders that are not yet a task, as sticky notes on a board.
+- Top-level `ceoNotes`, left out when empty: `[{"id", "text", "at", "color"?, "x"?, "y"?}]`. `color` is one of `yellow`
+  (the default, left out), `pink`, `blue`, `green`, `orange`, `purple`: `#FFF176 #FF9EC7 #90CAF9 #A5E8B0 #FFCC80 #CE93D8`.
+  `x` and `y` are where the note's top left corner is on the board, in points, never below 0; left out until the note is moved.
+- A note is 200 by 170 points. A note without a place stands on a grid, in the order of the list: 4 across, 220 points apart
+  across and 190 down, starting at (20, 20). A new note goes first in the list, and gets the first grid place that no note covers.
+- **Add note** makes a yellow note and puts the cursor in it. A note is edited where it is. Under its text, shown when the
+  pointer is over it: the six colours, "Make it a task" (opens the new-task box with the note as its text; the note stays)
+  and Delete. Deleting asks nothing and can be undone once ("Undo" for 6 seconds).
+- **Dragging** a note moves it; it is drawn above the others while it moves and stays above them. The board grows to hold
+  every note and scrolls. A search box dims the notes that do not match.
+- Limits: 4 000 characters a note, 500 notes.
+- The notes are the CEO's alone: they are never put in an agent's prompt and no agent tool reads or writes them.
+
+### Test vectors
+- A team file without `ceoNotes` is written exactly as before; a yellow note that was never moved is `{"id","text","at"}`.
+- Three notes without places stand at (20, 20), (240, 20) and (460, 20); the fifth at (20, 210).
+- With notes at (20, 20) and (240, 20), a new note gets (460, 20).
 - A prompt built for a company with CEO notes contains none of their text.
+
+## 26. Company Ontology: what a new agent reads first
+
+The Company Ontology is the company described in pages: who the customers are, who supplies it, how its processes run, what
+its policies say. It is the onboarding of every agent: each one knows which pages there are and opens the ones its task touches.
+- Top-level `ontology`, left out when empty: `[{"id", "title", "text", "updatedAt"}]`. `text` is Markdown. Limits: 40 pages,
+  20 000 characters a page, 80 characters a title; titles are unique without regard to case.
+- The page lists the pages by title and opens one to read and edit. **Add page** offers the starters that are not there yet,
+  each with a few headings to fill in, and "Empty page": Customers, Suppliers, Products and Services, Processes, Policies,
+  People and Roles, Glossary. An app with files can bring in Markdown files (the file name without `.md` is the title; a page
+  with that title is replaced after a yes) and save all pages as Markdown files to a folder.
+- **In the prompt**, after the company part and before memory, when there is at least one page:
+  `## Company ontology` then `The company in pages. Open one with ontology_read, or look through all of them with
+  ontology_search, when the task touches it.` then one line a page: `- <title>: <summary>`, where the summary is the first
+  line of the text that is not empty and not a heading, cut to 120 characters; a page without one is `- <title>`.
+- **Tools**, given to every agent when there is at least one page: `ontology_read {title}` returns the page (the title
+  without regard to case, else the first title that contains it; an unknown title answers with the list of titles) and
+  `ontology_search {query}` returns up to 5 passages with their titles, the best first.
+- Only the CEO changes the ontology. An agent that learns a fact for it says so in its answer; it has no tool to write it.
+
+### Test vectors
+- A team file without `ontology` is written exactly as before, and its agents have neither tool.
+- A page "Customers" with text `# Customers\n\nCafes and offices in the east.\n` is listed as `- Customers: Cafes and offices in the east.`
+- `ontology_read {"title": "customer"}` returns that page; `{"title": "nothing"}` answers with the titles.
+
+## 27. Agentic workflows: a scheduled job as a flow, and its executions
+
+Every scheduled job is a workflow. The Schedules page lists the jobs as **Agentic workflows**; opening one shows two tabs.
+
+### Workflow
+The job drawn as boxes from top to bottom, joined by a dashed line with a dot, under a line that says what it does (the
+first sentence of its instructions). Above the boxes: `Workflow updated: <date its instructions or times last changed>`,
+**Pause** or **Resume**, **Run now**, and the status: `Active` (green) or `Paused`.
+The boxes, in order:
+1. **Trigger**, tag `Schedule`: the times in words, and the next run.
+2. If a program runs first: **Collect**, tag `Program`: `A program gathers the facts before the agent starts`.
+3. The steps of the instructions, tag: the agent's name, with its avatar. The steps are the lines of the instructions that
+   start with a number and a full stop or bracket (`1.`, `2)`), in order; a step's title is its text up to the first full
+   stop or colon, at most 60 characters, and the rest of the step (with the lines under it until the next step) are its
+   points, at most 4, each cut to 140 characters. Instructions without numbered lines give one box, `<agent> does the work`,
+   with the first 3 lines of the instructions that are not empty as its points.
+4. **Report to the CEO**, tag `CEO Update`: `The answer appears in CEO Update`, and `It is sent to the CEO's phone` when it is.
+A job run by a program alone has Trigger, **Run the program** and, when it reports, Report to the CEO.
+After the last run each box carries its mark: a tick when the run got past it, a cross on the box where it failed, three dots
+where it is now. A run of a job has no finer record than its hand-overs, so: Trigger and Collect are ticked once the agent
+started; the instruction steps are all running while the agent runs, all ticked when it succeeded, and the first is crossed
+when it failed; Report is ticked when the run succeeded and said something.
+
+### Execution
+The table of section 22 for this job's runs alone: All, Completed, Processing, Failed and Stopped with their counts, a search
+box and Refresh; columns Status, Execution (the run's date and time as its name, the agent, `Started by: Schedule` or
+`Started by: Run now`), Start time, End time, Duration and Steps with `Now at`, `Issue at` or `All steps done`. A row opens
+to its step boxes. A running one has **Stop**.
+- A run records the job it belongs to: `run.job` is the job's id. It is kept on the device with the run, not in the team file.
+
+### Test vectors
+- Instructions `Write the report.\n\nSteps:\n1. Read the data. Use the table.\n   - Not the web.\n2) Pick three: the best ones.\n`
+  give the steps `Read the data` (points `Use the table.`, `Not the web.`) and `Pick three` (point `the best ones.`), and the
+  line under the title is `Write the report.`
+- Instructions `Check the inbox.\nTell me what is urgent.` give one box `<agent> does the work` with both lines as points.
+
+
+## 28. More channels: one shared bot in each chat service
+
+A channel is a chat service the CEO uses on their phone to reach the agents. Telegram (a bot for each agent) and WhatsApp
+(one linked account) stay as they are. Every other service works one way, the **shared bot**: the CEO makes one bot or
+account in the service, connects it once, and all the chosen agents answer through it.
+
+| Service | What the CEO gives | How the app listens |
+|---|---|---|
+| Discord | Bot token | Gateway web socket, direct messages only |
+| Slack | App-level token (`xapp-`) and bot token (`xoxb-`) | Socket Mode web socket, `message.im` |
+| Matrix | Homeserver address and access token | `/sync` long poll; rooms with exactly two members |
+| Mattermost | Server address and bot access token | Web socket, `posted` in direct channels |
+| Signal | The bot's phone number; `signal-cli` installed and registered | `signal-cli jsonRpc`, messages that are not in a group |
+
+Every one of these connects outwards from the app, so it works on a desk computer without a public address. LINE, Microsoft
+Teams, Google Chat, Messenger, WeCom, Feishu, Zalo and SMS deliver messages only to a public web address (a webhook); they
+are listed on the Channels page as not available, with that reason, and are not built.
+
+Rules, the same for every shared bot:
+- **Pairing.** Connecting shows an 8-character code, good for 15 minutes and 5 wrong tries. The first person to send it to the
+  bot in a direct message is the CEO: their id in the service is kept, and the bot answers `Connected.` and how to use it.
+  **Only the CEO is ever answered**; anyone else, and every group or public channel, gets no answer at all.
+- **Choosing the agent.** A message that starts with an agent's name (`Nova, …`, `@Nova …`) goes to that agent; without a
+  name it goes to the agent that answered last, else the lead, else the first chosen agent. The answer starts with the
+  agent's name in bold on its own line. `/help` lists the agents; `/new` starts a new conversation; `/stop` stops the task.
+- **A conversation** is kept for each service and agent, as on Telegram: the last 24 turns, on the device only.
+- **A question** from an agent that needs a yes is put in the chat with a 4-digit code: `YES 1234` allows it once, `NO 1234`
+  refuses it.
+- **Scheduled reports** go to a service when "Send the results of their scheduled jobs here" is on for it.
+- A task that came through a channel has the service's name as its origin (`discord`, `slack`, `matrix`, `mattermost`,
+  `signal`), and counts as started by the CEO, like `telegram` and `whatsapp`.
+- Tokens are kept with the other secrets, never in the team file. Messages longer than the service takes are cut into parts
+  (Discord 2 000 characters, the others 4 000).
+
+### Test vectors
+- Discord `MESSAGE_CREATE` with no `guild_id`, author `42` not a bot, content `hi` in channel `7` is the message `hi` from `42`
+  to answer in `7`; with a `guild_id`, or from a bot, it is nothing.
+- Slack event `{"type":"message","channel_type":"im","user":"U1","channel":"D1","text":"hi"}` is `hi` from `U1` in `D1`; with a
+  `bot_id` or a `subtype` it is nothing.
+- Mattermost `posted` with `channel_type` `D` and a post from another user is a message; the bot's own post is nothing.
+- Signal `receive` with a `dataMessage.message` and no `groupInfo` is a message from `sourceNumber`; with `groupInfo` it is nothing.
+- A text of 4 500 characters is cut into parts of at most 2 000 at line ends where it can, and the parts joined give the text back.

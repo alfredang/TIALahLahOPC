@@ -4,14 +4,18 @@ import SwiftUI
 /// OPC. This Mac's other schedulers (Digital Workforce, Hermes, OpenClaw) have a list of their own.
 struct WFJobsView: View {
     @State private var showsMac = false
+    /// The workflow that is open, by its job's id.
+    @State private var opened: String? = UserDefaults.standard.string(forKey: "debugWorkflow")
 
     var body: some View {
         VStack(spacing: 0) {
-            LLPageHeader(title: "Scheduled jobs") {
-                LLSegmented(options: [(false, "Team jobs"), (true, "Other jobs on this Mac")], selection: $showsMac)
-                    .accessibilityIdentifier("workforce.jobs.look")
+            if opened == nil {
+                LLPageHeader(title: "Agentic workflows") {
+                    LLSegmented(options: [(false, "Team workflows"), (true, "Other jobs on this Mac")], selection: $showsMac)
+                        .accessibilityIdentifier("workforce.jobs.look")
+                }
             }
-            if showsMac { MacSchedulePane() } else { WFTeamJobs() }
+            if showsMac { MacSchedulePane() } else { WFTeamJobs(opened: $opened) }
         }
         .background(Theme.bg)
     }
@@ -19,6 +23,7 @@ struct WFJobsView: View {
 
 private struct WFTeamJobs: View {
     @Environment(Workforce.self) private var workforce
+    @Binding var opened: String?
     @State private var editing: Editing?
     @State private var deleting: WFSchedule?
     @State private var asking = false
@@ -65,10 +70,13 @@ private struct WFTeamJobs: View {
     var body: some View {
         TimelineView(.periodic(from: .now, by: 30)) { timeline in
             let jobs = entries(now: timeline.date)
+            if let open = jobs.first(where: { $0.id == opened }) {
+                WFWorkflowView(job: flow(open), close: { opened = nil })
+            } else {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     HStack(spacing: 10) {
-                        Text("Work your agents do on a timetable. Jobs run while TIA LahLah OPC is open or in the menu bar.")
+                        Text("Work your agents do on a timetable. Open one to see its steps and its runs. They run while TIA LahLah OPC is open or in the menu bar.")
                             .font(.ll(size: 14)).foregroundStyle(LL.muted)
                         Spacer(minLength: 0)
                         if let first = store.doc.coordinator ?? agents.first {
@@ -106,6 +114,7 @@ private struct WFTeamJobs: View {
                 }
                 .padding(20)
             }
+            }
         }
         .sheet(item: $editing) { job in
             WFScheduleEditor(schedule: job.schedule, agents: agents, agentID: job.memberID) { saved, agentID in
@@ -126,6 +135,31 @@ private struct WFTeamJobs: View {
         }
     }
 
+    /// The job as the workflow page shows it.
+    private func flow(_ entry: Entry) -> WFFlowJob {
+        switch entry {
+        case .team(let job):
+            let schedule = job.schedule
+            return WFFlowJob(id: job.id, name: name(schedule), enabled: schedule.enabled, agent: job.agent, when: schedule.summary, next: job.next,
+                             instructions: schedule.prompt, updated: nil,
+                             holds: { $0.origin == "schedule" && $0.memberId == job.agent.id && $0.input == schedule.prompt },
+                             setEnabled: { on in var changed = schedule; changed.enabled = on; store.saveJob(changed, for: job.agent.id) },
+                             runNow: { if store.settings.consented { _ = workforce.engine.start(job.agent, input: schedule.prompt, origin: "schedule") } else { waiting = job; asking = true } },
+                             edit: { editing = Editing(memberID: job.agent.id, schedule: schedule) })
+        case .mac(let job, let next):
+            let record = mac.records[job.id]
+            return WFFlowJob(id: job.id, name: job.name, enabled: job.enabled, agent: store.doc.member(job.memberId), when: WFWorkflow.words(cron: job.cron), next: next,
+                             instructions: mac.instructions(job), collects: job.before?.isEmpty == false, tellsPhone: job.tellsPhone == true,
+                             updated: mac.changed(job), running: mac.running.contains(job.id),
+                             program: job.memberId == nil ? (record?.lastRun != nil, record?.failed == true, record?.textAt != nil) : nil,
+                             holds: { job.memberId != nil && MacJobs.belongs($0, to: job) },
+                             setEnabled: { on in var changed = job; changed.enabled = on; mac.save(changed) },
+                             runNow: { if job.memberId == nil || store.settings.consented { mac.run(job) } else { asking = true } },
+                             stop: { mac.stop(job) },
+                             edit: { editingMac = job })
+        }
+    }
+
     private func warning(_ text: String) -> some View { Text(text).font(.ll(size: 14)).foregroundStyle(LL.danger) }
     private func name(_ schedule: WFSchedule) -> String { schedule.name.isEmpty ? "Untitled job" : schedule.name }
 
@@ -138,7 +172,7 @@ private struct WFTeamJobs: View {
         let name = name(job.schedule)
         let edit = { editing = Editing(memberID: job.agent.id, schedule: job.schedule) }
         return HStack(spacing: 8) {
-            Button(action: edit) {
+            Button { opened = job.id } label: {
                 HStack(spacing: 10) {
                     LLDisc(icon: "calendar-clock")
                     VStack(alignment: .leading, spacing: 1) {
@@ -176,7 +210,7 @@ private struct WFTeamJobs: View {
     private func row(_ job: MacJob, next: Date?) -> some View {
         let record = mac.records[job.id], running = mac.running.contains(job.id)
         return HStack(spacing: 8) {
-            Button { editingMac = job } label: {
+            Button { opened = job.id } label: {
                 HStack(spacing: 10) {
                     LLDisc(icon: "calendar-clock")
                     VStack(alignment: .leading, spacing: 1) {

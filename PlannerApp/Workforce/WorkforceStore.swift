@@ -33,6 +33,8 @@ struct WFRun: Hashable, Sendable, Codable, Identifiable {
     var projectId: String?
     /// How the team worked on it: `hub`, `kanban` or `a2a`. Nil in older records and when the team's own way applied.
     var mode: String?
+    /// The scheduled job it is a run of, by the job's id (spec section 27).
+    var job: String?
 
     var id8: String { String(id.prefix(8)) }
 }
@@ -121,6 +123,8 @@ struct WFSyncState: Equatable {
             out.doc.groups = remote.doc.groups
             out.doc.teams = remote.doc.teams
             out.doc.projects = remote.doc.projects
+            out.doc.ceoNotes = remote.doc.ceoNotes
+            out.doc.ontology = remote.doc.ontology
             out.doc.teamMemory = remote.doc.teamMemory
             out.doc.extra = remote.doc.extra
         }
@@ -617,6 +621,27 @@ final class WorkforceStore {
             if let index = doc.projects.firstIndex(where: { $0.id == project.id }) { doc.projects[index] = project } else { doc.projects.append(project) }
         }
     }
+
+    /// The CEO's sticky notes, whole: the board keeps their order, places and colours.
+    func setNotes(_ notes: [WFCEONote]) { update(meta: true) { $0.ceoNotes = Array(notes.prefix(WFCEONote.limit)) } }
+
+    /// Saves a page of the Company Ontology. False when another page has its title, or there are too many.
+    @discardableResult
+    func save(page: WFKnowledge) -> Bool {
+        var page = page
+        page.title = String(WFGroup.clean(page.title).prefix(WFOntology.titleLimit))
+        page.text = String(page.text.prefix(WFKnowledge.textLimit))
+        page.updatedAt = Date()
+        let known = doc.ontology.contains { $0.id == page.id }
+        guard !page.title.isEmpty, !doc.ontology.contains(where: { $0.id != page.id && $0.title.lowercased() == page.title.lowercased() }),
+              known || doc.ontology.count < WFOntology.limit else { return false }
+        update(meta: true) { doc in
+            if let index = doc.ontology.firstIndex(where: { $0.id == page.id }) { doc.ontology[index] = page } else { doc.ontology.append(page) }
+        }
+        return true
+    }
+
+    func deletePage(_ id: String) { update(meta: true) { $0.ontology.removeAll { $0.id == id } } }
 
     func deleteProject(_ id: String) { update(meta: true) { doc in doc.projects.removeAll { $0.id == id } } }
 

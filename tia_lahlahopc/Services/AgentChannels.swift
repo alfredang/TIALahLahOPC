@@ -10,7 +10,11 @@ final class AgentChannels {
 
     /// Where a task was started from, so that a question can be put there.
     struct Chat: Hashable, Sendable {
-        enum Kind: String, Sendable { case telegram, whatsapp }
+        enum Kind: String, Sendable {
+            case telegram, whatsapp, discord, slack, matrix, mattermost, signal
+            /// The shared bot behind it (spec section 28), for every kind but the first two.
+            var shared: SharedChannelKind? { SharedChannelKind(rawValue: rawValue) }
+        }
         var kind: Kind
         var memberId: String
         /// The Telegram chat, or the WhatsApp number.
@@ -38,9 +42,22 @@ final class AgentChannels {
         var sendsScheduled = false
     }
 
+    /// A shared bot in another chat service (spec section 28).
+    struct Shared: Codable, Equatable {
+        /// The CEO's id in the service. Nil until paired.
+        var owner: String?
+        /// Where the CEO's direct chat is, for scheduled reports.
+        var address: String?
+        var memberIds: [String] = []
+        var lastMemberId: String?
+        var sendsScheduled = false
+    }
+
     struct Settings: Codable, Equatable {
         var telegram: [String: Telegram] = [:]
         var whatsApp = WhatsApp()
+        /// By the service's name. Optional, so settings from before 4.13 still load.
+        var shared: [String: Shared]?
         /// A bot that only carries reminders; another program may be listening to it.
         var alertChatId: Int64?
     }
@@ -52,6 +69,11 @@ final class AgentChannels {
     /// The open pairing of an agent's bot: whoever sends this code first is the CEO.
     private(set) var codes: [String: (code: String, until: Date)] = [:]
     let whatsApp = WhatsAppLink()
+    private(set) var sharedStates: [SharedChannelKind: BotState] = [:]
+    private(set) var sharedCodes: [SharedChannelKind: (code: String, until: Date)] = [:]
+    @ObservationIgnored private var links: [SharedChannelKind: SharedLink] = [:]
+    @ObservationIgnored private var sharedTasks: [SharedChannelKind: Task<Void, Never>] = [:]
+    @ObservationIgnored private var sharedMisses: [SharedChannelKind: Int] = [:]
 
     @ObservationIgnored private var polls: [String: Task<Void, Never>] = [:]
     @ObservationIgnored private var misses: [String: Int] = [:]
@@ -76,6 +98,7 @@ final class AgentChannels {
         workforce.engine.onFinished = { [weak self] run, member in self?.finished(run, member) }
         for id in settings.telegram.keys { listen(id) }
         if settings.whatsApp.isOn, WhatsAppLink.hasSignIn { startWhatsApp() }
+        for kind in SharedChannelKind.allCases where settings.shared?[kind.rawValue] != nil { listen(kind) }
         stayAwake()
     }
 
@@ -86,7 +109,7 @@ final class AgentChannels {
 
     /// Keeps macOS from putting the app to sleep while a chat is open. The Mac itself may still sleep.
     private func stayAwake() {
-        let wanted = !settings.telegram.isEmpty || settings.whatsApp.isOn
+        let wanted = !settings.telegram.isEmpty || settings.whatsApp.isOn || settings.shared?.isEmpty == false
         if wanted, activity == nil {
             activity = ProcessInfo.processInfo.beginActivity(options: .userInitiatedAllowingIdleSystemSleep, reason: "Chats with the agents")
         } else if !wanted, let activity {
@@ -280,6 +303,110 @@ final class AgentChannels {
         say("I am here. What can I do?", in: chat)
     }
 
+    // MARK: Shared bots (spec section 28)
+
+    func shared(_ kind: SharedChannelKind) -> Shared? { settings.shared?[kind.rawValue] }
+    private static func secretKey(_ kind: SharedChannelKind, _ field: String) -> String { "channel.\(kind.rawValue).\(field)" }
+
+    /// Keeps the bot's sign-in and starts listening. The CEO pairs with it next.
+    func connect(_ kind: SharedChannelKind, values: [String: String]) {
+        for field in kind.fields { workforce.store.secrets.setSecret((values[field.id] ?? "").trimmingCharacters(in: .whitespacesAndNewlines), for: Self.secretKey(kind, field.id)) }
+        var all = settings.shared ?? [:]
+        all[kind.rawValue] = Shared(memberIds: all[kind.rawValue]?.memberIds ?? workforce.store.doc.members.filter { $0.isAgent && $0.enabled }.map(\.id))
+        settings.shared = all
+        save()
+        newCode(kind)
+        listen(kind)
+    }
+
+    func disconnect(_ kind: SharedChannelKind) {
+        sharedTasks.removeValue(forKey: kind)?.cancel()
+        for field in kind.fields { workforce.store.secrets.setSecret("", for: Self.secretKey(kind, field.id)) }
+        settings.shared?[kind.rawValue] = nil
+        (links[kind], sharedStates[kind], sharedCodes[kind]) = (nil, nil, nil)
+        save()
+    }
+
+    func change(_ kind: SharedChannelKind, _ change: (inout Shared) -> Void) {
+        guard var own = shared(kind) else { return }
+        change(&own)
+        settings.shared?[kind.rawValue] = own
+        save()
+    }
+
+    func newCode(_ kind: SharedChannelKind) {
+        let letters = Array("ABCDEFGHJKLMNPQRSTUVWXYZ23456789")
+        sharedCodes[kind] = (String((0..<8).map { _ in letters[Int.random(in: 0..<letters.count)] }), Date().addingTimeInterval(900))
+        sharedMisses[kind] = 0
+    }
+
+    func retry(_ kind: SharedChannelKind) { if shared(kind) != nil { listen(kind) } }
+
+    private func listen(_ kind: SharedChannelKind) {
+        sharedTasks[kind]?.cancel()
+        sharedStates[kind] = .connecting
+        let values = Dictionary(uniqueKeysWithValues: kind.fields.map { ($0.id, workforce.store.secrets.secret(Self.secretKey(kind, $0.id))) })
+        let link = SharedLinks.make(kind, values)
+        links[kind] = link
+        sharedTasks[kind] = Task { [weak self] in
+            var wait = 2
+            while !Task.isCancelled {
+                do {
+                    try await link.listen(ready: { self?.sharedStates[kind] = .on; wait = 2 }, onMessage: { self?.receive($0, kind) })
+                } catch {
+                    guard !Task.isCancelled, let self else { return }
+                    if (error as? ChannelProblem)?.isFinal == true { self.sharedStates[kind] = .failed(WorkforceEngine.text(of: error)); return }
+                    self.sharedStates[kind] = .failed("No connection to \(kind.title). Trying again. \((error as? ChannelProblem)?.text ?? "")")
+                }
+                guard !Task.isCancelled else { return }
+                try? await Task.sleep(for: .seconds(wait))
+                wait = min(wait * 2, 60)
+            }
+        }
+    }
+
+    private func receive(_ message: ChannelMessage, _ kind: SharedChannelKind) {
+        guard let own = shared(kind), let chatKind = Chat.Kind(rawValue: kind.rawValue) else { return }
+        let text = message.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        func reply(_ words: String) { Task { try? await links[kind]?.send(words, to: message.address) } }
+        // The first to send the open code is the CEO. Everyone else gets no answer at all.
+        if let code = sharedCodes[kind], code.until > Date(), message.from != own.owner || text.count == 8 {
+            if WorkforceEngine.constantTimeEqual(text.uppercased(), code.code) {
+                sharedCodes[kind] = nil
+                change(kind) { ($0.owner, $0.address) = (message.from, message.address) }
+                let names = own.memberIds.compactMap(member).map(\.displayName)
+                reply("Connected. Start a message with a name to choose the agent\(names.first.map { ", such as “\($0), what is on today?”" } ?? ""). Without a name, the last one answers.\n\n/help lists the agents, /new starts a new conversation, /stop stops the task.")
+                return
+            }
+            if message.from != own.owner {
+                sharedMisses[kind, default: 0] += 1
+                if sharedMisses[kind, default: 0] >= 5 { sharedCodes[kind] = nil }
+            }
+        }
+        guard let owner = own.owner, message.from == owner else { return }
+        if own.address != message.address { change(kind) { $0.address = message.address } }
+        let words = text.split(separator: " ").map(String.init)
+        if words.count == 2, ["yes", "no"].contains(words[0].lowercased()), words[1].count == 4, Int(words[1]) != nil {
+            let chat = questions.values.first { $0.chat.kind == chatKind && $0.chat.address == message.address && $0.code == words[1] }?.chat
+            if chat.map({ answer(words[1], allow: words[0].lowercased() == "yes", in: $0) }) != true { reply("That question was already answered.") }
+            return
+        }
+        let members = own.memberIds.compactMap(member)
+        guard !members.isEmpty else { reply("No agent is chosen for \(kind.title). Choose who can be reached on the Channels page."); return }
+        if text.isEmpty { reply("I can only read text here."); return }
+        if ["/help", "/agents", "/start"].contains(text.lowercased()) {
+            reply("Start with a name to choose the agent, such as “\(members[0].displayName), what is on today?”. Without a name, the last one answers.\n\nHere: \(members.map(\.displayName).joined(separator: ", ")).\n\n/new starts a new conversation, /stop stops the task.")
+            return
+        }
+        let called = Self.addressed(text, to: members)
+        let coordinator = workforce.store.doc.coordinator?.id
+        guard let member = called?.member ?? members.first(where: { $0.id == own.lastMemberId }) ?? members.first(where: { $0.id == coordinator }) ?? members.first else { return }
+        if own.lastMemberId != member.id { change(kind) { $0.lastMemberId = member.id } }
+        let chat = Chat(kind: chatKind, memberId: member.id, address: message.address)
+        guard let task = called?.text, task.isEmpty else { take(called?.text ?? text, in: chat); return }
+        say("I am here. What can I do?", in: chat)
+    }
+
     // MARK: The conversation
 
     struct Turn: Codable { var isOwner: Bool; var text: String }
@@ -368,6 +495,7 @@ final class AgentChannels {
         switch chat.kind {
         case .telegram: Task { try? await bot(chat.memberId).call("sendChatAction", ["chat_id": .number(Double(chat.address) ?? 0), "action": "typing"]) }
         case .whatsapp: whatsApp.typing(to: chat.address)
+        default: break
         }
     }
 
@@ -380,10 +508,15 @@ final class AgentChannels {
                 switch chat.kind {
                 case .telegram: try await bot(chat.memberId).send(text, to: Int64(chat.address) ?? 0)
                 case .whatsapp: try await whatsApp.send("*\(member(chat.memberId)?.displayName ?? "Agent")*\n\(text)", to: chat.address)
+                default:
+                    guard let kind = chat.kind.shared, let link = links[kind] else { return }
+                    // Signal shows no Markdown; the others make the name bold.
+                    let name = member(chat.memberId)?.displayName ?? "Agent"
+                    try await link.send((kind == .signal ? name : kind == .slack || kind == .mattermost ? "*\(name)*" : "**\(name)**") + "\n" + text, to: chat.address)
                 }
                 return
             } catch {
-                guard wait > 0, !(error is TelegramBot.Problem) else { return }
+                guard wait > 0, !(error is TelegramBot.Problem), (error as? ChannelProblem)?.isFinal != true else { return }
                 try? await Task.sleep(for: .seconds(wait))
             }
         }
@@ -400,6 +533,11 @@ final class AgentChannels {
         let own = settings.whatsApp
         if own.isOn, own.sendsScheduled, own.memberIds.contains(member.id), let to = own.usesOwnChat ? whatsApp.number : own.numbers.first {
             chats.append(Chat(kind: .whatsapp, memberId: member.id, address: to))
+        }
+        for kind in SharedChannelKind.allCases {
+            if let own = shared(kind), own.sendsScheduled, own.memberIds.contains(member.id), let to = own.address, let chatKind = Chat.Kind(rawValue: kind.rawValue) {
+                chats.append(Chat(kind: chatKind, memberId: member.id, address: to))
+            }
         }
         for chat in chats {
             keep([Turn(isOwner: false, text: text)], in: chat)
@@ -447,7 +585,7 @@ final class AgentChannels {
             case .telegram:
                 let buttons = (fits ? [(title: "Allow once", data: "yes \(code)")] : []) + [(title: "Don’t allow", data: "no \(code)")]
                 if let id = try? await bot(chat.memberId).send(text, to: Int64(chat.address) ?? 0, buttons: buttons) { questions[ask.id]?.message = id }
-            case .whatsapp:
+            default:
                 await deliver(text + "\n\n" + (fits ? "Reply *YES \(code)* to allow it once, or *NO \(code)*." : "Reply *NO \(code)* to refuse it."), in: chat)
             }
         }
@@ -486,6 +624,9 @@ final class AgentChannels {
         }
         if agents.count > 1 { newCode(agents[1].id) }
         settings.whatsApp = WhatsApp(isOn: true, memberIds: agents.prefix(3).map(\.id))
+        settings.shared = ["discord": Shared(owner: "42", address: "7", memberIds: agents.prefix(3).map(\.id)), "slack": Shared(memberIds: agents.prefix(2).map(\.id))]
+        (sharedStates[.discord], sharedStates[.slack]) = (.on, .on)
+        newCode(.slack)
         whatsApp.showSample(.scan("https://example.com/sample"))
     }
     #endif

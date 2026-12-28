@@ -752,6 +752,21 @@ extension WorkforceMacSupport {
         if Workforce.isDemo, UserDefaults.standard.bool(forKey: "workforceStarterTeam") {
             let store = Workforce.shared.store
             store.createStarterTeam()
+            MacJobs.shared.showSample()
+            // A board of notes and three pages of the ontology to look at.
+            if store.doc.ceoNotes.isEmpty {
+                var notes = [("Ask the landlord about the second unit before March", "yellow"), ("Idea: a loyalty card that works at both shops", "pink"),
+                             ("Call the bean supplier about the new price list", "blue"), ("Gula Melaka cold brew: test at the weekend market first", "green"),
+                             ("Read the lease again: who pays for the air-con?", "orange")].map { text, colour in var note = WFCEONote(text: text); note.color = colour; return note }
+                (notes[4].x, notes[4].y) = (500, 240)
+                store.setNotes(notes)
+                for (title, text) in [("Customers", "# Customers\n\nOffice workers and students near the two shops, and three offices that order every week.\n\n## What they need\n\n- Coffee within four minutes at the morning peak\n- A monthly invoice for the offices\n"),
+                                      ("Suppliers", "# Suppliers\n\nOne roaster for beans, one dairy, and a packaging firm in Johor.\n"),
+                                      ("Processes", "# Processes\n\nHow an order goes from the till to the cup, and how an office order is billed.\n"),
+                                      ("Policies", "# Policies\n\nRefunds, discounts and who may approve spending.\n")] {
+                    _ = store.save(page: WFKnowledge(title: title, text: text))
+                }
+            }
             // Three tasks to look at: one done with a hand-over, one that failed, one still running.
             let agents = store.doc.members.filter(\.isAgent)
             if agents.count >= 3, store.runs.isEmpty {

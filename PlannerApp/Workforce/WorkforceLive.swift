@@ -84,10 +84,10 @@ struct WFUpdate: Identifiable, Equatable {
             if !failed, said.isEmpty || said.hasPrefix("[SILENT]") || said.hasSuffix("[SILENT]") { return nil }
             let first = run.input.split(whereSeparator: \.isNewline).first.map(String.init) ?? ""
             let job = "Scheduled job: "
-            let title = run.origin == "job" && first.hasPrefix(job) ? String(first.dropFirst(job.count)) : WFUpdate.short(run.input, 80)
+            let title = run.origin.hasPrefix("job") && first.hasPrefix(job) ? String(first.dropFirst(job.count)) : WFUpdate.short(run.input, 80)
             return WFUpdate(id: run.id, at: run.endedAt ?? run.startedAt, memberId: run.memberId, name: run.memberName, title: title,
                             text: failed ? (run.error.isEmpty ? "It did not finish." : run.error) : said, failed: failed,
-                            kind: ["job", "schedule"].contains(run.origin) ? .report : .task)
+                            kind: ["job", "jobnow", "schedule"].contains(run.origin) ? .report : .task)
         }
         .sorted { $0.at > $1.at }
     }
@@ -138,6 +138,87 @@ struct WFExecStep: Identifiable, Equatable {
     var detail = ""
     var asked = ""
     var answered = ""
+}
+
+/// A scheduled job read as a workflow (spec section 27): what it does in one line, and its steps as boxes.
+struct WFWorkflowStep: Equatable {
+    var title: String
+    var points: [String] = []
+}
+
+enum WFWorkflow {
+    /// The number and the text of a line that starts a step: `1. Read` or `2) Pick`.
+    private static func numbered(_ line: Substring) -> String? {
+        let text = line.drop { $0 == " " || $0 == "\t" }
+        let digits = text.prefix { $0.isNumber }
+        guard !digits.isEmpty, digits.count <= 2, let mark = text.dropFirst(digits.count).first, mark == "." || mark == ")" else { return nil }
+        let rest = text.dropFirst(digits.count + 1)
+        guard rest.first == " " else { return nil }
+        return rest.trimmingCharacters(in: .whitespaces)
+    }
+
+    private static func point(_ text: String) -> String {
+        var text = text.trimmingCharacters(in: .whitespaces)
+        while let first = text.first, "-*•".contains(first) { text = String(text.dropFirst()).trimmingCharacters(in: .whitespaces) }
+        return String(text.prefix(140))
+    }
+
+    /// Five cron fields in words, for the usual shapes; the fields themselves otherwise.
+    static func words(cron: String) -> String {
+        let f = cron.split(separator: " ").map(String.init)
+        guard f.count == 5 else { return cron }
+        func step(_ field: String) -> Int? { field.hasPrefix("*/") ? Int(field.dropFirst(2)) : nil }
+        if let n = step(f[0]), f[1...] == ["*", "*", "*", "*"] { return n == 1 ? "Every minute" : "Every \(n) minutes" }
+        guard let minute = Int(f[0]) else { return "At \(cron)" }
+        if let n = step(f[1]), f[2...] == ["*", "*", "*"] { return (n == 1 ? "Every hour" : "Every \(n) hours") + (minute == 0 ? "" : ", \(minute) minutes past") }
+        if f[1] == "*", f[2...] == ["*", "*", "*"] { return minute == 0 ? "Every hour" : "Every hour, \(minute) minutes past" }
+        guard let hour = Int(f[1]) else { return "At \(cron)" }
+        let time = String(format: "%d:%02d", hour, minute)
+        let days = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
+        switch (f[2], f[3], f[4]) {
+        case ("*", "*", "*"): return "Every day at \(time)"
+        case ("*", "*", "1-5"): return "Monday to Friday at \(time)"
+        case ("*", "*", let day):
+            let names = day.split(separator: ",").compactMap { Int($0) }.filter { (0...7).contains($0) }.map { days[$0] }
+            return names.isEmpty || names.count != day.split(separator: ",").count ? "At \(cron)" : "Every \(names.joined(separator: ", ")) at \(time)"
+        case (let date, "*", "*"): return Int(date) == nil ? "At \(cron)" : "On day \(date) of every month at \(time)"
+        default: return "At \(cron)"
+        }
+    }
+
+    /// The first sentence of the instructions.
+    static func summary(_ instructions: String) -> String {
+        let line = instructions.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }.first { !$0.isEmpty && !$0.hasPrefix("#") } ?? ""
+        guard let stop = line.range(of: ". ") else { return String(line.prefix(200)) }
+        return String(line[..<stop.upperBound].trimmingCharacters(in: .whitespaces).prefix(200))
+    }
+
+    /// The numbered lines as steps. Nil when the instructions have none.
+    static func steps(_ instructions: String) -> [WFWorkflowStep]? {
+        var steps: [WFWorkflowStep] = []
+        for line in instructions.split(whereSeparator: \.isNewline) {
+            if let text = numbered(line) {
+                let cut = text.firstIndex { $0 == "." || $0 == ":" }
+                let title = String(text[..<(cut ?? text.endIndex)].prefix(60))
+                let rest = cut.map { point(String(text[text.index(after: $0)...])) } ?? ""
+                steps.append(WFWorkflowStep(title: title, points: rest.isEmpty ? [] : [rest]))
+            } else if !steps.isEmpty {
+                let text = point(String(line))
+                // A heading or an unindented line after the steps ends them.
+                if text.isEmpty { continue }
+                if line.first != " " && line.first != "\t" { break }
+                if steps[steps.count - 1].points.count < 4 { steps[steps.count - 1].points.append(text) }
+            }
+        }
+        return steps.isEmpty ? nil : steps
+    }
+
+    /// The boxes of the agent's part: the steps, or one box with the first three lines.
+    static func boxes(_ instructions: String, agent: String) -> [WFWorkflowStep] {
+        if let steps = steps(instructions) { return steps }
+        let lines = instructions.split(whereSeparator: \.isNewline).map { point(String($0)) }.filter { !$0.isEmpty && !$0.hasPrefix("#") }
+        return [WFWorkflowStep(title: "\(agent) does the work", points: Array(lines.prefix(3)))]
+    }
 }
 
 /// Where a member stands on the floor: the org chart as rows, each manager above the middle of its reports.

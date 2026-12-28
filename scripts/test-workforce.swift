@@ -614,6 +614,40 @@ struct WorkforceTests {
             equal(WFLive.standing(WFLive.steps(top, in: [child, top])), "All steps done", "steps: all done")
         }
 
+        // Sections 25 to 27: sticky notes, the ontology and workflows.
+        do {
+            var team = WorkforceDoc()
+            check(!"\(team.json)".contains("ceoNotes") && !"\(team.json)".contains("ontology"), "25/26: a team without notes or pages is written as before")
+            team.ceoNotes = (1...5).map { WFCEONote(text: "Note \($0)") }
+            let places = team.ceoNotes.map { team.notePlaces[$0.id]! }
+            check(places[0] == (20, 20) && places[1] == (240, 20) && places[2] == (460, 20) && places[4] == (20, 210), "25: notes without places stand on the grid")
+            team.ceoNotes = Array(team.ceoNotes.prefix(2))
+            check(team.freeNotePlace == (460, 20), "25: a new note gets the first free place")
+            if case .object(let note) = team.ceoNotes[0].json { equal(Set(note.keys), ["id", "text", "at"], "25: a yellow note that never moved has three fields") }
+            team.ceoNotes[0].color = "pink"; (team.ceoNotes[0].x, team.ceoNotes[0].y) = (300, 40)
+            let back = try? WorkforceDoc(json: team.json)
+            check(back?.ceoNotes.first?.color == "pink" && back?.ceoNotes.first?.x == 300, "25: colour and place are read back")
+            team.ceoNotes[0].text = "SECRETNOTE"
+            var agent = WFMember(); agent.name = "Nova"; team.members = [agent]
+            let engine = WorkforceEngine(store: makeStore())
+            check(!engine.systemPrompt(for: agent, doc: team).contains("SECRETNOTE"), "25: a note is never in a prompt")
+
+            check(!engine.systemPrompt(for: agent, doc: team).contains("Company ontology"), "26: no ontology part without pages")
+            team.ontology = [WFKnowledge(title: "Customers", text: "# Customers\n\nCafes and offices in the east.\n")]
+            equal(WorkforceDoc.ontologyLine(team.ontology[0]), "- Customers: Cafes and offices in the east.", "26: the line of a page")
+            check(engine.systemPrompt(for: agent, doc: team).contains("## Company ontology\nThe company in pages."), "26: the ontology part is in the prompt")
+            equal(team.ontologyPage("customer")?.title, "Customers", "26: a page is found by part of its title")
+            check(team.ontologyPage("nothing") == nil, "26: an unknown title finds nothing")
+            equal((try? WorkforceDoc(json: team.json))?.ontology.first?.title, "Customers", "26: pages are read back")
+
+            let page = "Write the report.\n\nSteps:\n1. Read the data. Use the table.\n   - Not the web.\n2) Pick three: the best ones.\n"
+            equal(WFWorkflow.summary(page), "Write the report.", "27: the line under the title")
+            equal(WFWorkflow.steps(page), [WFWorkflowStep(title: "Read the data", points: ["Use the table.", "Not the web."]), WFWorkflowStep(title: "Pick three", points: ["the best ones."])], "27: numbered lines are steps")
+            equal([WFWorkflow.words(cron: "0 7 * * *"), WFWorkflow.words(cron: "*/5 * * * *"), WFWorkflow.words(cron: "0 */2 * * *"), WFWorkflow.words(cron: "0 9 * * 2"), WFWorkflow.words(cron: "30 8 * * 1-5"), WFWorkflow.words(cron: "0 9 1 * *"), WFWorkflow.words(cron: "0 9 1-7 * 1")],
+                  ["Every day at 7:00", "Every 5 minutes", "Every 2 hours", "Every Tuesday at 9:00", "Monday to Friday at 8:30", "On day 1 of every month at 9:00", "At 0 9 1-7 * 1"], "27: times in words")
+            equal(WFWorkflow.boxes("Check the inbox.\nTell me what is urgent.", agent: "Atlas"), [WFWorkflowStep(title: "Atlas does the work", points: ["Check the inbox.", "Tell me what is urgent."])], "27: no numbers, one box")
+        }
+
         // Section 22: a team in motion.
         do {
             let ring = WFLive.ring(["a", "b", "c", "d"], lead: "a")

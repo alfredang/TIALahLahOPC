@@ -112,6 +112,13 @@ struct WFComposer: View {
         .onChange(of: teamID) { (picked, target) = (nil, "") }
         .onChange(of: agentID) { (picked, target) = (nil, "") }
         .sheet(isPresented: $showingConsent) { WFConsentSheet { send(mode) } }
+        // "Make it a task" on a CEO note leaves its text here (spec section 25).
+        .onAppear {
+            if let draft = UserDefaults.standard.string(forKey: "workforce.composer.draft"), !draft.isEmpty {
+                task = draft
+                UserDefaults.standard.removeObject(forKey: "workforce.composer.draft")
+            }
+        }
     }
 
     private func note(_ text: String) -> some View {

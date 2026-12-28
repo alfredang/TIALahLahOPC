@@ -113,7 +113,7 @@ struct WFMemoryView: View {
             .listRowBackground(Theme.card)
         }
         .formStyle(.ll)
-        .llPage("Memory", subtitle: "What your agents keep from one task to the next. They follow every instruction, see the newest notes, and open the rest when a task needs it.")
+        .llPage("Company Memory", subtitle: "What your agents keep from one task to the next. They follow every instruction, see the newest notes, and open the rest when a task needs it.")
         .accessibilityIdentifier("workforce.memory")
     }
 

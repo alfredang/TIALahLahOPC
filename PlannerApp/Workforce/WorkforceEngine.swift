@@ -307,6 +307,10 @@ final class WorkforceEngine {
                 + learned.map { "- \($0.name): \($0.description)" }.joined(separator: "\n"))
         }
         parts.append(WorkforceEngine.ceoText(doc))
+        if !doc.ontology.isEmpty {
+            parts.append("## Company ontology\nThe company in pages. Open one with ontology_read, or look through all of them with ontology_search, when the task touches it.\n"
+                + doc.ontology.map(WorkforceDoc.ontologyLine).joined(separator: "\n"))
+        }
         if !request.isEmpty {
             parts.append("## What \(doc.ceoName) asked for\nYour task is one part of this request. Do your part so that it serves the whole.\n\(request.prefix(2_000))")
         }
@@ -499,8 +503,19 @@ final class WorkforceEngine {
             schema: WFToolSpec.object(["query": WFToolSpec.string("The words to look for.")], required: ["query"])),
     ]
 
+    static let ontologyTools = [
+        WFToolSpec(
+            name: "ontology_read",
+            description: "Open one page of the Company Ontology and get its text.",
+            schema: WFToolSpec.object(["title": WFToolSpec.string("The page's title.")], required: ["title"])),
+        WFToolSpec(
+            name: "ontology_search",
+            description: "Look through the whole Company Ontology by words. Returns the best passages with the title of each.",
+            schema: WFToolSpec.object(["query": WFToolSpec.string("The words to look for.")], required: ["query"])),
+    ]
+
     /// Runs the owner started with their own words. Only these can give an agent a standing instruction.
-    static let ownerOrigins: Set<String> = ["task", "chat", "telegram", "whatsapp"]
+    static let ownerOrigins: Set<String> = ["task", "chat", "telegram", "whatsapp", "discord", "slack", "matrix", "mattermost", "signal"]
 
     /// The connectors' tools for this member, named `<slug>__<tool>`, and where each name leads.
     private func connectorTools(for member: WFMember, doc: WorkforceDoc, context: WFRunContext, runID: String,
@@ -559,7 +574,7 @@ final class WorkforceEngine {
     /// Runs a member to an answer. Never throws: a failure is recorded on the run it returns.
     @discardableResult
     func run(_ member: WFMember, input: String, origin: String, depth: Int = 0, parent: WFRun? = nil,
-             context: WFRunContext? = nil, runID: String? = nil, project: String? = nil) async -> WFRun {
+             context: WFRunContext? = nil, runID: String? = nil, project: String? = nil, job: String? = nil) async -> WFRun {
         let context = context ?? newContext(input: input, origin: origin)
         if let project = store.doc.project(project) { context.projectId = project.id }
         let reviewing = origin == WorkforceEngine.reviewOrigin
@@ -574,6 +589,7 @@ final class WorkforceEngine {
         run.teamId = context.teamId
         run.projectId = context.projectId
         run.mode = context.mode?.rawValue
+        if parent == nil { run.job = job }
         run.itemId = depth == 0 ? context.itemId : nil
         store.record(run)
 
@@ -610,7 +626,7 @@ final class WorkforceEngine {
             let work = WFWork(doc, teamId: context.teamId, mode: context.mode, projectId: context.projectId)
             let system = systemPrompt(for: member, doc: doc, request: depth > 0 ? context.request : "", work: work)
             // A review only touches the agent's own memory and skills: no team, no board, no connectors.
-            var tools = (reviewing ? [] : builtinTools(for: member, doc: doc, work: work)) + WorkforceEngine.memoryTools + (member.knowledge.isEmpty ? [] : WorkforceEngine.knowledgeTools)
+            var tools = (reviewing ? [] : builtinTools(for: member, doc: doc, work: work)) + WorkforceEngine.memoryTools + (member.knowledge.isEmpty ? [] : WorkforceEngine.knowledgeTools) + (doc.ontology.isEmpty ? [] : WorkforceEngine.ontologyTools)
             let connectorIds = reviewing ? [] : member.connectorIds
 
             func callBuiltin(_ call: WFToolCall) async -> WFToolResult {
@@ -1025,6 +1041,16 @@ final class WorkforceEngine {
                 return fail("No entry with that title. You have: \(member.knowledge.map(\.title).joined(separator: ", ")).")
             }
             return ok(entry.text)
+
+        case "ontology_read":
+            guard let page = doc.ontologyPage(argument("title")) else {
+                return fail("No page with that title. The pages: \(doc.ontology.map(\.title).joined(separator: ", ")).")
+            }
+            return ok(page.text)
+
+        case "ontology_search":
+            let found = WFKnowledge.search(argument("query"), in: doc.ontology)
+            return ok(found.isEmpty ? "Nothing in the Company Ontology matches." : found.map { "## \($0.title)\n\($0.passage)" }.joined(separator: "\n\n"))
 
         case "knowledge_search":
             let found = WFKnowledge.search(argument("query"), in: member.knowledge)

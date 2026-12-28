@@ -142,7 +142,8 @@ final class MacJobs {
         write(try? encoder.encode(entries), to: logFile)
     }
 
-    func instructions(_ job: MacJob) -> String { (try? String(contentsOf: pageFile(job.id), encoding: .utf8)) ?? "" }
+    private var samplePages: [String: String] = [:]
+    func instructions(_ job: MacJob) -> String { samplePages[job.id] ?? (try? String(contentsOf: pageFile(job.id), encoding: .utf8)) ?? "" }
 
     func save(_ job: MacJob, instructions: String? = nil) {
         // A job that is switched on, or gets another time, starts with its next run.
@@ -209,14 +210,31 @@ final class MacJobs {
         for job in jobs where !running.contains(job.id) {
             if job.memberId != nil, !workforce.store.settings.runsAgentsHere || !workforce.store.settings.consented { continue }
             if records[job.id] == nil { records[job.id] = Record(since: now); keep() }
-            if Self.isDue(job, records[job.id] ?? Record(), now: now) { run(job) }
+            if Self.isDue(job, records[job.id] ?? Record(), now: now) { run(job, byHand: false) }
         }
     }
 
     func stop(_ job: MacJob) { tasks[job.id]?.cancel() }
 
-    func run(_ job: MacJob) {
+    /// The jobs the owner started, not the clock.
+    private var byHand: Set<String> = []
+    /// The origin of a run the owner started with Run now.
+    static let handOrigin = "jobnow"
+    static func isJob(_ origin: String) -> Bool { origin == "job" || origin == handOrigin }
+
+    /// Whether a run is a run of this job. Runs from before 4.13 are known by how their task starts.
+    static func belongs(_ run: WFRun, to job: MacJob) -> Bool {
+        run.job == job.id || (run.job == nil && isJob(run.origin) && run.input.hasPrefix("Scheduled job: \(job.name)\n"))
+    }
+
+    /// When the job's instructions or times last changed.
+    func changed(_ job: MacJob) -> Date? {
+        [pageFile(job.id), place.appendingPathComponent("jobs.json")].compactMap { (try? $0.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate }.first
+    }
+
+    func run(_ job: MacJob, byHand hand: Bool = true) {
         guard !running.contains(job.id) else { return }
+        if hand { byHand.insert(job.id) } else { byHand.remove(job.id) }
         running.insert(job.id)
         records[job.id, default: Record()].lastRun = Date()
         keep()
@@ -320,7 +338,8 @@ final class MacJobs {
                                   allow: (job.allow ?? []) + ["Edit(/\(notes.path))"], fullAccess: job.fullAccess == true,
                                   minutes: job.minutes)
         let text = input
-        let run = await Self.$access.withValue(access) { await engine.run(member, input: text, origin: "job", project: job.projectId) }
+        let hand = byHand.contains(job.id)
+        let run = await Self.$access.withValue(access) { await engine.run(member, input: text, origin: hand ? Self.handOrigin : "job", project: job.projectId, job: job.id) }
         guard run.status == .succeeded else {
             if Task.isCancelled { throw CancellationError() }
             throw WFRunError.message(run.error)
@@ -434,11 +453,13 @@ final class MacJobs {
     }
 
     /// Made-up jobs, for pictures with sample data.
-    private func showSample() {
-        let first = Workforce.shared.store.doc.coordinator?.id
+    func showSample() {
+        let first = Workforce.shared.store.doc.coordinator?.id ?? Workforce.shared.store.doc.members.first(where: \.isAgent)?.id
         jobs = [MacJob(id: "sample-1", name: "Email and calendar alerts", enabled: true, cron: "0 */2 * * *", memberId: first, tellsPhone: true),
                 MacJob(id: "sample-2", name: "Calendar sync", enabled: true, cron: "*/5 * * * *", command: ["/usr/bin/true"], tellsPhone: true),
                 MacJob(id: "sample-3", name: "Monthly stock count", cron: "0 9 1 * *", memberId: first, note: "On hold since 1 November.")]
+        samplePages = ["sample-1": "Tell the CEO what needs an answer today.\n\n1. Read the inbox: only mail from the last two hours.\n   - Skip newsletters and receipts.\n2. Check the calendar: today and tomorrow.\n   - Look for clashes and meetings without a room.\n3. Write the alert: three lines at most.\n   - Say who is waiting and since when.\n",
+                       "sample-3": "Count the stock in the store room and list what runs low."]
         records = ["sample-1": Record(lastRun: Date().addingTimeInterval(-3_600), text: "Two suppliers wait for an answer.", textAt: Date()),
                    "sample-2": Record(lastRun: Date().addingTimeInterval(-120))]
     }

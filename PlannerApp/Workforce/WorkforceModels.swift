@@ -872,6 +872,101 @@ struct WFProject: Hashable, Sendable, Identifiable {
     }
 }
 
+/// A sticky note on the CEO's board (spec section 25). Never part of a prompt.
+struct WFCEONote: Hashable, Sendable, Identifiable {
+    static let textLimit = 4_000, limit = 500
+    static let width = 200.0, height = 170.0
+    /// The colours by name; the first is the default and is left out of the file.
+    static let colours: [(name: String, hex: UInt32)] = [("yellow", 0xFFF176), ("pink", 0xFF9EC7), ("blue", 0x90CAF9), ("green", 0xA5E8B0), ("orange", 0xFFCC80), ("purple", 0xCE93D8)]
+
+    var id = UUID().uuidString.lowercased()
+    var text = ""
+    var at = Date()
+    var color = "yellow"
+    /// The top left corner on the board. Nil until the note is moved or placed.
+    var x: Double?
+    var y: Double?
+    var extra: [String: JSONValue] = [:]
+
+    init(text: String = "") { self.text = text }
+
+    init?(json: JSONValue) {
+        var reader = JSONReader(json)
+        id = reader.string("id")
+        text = String(reader.string("text").prefix(WFCEONote.textLimit))
+        at = reader.date("at") ?? Date(timeIntervalSince1970: 0)
+        let named = reader.string("color")
+        color = WFCEONote.colours.contains { $0.name == named } ? named : "yellow"
+        x = reader.take("x").doubleValue.map { max(0, $0) }
+        y = reader.take("y").doubleValue.map { max(0, $0) }
+        _ = reader.take("pinned")
+        extra = reader.rest
+        guard !id.isEmpty else { return nil }
+    }
+
+    var json: JSONValue {
+        var object = extra
+        object["id"] = .string(id)
+        object["text"] = .string(String(text.prefix(WFCEONote.textLimit)))
+        object["at"] = .string(WFTime.string(at))
+        if color != "yellow" { object["color"] = .string(color) }
+        if let x, let y { (object["x"], object["y"]) = (.number(max(0, x)), .number(max(0, y))) }
+        return .object(object)
+    }
+
+    var hex: UInt32 { WFCEONote.colours.first { $0.name == color }?.hex ?? WFCEONote.colours[0].hex }
+
+    /// The grid a note without a place stands on: 4 across.
+    static func slot(_ index: Int) -> (x: Double, y: Double) { (20 + Double(index % 4) * 220, 20 + Double(index / 4) * 190) }
+}
+
+extension WorkforceDoc {
+    /// Where every note is: its own place, or the grid in the order of the list.
+    var notePlaces: [String: (x: Double, y: Double)] {
+        var places: [String: (x: Double, y: Double)] = [:], next = 0
+        for note in ceoNotes {
+            if let x = note.x, let y = note.y { places[note.id] = (x, y) } else { places[note.id] = WFCEONote.slot(next); next += 1 }
+        }
+        return places
+    }
+
+    /// The first grid place that no note covers.
+    var freeNotePlace: (x: Double, y: Double) {
+        let taken = notePlaces.values
+        for index in 0..<(ceoNotes.count + 1) {
+            let slot = WFCEONote.slot(index)
+            if !taken.contains(where: { abs($0.x - slot.x) < WFCEONote.width && abs($0.y - slot.y) < WFCEONote.height }) { return slot }
+        }
+        return WFCEONote.slot(ceoNotes.count)
+    }
+
+    /// `- Customers: Cafes and offices in the east.`
+    static func ontologyLine(_ page: WFKnowledge) -> String {
+        let summary = page.text.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }.first { !$0.isEmpty && !$0.hasPrefix("#") } ?? ""
+        return summary.isEmpty ? "- \(page.title)" : "- \(page.title): \(summary.prefix(120))"
+    }
+
+    func ontologyPage(_ wanted: String) -> WFKnowledge? {
+        let wanted = wanted.trimmingCharacters(in: .whitespaces).lowercased()
+        guard !wanted.isEmpty else { return nil }
+        return ontology.first { $0.title.lowercased() == wanted || $0.id == wanted } ?? ontology.first { $0.title.lowercased().contains(wanted) }
+    }
+}
+
+/// The Company Ontology (spec section 26): the pages a new company can start from.
+enum WFOntology {
+    static let limit = 40, titleLimit = 80
+    static let starters: [(title: String, text: String)] = [
+        ("Customers", "# Customers\n\nWho buys from us, in one line.\n\n## Who they are\n\n## What they need\n\n## How they find us\n\n## How we talk to them\n"),
+        ("Suppliers", "# Suppliers\n\nWho we buy from, in one line.\n\n## Who they are\n\n## What each supplies\n\n## Terms and contacts\n"),
+        ("Products and Services", "# Products and Services\n\nWhat we sell, in one line.\n\n## The list\n\n## Prices\n\n## What makes them different\n"),
+        ("Processes", "# Processes\n\nHow the regular work is done, in one line.\n\n## From enquiry to sale\n\n## Delivery\n\n## Invoicing and payment\n\n## When something goes wrong\n"),
+        ("Policies", "# Policies\n\nThe rules everyone follows, in one line.\n\n## Money and approvals\n\n## Data and privacy\n\n## What is never done\n"),
+        ("People and Roles", "# People and Roles\n\nWho does what, in one line.\n\n## People\n\n## Agents\n\n## Who decides what\n"),
+        ("Glossary", "# Glossary\n\nThe words we use and what they mean here.\n\n- Term: meaning\n"),
+    ]
+}
+
 /// The face a member is drawn with (spec section 21).
 enum WFFace: Hashable, Sendable {
     /// 0…11: the colour, head, antennas and eyes all follow from it.
@@ -982,6 +1077,10 @@ struct WorkforceDoc: Hashable, Sendable {
     var teams: [WFTeamRecord] = []
     /// Work that runs across teams, each with its own memory (spec section 20). Left out when empty.
     var projects: [WFProject] = []
+    /// The CEO's sticky notes (spec section 25).
+    var ceoNotes: [WFCEONote] = []
+    /// The Company Ontology: the company in pages (spec section 26).
+    var ontology: [WFKnowledge] = []
     /// What each team knows, by team id. Left out when empty.
     var teamMemory: [String: [WFMemoryNote]] = [:]
     var members: [WFMember] = []
@@ -1013,6 +1112,10 @@ struct WorkforceDoc: Hashable, Sendable {
         teams = reader.array("teams").compactMap(WFTeamRecord.init(json:)).filter { teamIDs.insert($0.id).inserted }
         var projectIDs = Set<String>()
         projects = reader.array("projects").compactMap(WFProject.init(json:)).filter { projectIDs.insert($0.id).inserted }
+        var noteIDs = Set<String>()
+        ceoNotes = Array(reader.array("ceoNotes").compactMap(WFCEONote.init(json:)).filter { noteIDs.insert($0.id).inserted }.prefix(WFCEONote.limit))
+        var pageTitles = Set<String>()
+        ontology = Array(reader.array("ontology").map(WFKnowledge.init(json:)).filter { !$0.title.isEmpty && pageTitles.insert($0.title.lowercased()).inserted }.prefix(WFOntology.limit))
         for (id, entries) in reader.take("teamMemory").objectValue ?? [:] {
             let notes = (entries.arrayValue ?? []).map(WFMemoryNote.init(json:))
             if !notes.isEmpty { teamMemory[id] = notes }
@@ -1051,6 +1154,8 @@ struct WorkforceDoc: Hashable, Sendable {
         if !groups.isEmpty { object["groups"] = .array(groups.map(\.json)) }
         if !teams.isEmpty { object["teams"] = .array(teams.map(\.json)) }
         if !projects.isEmpty { object["projects"] = .array(projects.map(\.json)) }
+        if !ceoNotes.isEmpty { object["ceoNotes"] = .array(ceoNotes.map(\.json)) }
+        if !ontology.isEmpty { object["ontology"] = .array(ontology.map(\.json)) }
         if !teamMemory.isEmpty { object["teamMemory"] = .object(teamMemory.mapValues { .array($0.map(\.json)) }) }
         object["members"] = .array(members.map(\.json))
         object["connectors"] = .array(connectors.map(\.json))

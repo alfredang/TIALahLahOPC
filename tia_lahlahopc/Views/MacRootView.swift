@@ -10,7 +10,7 @@ enum SidebarItem: String, CaseIterable, Identifiable, Hashable {
     // Smart lists
     case all, today, scheduled, pinned, todos, appointments, pages, goals, ideas
     // Browse
-    case calendar, jobs, company, memory, projects, human, agent, teams, work, orgChart, connectors, skills, channels, updates, logs, archive
+    case calendar, jobs, company, ontology, memory, projects, human, agent, teams, work, orgChart, connectors, skills, channels, updates, logs, archive
     // Support
     case settings, feedback, about
 
@@ -28,14 +28,15 @@ enum SidebarItem: String, CaseIterable, Identifiable, Hashable {
         case .goals:        return "Goals"
         case .ideas:        return "CEO Notes"
         case .calendar:     return "Calendar"
-        case .jobs:         return "Scheduled jobs"
+        case .jobs:         return "Agentic workflows"
         case .work:         return "Tasks"
         case .human:        return "Human"
         case .agent:        return "Agent"
         case .teams:        return "Teams"
         case .orgChart:     return "Org chart"
-        case .company:      return "Company profile"
-        case .memory:       return "Memory"
+        case .company:      return "Company Profile"
+        case .ontology:     return "Company Ontology"
+        case .memory:       return "Company Memory"
         case .projects:     return "Projects"
         case .connectors:   return "Connectors"
         case .skills:       return "Skills"
@@ -59,7 +60,7 @@ enum SidebarItem: String, CaseIterable, Identifiable, Hashable {
         case .appointments: return "calendar-heart"
         case .pages:        return "file-text"
         case .goals:        return "target"
-        case .ideas:        return "lightbulb"
+        case .ideas:        return "sticky-note"
         case .calendar:     return "calendar-days"
         case .jobs:         return "calendar-clock"
         case .work:         return "list-checks"
@@ -68,12 +69,13 @@ enum SidebarItem: String, CaseIterable, Identifiable, Hashable {
         case .teams:        return "users"
         case .orgChart:     return "git-fork"
         case .company:      return "building-2"
+        case .ontology:     return "book-open"
         case .memory:       return "brain"
         case .projects:     return "folder-kanban"
         case .connectors:   return "cable"
         case .skills:       return "sparkles"
         case .channels:     return "message-square"
-        case .updates:      return "newspaper"
+        case .updates:      return "megaphone"
         case .logs:         return "scroll-text"
         case .archive:      return "archive"
         case .settings:     return "settings"
@@ -527,11 +529,13 @@ struct MacRootView: View {
             let counts = subtreeActiveCounts
             let allRows = ListHierarchy.rows(lists, collapsed: collapsed)
             category("Company") {
+                // The order the CEO reads a company in: what it is, how it works, what it has learned, what it reports.
                 categoryRow(.company)
+                categoryRow(.ontology)
+                categoryRow(.memory)
                 // The agents' reports (Morning Brief etc.), opened in the page window.
                 categoryRow(.updates, count: todaysUpdates)
-                categoryRow(.memory)
-                categoryRow(.ideas, count: count(for: .ideas))
+                categoryRow(.ideas, count: Workforce.shared.store.doc.ceoNotes.count)
             }
             // What is done: the company's goals (on the Company page) → projects → tasks.
             category("Work") {
@@ -1022,7 +1026,8 @@ struct MacRootView: View {
     private var showsPlannerPane: Bool {
         switch selection {
         case .category(.work): TasksLook.isShown(.todo)
-        case .category(let item): [.all, .today, .scheduled, .pinned, .todos, .appointments, .pages, .goals, .ideas].contains(item)
+        case .category(.ideas): WFNotesPage<EmptyView>.showsIdeas
+        case .category(let item): [.all, .today, .scheduled, .pinned, .todos, .appointments, .pages, .goals].contains(item)
         case .userList, .digitalStaff: true
         case .group: false
         }
@@ -1052,6 +1057,15 @@ struct MacRootView: View {
             WorkforceHomeView(.company).id(SidebarItem.company)
         case .category(.memory):
             WFMemoryView().environment(Workforce.shared)
+        case .category(.ontology):
+            WFOntologyView().environment(Workforce.shared)
+        case .category(.ideas):
+            WFNotesPage {
+                MacPlannerPane(selection: selection,
+                               onOpenList: { selection = .userList($0) },
+                               onOpenAgent: { selection = .digitalStaff($0) })
+            }
+            .environment(Workforce.shared)
         case .category(.projects):
             WFProjectsView().environment(Workforce.shared)
         case .category(.connectors):

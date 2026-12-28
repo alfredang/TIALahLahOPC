@@ -12,7 +12,7 @@ struct WFFlowView: View {
     var pick: ((String) -> Void)?
     @State private var width: CGFloat = 0
 
-    private static let started = ["schedule": "Schedule", "job": "Scheduled job", "webhook": "Webhook", "card": "Board card", "telegram": "You, on Telegram", "whatsapp": "You, on WhatsApp"]
+    private static let started = ["schedule": "Schedule", "job": "Scheduled job", "jobnow": "Scheduled job, run now", "webhook": "Webhook", "card": "Board card", "telegram": "You, on Telegram", "whatsapp": "You, on WhatsApp", "discord": "You, on Discord", "slack": "You, on Slack", "matrix": "You, on Matrix", "mattermost": "You, on Mattermost", "signal": "You, on Signal"]
     private var doc: WorkforceDoc { workforce.store.doc }
     private var runs: [WFRun] { workforce.store.runs }
     private var trigger: String? { Self.started[top.origin] }

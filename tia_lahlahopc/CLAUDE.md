@@ -71,7 +71,7 @@ the workspace `memory/` folder.
   use it, not `.font(.caption)`, in views the Mac compiles (it is the system font on iPhone).
   Buttons and switches: `llButton()`, `LLSegmented`. Icons: `swift scripts/icon/make_icon.swift`.
 - Bundle id `com.tertiaryinfotech.plannerapp` (same as iOS), team `GU9WTSTX9M`, macOS 14+.
-- Mac overrides `CURRENT_PROJECT_VERSION` (currently "88") and `MARKETING_VERSION` ("4.12")
+- Mac overrides `CURRENT_PROJECT_VERSION` (currently "89") and `MARKETING_VERSION` ("4.13")
   separately from the iOS base values.
 - SwiftTerm is pinned `exactVersion: 1.11.2` — 1.12+ needs the Xcode Metal toolchain. Don't bump.
 
@@ -400,3 +400,23 @@ Built from spec sections 20 to 24 (`docs/WORKFORCE-SPEC.md`), the same text LahL
   cannot be changed that way.
 - Pictures of the pages on sample data: `-seedSampleData -workforceStarterTeam YES` (adds three sample tasks),
   `-debugExecOpen YES`, `-debugMode a2a`.
+
+## 4.13: CEO Notes board, Company Ontology, agentic workflows, more channels
+
+Spec sections 25 to 28. Checks: `scripts/test-workforce.swift` (551) and the new `scripts/test-channels.swift` (17).
+
+- **Company sidebar**, in this order: Company Profile, Company Ontology, Company Memory, CEO Update, CEO Notes, with
+  LahLah OPC's icons (`book-open`, `megaphone`, `sticky-note`).
+- **CEO Notes** (`Views/WFNotesBoard.swift`): sticky notes in the team file (`ceoNotes`), dragged by the strip on top,
+  six colours, delete with Undo, "Make it a task" (leaves the text in `workforce.composer.draft`, which `WFComposer`
+  takes). The planner's researched ideas are the page's second look ("Researched ideas"). No agent reads the notes.
+- **Company Ontology** (`Views/WFOntologyView.swift`): Markdown pages in the team file (`ontology`). Agents get the list
+  in their prompt and the tools `ontology_read` and `ontology_search`; only the CEO writes it. Imports and exports `.md` files.
+- **Agentic workflows** (`Views/WFWorkflowView.swift`; the Schedules row is now named so): a job opens to Workflow
+  (boxes from `WFWorkflow.boxes`, marks after the last run) and Execution (`WFExecutionView(scope:)`, that job's runs).
+  A run records its job (`WFRun.job`); a run started with Run now has the origin `jobnow` (`MacJobs.handOrigin`).
+  `-debugWorkflow <job id>` opens one for a picture.
+- **More channels** (`Services/ChannelParse.swift`, pure and tested; `Services/ChannelLinks.swift`, the network):
+  Discord, Slack, Matrix, Mattermost and Signal as one shared bot each, paired with a code, handled by `AgentChannels`
+  beside Telegram and WhatsApp. **Not tried against the live services yet**: only what they send was tested, from
+  their documented shapes. Services that need a public webhook (LINE, Teams, Google Chat…) are listed as not possible.

@@ -9,6 +9,8 @@ struct WFChannelsView: View {
     @State private var disconnecting: WFMember?
     @State private var endingWhatsApp = false
     @State private var number = ""
+    @State private var sharedValues: [String: String] = [:]
+    @State private var endingShared: SharedChannelKind?
 
     private var channels: AgentChannels { .shared }
     private var agents: [WFMember] { workforce.store.doc.members.filter { $0.isAgent && $0.enabled } }
@@ -21,12 +23,23 @@ struct WFChannelsView: View {
             ForEach(agents) { telegram($0) }
             WFPageHeader("WhatsApp")
             whatsApp
+            WFPageHeader("More channels")
+            Text("One bot in each service, which the agents you choose share. Start a message with a name to choose the agent. Text only.").font(.ll(.callout)).foregroundStyle(LL.muted)
+            ForEach(SharedChannelKind.allCases) { shared($0) }
+            WFPageCard {
+                Text("Not possible from a desk computer").font(.ll(.body, .semibold))
+                Text("\(WebhookOnlyChannels.names.joined(separator: ", ")) deliver messages only to a public web address, which this Mac does not have. They would need a server of your own on the internet.")
+                    .font(.ll(.callout)).foregroundStyle(LL.muted).fixedSize(horizontal: false, vertical: true)
+            }
         }
         .llPage("Channels")
         .sheet(item: $connecting) { TelegramConnector(member: $0) }
         .confirmationDialog("Disconnect \(disconnecting?.displayName ?? "this agent") from Telegram?", isPresented: Binding(get: { disconnecting != nil }, set: { if !$0 { disconnecting = nil } }), titleVisibility: .visible, presenting: disconnecting) { member in
             Button("Disconnect", role: .destructive) { channels.disconnect(member.id) }
         } message: { _ in Text("The bot stops answering. The bot itself stays in your Telegram account; you can delete it with BotFather.") }
+        .confirmationDialog("Disconnect \(endingShared?.title ?? "")?", isPresented: Binding(get: { endingShared != nil }, set: { if !$0 { endingShared = nil } }), titleVisibility: .visible, presenting: endingShared) { kind in
+            Button("Disconnect", role: .destructive) { channels.disconnect(kind) }
+        } message: { _ in Text("The bot stops answering and its token is removed from this Mac. The bot itself stays in the service.") }
         .confirmationDialog("Disconnect WhatsApp?", isPresented: $endingWhatsApp, titleVisibility: .visible) {
             Button("Disconnect", role: .destructive) { Task { await channels.stopWhatsApp() } }
         } message: { Text("This Mac is removed from the linked devices of your WhatsApp account.") }
@@ -94,6 +107,79 @@ struct WFChannelsView: View {
             }
         }
     }
+
+    // MARK: Shared bots (spec section 28)
+
+    @ViewBuilder
+    private func shared(_ kind: SharedChannelKind) -> some View {
+        let own = channels.shared(kind)
+        WFPageCard {
+            HStack(spacing: 10) {
+                Text(kind.title).font(.ll(.body, .semibold))
+                Spacer()
+                if let own {
+                    switch channels.sharedStates[kind] {
+                    case .on: WFTag(own.owner == nil ? "Waiting for you" : "Connected")
+                    case .failed: WFTag("Not working")
+                    default: WFTag("Connecting…")
+                    }
+                    Button("Disconnect") { endingShared = kind }.llButton()
+                }
+            }
+            if let own {
+                if case .failed(let problem) = channels.sharedStates[kind] {
+                    Text(problem).font(.ll(.callout)).foregroundStyle(LL.danger).fixedSize(horizontal: false, vertical: true)
+                    Button("Try again") { channels.retry(kind) }.llButton()
+                }
+                TimelineView(.periodic(from: .now, by: 15)) { _ in
+                    if let code = channels.sharedCodes[kind], code.until > Date() {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("Send this code to the bot in a direct message:").font(.ll(.callout, .semibold))
+                            Text(code.code).font(.system(size: 22, weight: .bold, design: .monospaced)).textSelection(.enabled).accessibilityIdentifier("channels.\(kind.rawValue).code")
+                            Text("This tells the bot that the chat is yours. Everyone else who writes to it gets no answer. The code works once, for 15 minutes.")
+                                .font(.ll(.callout)).foregroundStyle(LL.muted).fixedSize(horizontal: false, vertical: true)
+                        }
+                    } else {
+                        HStack {
+                            if own.owner == nil { Text("The code has run out.").font(.ll(.callout)).foregroundStyle(LL.muted) }
+                            Button(own.owner == nil ? "New code" : "Pair another account") { channels.newCode(kind) }.llButton()
+                        }
+                    }
+                }
+                Text("Who can be reached there").font(.ll(.callout, .semibold))
+                WFFlow(spacing: 10) {
+                    ForEach(agents) { member in
+                        Toggle(member.displayName, isOn: Binding(get: { own.memberIds.contains(member.id) }, set: { on in
+                            channels.change(kind) { link in
+                                link.memberIds.removeAll { $0 == member.id }
+                                if on { link.memberIds.append(member.id) }
+                            }
+                        }))
+                        .toggleStyle(.checkbox)
+                    }
+                }
+                Toggle("Send the results of their scheduled jobs here", isOn: Binding(get: { own.sendsScheduled }, set: { value in channels.change(kind) { $0.sendsScheduled = value } })).toggleStyle(.checkbox)
+            } else {
+                Text(kind.setup).font(.ll(.callout)).foregroundStyle(LL.muted).fixedSize(horizontal: false, vertical: true)
+                ForEach(kind.fields) { field in
+                    let text = Binding(get: { sharedValues["\(kind.rawValue).\(field.id)"] ?? "" }, set: { sharedValues["\(kind.rawValue).\(field.id)"] = $0 })
+                    LabeledContent(field.label) {
+                        if field.isSecret { SecureField(field.label, text: text, prompt: Text(field.hint)).labelsHidden().textFieldStyle(LLFieldStyle()) }
+                        else { TextField(field.label, text: text, prompt: Text(field.hint)).labelsHidden().textFieldStyle(LLFieldStyle()) }
+                    }
+                }
+                Button("Connect") {
+                    channels.connect(kind, values: Dictionary(uniqueKeysWithValues: kind.fields.map { ($0.id, sharedValues["\(kind.rawValue).\(field($0))"] ?? "") }))
+                    for field in kind.fields { sharedValues["\(kind.rawValue).\(field.id)"] = nil }
+                }
+                .llButton()
+                .disabled(agents.isEmpty || kind.fields.contains { (sharedValues["\(kind.rawValue).\($0.id)"] ?? "").trimmingCharacters(in: .whitespaces).isEmpty })
+                .accessibilityIdentifier("channels.\(kind.rawValue)")
+            }
+        }
+    }
+
+    private func field(_ field: SharedChannelKind.Field) -> String { field.id }
 
     // MARK: WhatsApp
 
