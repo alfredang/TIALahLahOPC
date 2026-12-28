@@ -19,14 +19,13 @@ struct WFCompanyView: View {
             }
             .listRowBackground(Theme.card)
             WFGoalsSection().listRowBackground(Theme.card)
-            WFHandbookSection().listRowBackground(Theme.card)
         }
         .formStyle(.ll)
     }
 }
 
 /// What all agents know about the CEO: how they want things done, and what they decided.
-private struct WFHandbookSection: View {
+struct WFHandbookSection: View {
     @Environment(Workforce.self) private var workforce
     @State private var newNote = ""
     @State private var showsAll = false
@@ -93,7 +92,14 @@ struct WFConnectorsView: View {
             HStack {
                 WFPageHeader("Programs on this Mac")
                 Spacer()
-                Button("Add program") { program = MacProgram(id: "", title: "", command: []) }.llButton().accessibilityIdentifier("workforce.addProgram")
+                Menu("Add program") {
+                    Button("Notion: pages and databases of your workspace. Needs a Notion integration token.") {
+                        program = MacProgram(id: "", title: "Notion", command: ["npx", "-y", "@notionhq/notion-mcp-server"])
+                    }
+                    Divider()
+                    Button("Another program…") { program = MacProgram(id: "", title: "", command: []) }
+                }
+                .fixedSize().accessibilityIdentifier("workforce.addProgram")
             }
             let programs = connectors.filter { $0.isLocal && !$0.isClaude && ![MacConnectors.google, MacConnectors.github].contains(MacConnectors.name($0)) }
             if programs.isEmpty { WFPageCard { Text("None yet. A program is an MCP server you start with a command, such as npx or uvx.").foregroundStyle(LL.muted) } }
@@ -332,11 +338,15 @@ private struct MacProgramEditor: View {
             } footer: { Text("The program must speak MCP over its standard input and output. It runs as you, so add only programs you trust. It starts when an agent uses it.").font(.ll(.footnote)).foregroundStyle(LL.muted) }
             Section {
                 TextField("Keys and settings", text: $environment, prompt: Text("API_KEY=…"), axis: .vertical).lineLimit(2...6)
-            } footer: { Text("One NAME=value per line. Kept in this Mac's Keychain.").font(.ll(.footnote)).foregroundStyle(LL.muted) }
+            } footer: {
+                Text(program.title == "Notion" ? "Put your token after NOTION_TOKEN=. Make one at [notion.so/profile/integrations](https://www.notion.so/profile/integrations) (an internal integration), then share the pages it may read with it in Notion. Kept in this Mac's Keychain."
+                     : "One NAME=value per line. Kept in this Mac's Keychain.").font(.ll(.footnote)).foregroundStyle(LL.muted)
+            }
         }
         .onAppear {
             command = program.command.map { $0.contains(where: \.isWhitespace) ? "\"\($0)\"" : $0 }.joined(separator: " ")
             environment = Workforce.shared.store.secrets.secret(program.environmentKey)
+            if program.id.isEmpty, program.title == "Notion" { environment = "NOTION_TOKEN=" }
         }
     }
 

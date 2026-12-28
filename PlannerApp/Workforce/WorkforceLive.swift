@@ -78,7 +78,7 @@ struct WFUpdate: Identifiable, Equatable {
     /// The ends of the top-level runs, the newest first. A chat, a look back and a report with nothing to tell are left out.
     static func all(_ runs: [WFRun]) -> [WFUpdate] {
         runs.compactMap { run -> WFUpdate? in
-            guard run.parentRunId == nil, run.status != .running, !["chat", "review"].contains(run.origin) else { return nil }
+            guard run.parentRunId == nil, run.status != .running, !["chat", "review", WFOnboarding.origin].contains(run.origin) else { return nil }
             let failed = run.status == .failed
             let said = run.output.trimmingCharacters(in: .whitespacesAndNewlines)
             if !failed, said.isEmpty || said.hasPrefix("[SILENT]") || said.hasSuffix("[SILENT]") { return nil }
@@ -218,6 +218,76 @@ enum WFWorkflow {
         if let steps = steps(instructions) { return steps }
         let lines = instructions.split(whereSeparator: \.isNewline).map { point(String($0)) }.filter { !$0.isEmpty && !$0.hasPrefix("#") }
         return [WFWorkflowStep(title: "\(agent) does the work", points: Array(lines.prefix(3)))]
+    }
+}
+
+/// Agent onboarding (spec section 29): what a new agent is given to read, and what counts as its confirmation.
+enum WFOnboarding {
+    static let origin = "onboarding"
+    static let noteLimit = 600
+    static let pageLimit = 6_000
+    static let word = "CONFIRMED"
+
+    enum State: String, Equatable { case none, running, confirmed, stale }
+
+    /// The four things an agent goes through, then its confirmation. The same boxes for every agent.
+    static func steps(_ doc: WorkforceDoc) -> [WFWorkflowStep] {
+        let pages = doc.ontology.map(\.title)
+        let told = doc.ceo.map { $0.instructions.count + $0.notes.count } ?? 0
+        return [
+            WFWorkflowStep(title: "Company Profile", points: ["The name, mission, vision and goals, and what the business does"]),
+            WFWorkflowStep(title: "Company Ontology", points: pages.isEmpty ? ["No pages yet"] : ["\(pages.count) page\(pages.count == 1 ? "" : "s"): \(pages.prefix(8).joined(separator: ", "))\(pages.count > 8 ? "…" : "")"]),
+            WFWorkflowStep(title: "What the CEO told all agents", points: [told == 0 ? "Nothing yet" : "\(told) instruction\(told == 1 ? "" : "s") and note\(told == 1 ? "" : "s")"]),
+            WFWorkflowStep(title: "Role and team", points: ["Its role, what it answers for, its manager and its teams"]),
+            WFWorkflowStep(title: "Confirmation", points: ["The agent answers \(word) and says what it will do because of what it read", "It is then shown as Confirmed"]),
+        ]
+    }
+
+    /// The task an agent is given. The company, the CEO's instructions and its role are already in its prompt.
+    static func input(for member: WFMember, doc: WorkforceDoc) -> String {
+        var parts = ["""
+            This is your onboarding at \(doc.companyName.isEmpty ? "the company" : doc.companyName). Read all of it before you answer.
+            1. Read the company profile and the goals above.
+            2. Read every page of the Company Ontology below.
+            3. Read what \(doc.ceoName) told all agents, above.
+            4. Read your role, what you answer for, who you report to and your teams.
+            Then answer with the word \(word) alone on the first line, followed by at most five short points: what you will do, and what you will never do, because of what you read. If something you need for your role is missing, end with one line that starts with "Question:". Use no tools.
+            """]
+        for page in doc.ontology {
+            parts.append("## \(page.title)\n\(page.text.prefix(pageLimit))")
+        }
+        return parts.joined(separator: "\n\n")
+    }
+
+    /// What the agent said after the word, or nil when its answer does not start with it.
+    static func confirmation(_ answer: String) -> String? {
+        let lines = answer.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        guard let first = lines.first else { return nil }
+        let bare = first.filter { $0.isLetter }.uppercased()
+        guard bare.hasPrefix(word) else { return nil }
+        var rest = Array(lines.dropFirst())
+        // "CONFIRMED: I will…" on one line keeps what follows the word.
+        if bare != word, let range = first.range(of: word, options: .caseInsensitive) {
+            let tail = String(first[range.upperBound...].drop { " :.-*".contains($0) })
+            if !tail.isEmpty { rest.insert(tail, at: 0) }
+        }
+        return String(rest.joined(separator: "\n").prefix(noteLimit))
+    }
+
+    /// Where an agent stands. A page of the ontology changed after its confirmation makes it stale.
+    static func state(_ member: WFMember, doc: WorkforceDoc, running: Bool = false) -> State {
+        if running { return .running }
+        guard let at = member.onboardedAt else { return .none }
+        return doc.ontology.contains { $0.updatedAt > at } ? .stale : .confirmed
+    }
+
+    static func label(_ state: State) -> String {
+        switch state {
+        case .none: "Not onboarded"
+        case .running: "Onboarding…"
+        case .confirmed: "Confirmed"
+        case .stale: "Pages changed"
+        }
     }
 }
 

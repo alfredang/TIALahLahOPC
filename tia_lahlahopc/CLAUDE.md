@@ -71,7 +71,7 @@ the workspace `memory/` folder.
   use it, not `.font(.caption)`, in views the Mac compiles (it is the system font on iPhone).
   Buttons and switches: `llButton()`, `LLSegmented`. Icons: `swift scripts/icon/make_icon.swift`.
 - Bundle id `com.tertiaryinfotech.plannerapp` (same as iOS), team `GU9WTSTX9M`, macOS 14+.
-- Mac overrides `CURRENT_PROJECT_VERSION` (currently "89") and `MARKETING_VERSION` ("4.13")
+- Mac overrides `CURRENT_PROJECT_VERSION` (currently "90") and `MARKETING_VERSION` ("4.14")
   separately from the iOS base values.
 - SwiftTerm is pinned `exactVersion: 1.11.2` — 1.12+ needs the Xcode Metal toolchain. Don't bump.
 
@@ -420,3 +420,21 @@ Spec sections 25 to 28. Checks: `scripts/test-workforce.swift` (551) and the new
   Discord, Slack, Matrix, Mattermost and Signal as one shared bot each, paired with a code, handled by `AgentChannels`
   beside Telegram and WhatsApp. **Not tried against the live services yet**: only what they send was tested, from
   their documented shapes. Services that need a public webhook (LINE, Teams, Google Chat…) are listed as not possible.
+
+## 4.14: agent onboarding, Active and Stopped, Terminate, Notion
+
+Spec section 29. Checks: `scripts/test-workforce.swift` (565).
+
+- **Status**: an agent is Active (green) or Stopped (red), from `WFMember.enabled`. A stopped agent's run fails with a
+  sentence that says how to make it active. `WFStatusPill` (`Views/WFOnboardingView.swift`) draws both pills.
+- **Terminate** (`Views/WFMembersView.swift`): deleting an agent asks first and offers "Stop it instead".
+- **Agent onboarding** (`WFOnboarding` in `WorkforceLive.swift`, `WorkforceEngine.onboard`): one run with the origin
+  `onboarding` whose task holds every ontology page; the answer must start with `CONFIRMED`. The member then gets
+  `onboardedAt` and `onboardingNote`. States: Not onboarded, Onboarding, Confirmed, Pages changed (a page is newer
+  than `onboardedAt`). It is the first row of Agentic workflows (`WFOnboardingView`; `-debugWorkflow onboarding`).
+  An onboarding run is not a CEO Update. **Not run against a real model yet.**
+- **About the CEO**: "What your agents know about you" moved from Company Profile to the first row of Company Ontology.
+- **Notion** is a ready-made program under Connectors (Add program ▸ Notion). **Not tried against Notion yet.**
+- The sidebar has a **Workflows** part after Schedules; it holds Agentic workflows (the list of scheduled workflows; each
+  opens to Workflow and Execution). Schedules keeps Appointments, Today, Calendar and Archive.
+- The phone app (4.3) has six tabs (Workflows after Schedules) and the same status and onboarding: see `PlannerApp/CLAUDE.md`.

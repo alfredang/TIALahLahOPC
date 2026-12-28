@@ -12,6 +12,9 @@ struct WFOntologyView: View {
     @State private var deleting: WFKnowledge?
     @State private var replacing: [(title: String, text: String)] = []
 
+    /// The first row: what the CEO told all agents. It is not a page of the file; it is the CEO's own memory.
+    private static let ceoPage = "ceo"
+    private var told: Int { store.doc.ceo.map { $0.instructions.count + $0.notes.count } ?? 0 }
     private var store: WorkforceStore { workforce.store }
     private var pages: [WFKnowledge] { store.doc.ontology }
     private var page: WFKnowledge? { pages.first { $0.id == picked } }
@@ -32,8 +35,9 @@ struct WFOntologyView: View {
                 Button("Import Markdown…", action: importFiles).llButton()
                 Button("Export…", action: export).llButton().disabled(pages.isEmpty)
             }
-            if pages.isEmpty {
+            if pages.isEmpty, picked != Self.ceoPage {
                 VStack(alignment: .leading, spacing: 10) {
+                    Button("What your agents know about you") { picked = Self.ceoPage }.llButton()
                     Text("No pages yet. Start with Customers, Suppliers, Processes and Policies: what a new member of staff would be told in the first week.")
                         .foregroundStyle(LL.muted)
                     Button("Add the starter pages") { for starter in WFOntology.starters { _ = store.save(page: WFKnowledge(title: starter.title, text: starter.text)) }; open(pages.first) }
@@ -44,6 +48,20 @@ struct WFOntologyView: View {
                 HStack(alignment: .top, spacing: 16) {
                     ScrollView {
                         VStack(spacing: 0) {
+                            Button { picked = Self.ceoPage } label: {
+                                HStack(spacing: 8) {
+                                    LLIcon("user", size: 14).foregroundStyle(LL.muted)
+                                    VStack(alignment: .leading, spacing: 1) {
+                                        Text("About the CEO").font(.ll(size: 14, weight: .semibold)).foregroundStyle(LL.ink).lineLimit(1)
+                                        Text("What your agents know about you: \(told)").font(.ll(.caption)).foregroundStyle(LL.muted)
+                                    }
+                                    Spacer(minLength: 0)
+                                }
+                                .padding(.horizontal, 12).padding(.vertical, 8)
+                                .background(picked == Self.ceoPage ? LL.select : .clear).contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain).accessibilityIdentifier("ontology.ceo")
+                            if !pages.isEmpty { Rectangle().fill(LL.hairline).frame(height: 1) }
                             ForEach(pages) { page in
                                 Button { open(page) } label: {
                                     HStack(spacing: 8) {
@@ -64,7 +82,9 @@ struct WFOntologyView: View {
                         .llRows()
                     }
                     .frame(width: 250)
-                    if let page { editor(page) } else {
+                    if picked == Self.ceoPage {
+                        Form { WFHandbookSection().listRowBackground(Theme.card) }.formStyle(.ll)
+                    } else if let page { editor(page) } else {
                         Text("Pick a page to read or change it.").foregroundStyle(LL.muted).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                     }
                 }

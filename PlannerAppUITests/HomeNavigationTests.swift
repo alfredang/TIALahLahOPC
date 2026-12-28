@@ -1,6 +1,6 @@
 import XCTest
 
-/// The four bottom tabs and the Home page: KPIs, org chart, key reminders and key opportunities.
+/// The five bottom tabs and the CEO Update page: KPIs, org chart, key reminders and key opportunities.
 /// Runs on the seeded sample data and the in-memory demo team, so nothing is saved, synced or sent.
 final class HomeNavigationTests: XCTestCase {
     private func launch(_ extra: [String] = []) -> XCUIApplication {
@@ -18,11 +18,20 @@ final class HomeNavigationTests: XCTestCase {
         app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", part, part)).firstMatch
     }
 
-    /// A tab button. The iPhone has a bottom tab bar; the iPad draws the same tabs at the top,
-    /// where they are plain buttons.
+    /// A tab button in the app's own bar at the bottom.
     private func tab(_ app: XCUIApplication, _ name: String) -> XCUIElement {
-        let inBar = app.tabBars.buttons[name].firstMatch
-        return inBar.exists ? inBar : app.buttons[name].firstMatch
+        app.buttons["tab.\(name.lowercased())"].firstMatch
+    }
+
+    /// Opens a page: its tab, then its name in the bar at the top of that tab.
+    private func go(_ app: XCUIApplication, _ section: String, _ page: String? = nil) {
+        let inBar = app.buttons["tab.\(section.lowercased())"].firstMatch
+        XCTAssertTrue(inBar.waitForExistence(timeout: 10), "\(section) tab")
+        inBar.tap()
+        guard let page else { return }
+        let button = app.segmentedControls.matching(identifier: "section.areas").buttons[page].firstMatch
+        XCTAssertTrue(button.waitForExistence(timeout: 5), "\(page) in \(section)")
+        button.tap()
     }
 
     /// Scrolls the page until the element can be tapped.
@@ -52,28 +61,57 @@ final class HomeNavigationTests: XCTestCase {
         }
     }
 
-    func testFourTabsWithWorkforceAsHome() {
+    func testSixTabsOpenOnCEOUpdate() {
         let app = launch(["-workforceDemo"])
-        XCTAssertTrue(tab(app, "Workforce").waitForExistence(timeout: 10))
-        for name in ["Projects", "Tasks", "Schedule"] { XCTAssertTrue(tab(app, name).exists, "\(name) tab") }
-        for old in ["Planner", "Calendar", "Archive"] { XCTAssertFalse(tab(app, old).exists, "\(old) is no longer a tab") }
-        if app.tabBars.firstMatch.exists {
-            // Four tabs fit the bar, so the system adds no More tab.
-            XCTAssertEqual(app.tabBars.buttons.count, 4)
-            XCTAssertTrue(tab(app, "Workforce").isSelected)
-        }
-        XCTAssertTrue(app.segmentedControls["workforce.areas"].buttons["Home"].isSelected)
+        XCTAssertTrue(tab(app, "Company").waitForExistence(timeout: 10))
+        for name in ["Workforce", "Project", "Schedules", "Workflows", "Settings"] { XCTAssertTrue(tab(app, name).exists, "\(name) tab") }
+        // The bar is the app's own, so six tabs show and the system adds no More tab.
+        XCTAssertEqual(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'tab.'")).count, 6)
+        XCTAssertFalse(app.tabBars.firstMatch.exists)
+        XCTAssertTrue(tab(app, "Company").isSelected)
+        let areas = app.segmentedControls.matching(identifier: "section.areas").firstMatch
+        XCTAssertTrue(areas.buttons["CEO Update"].isSelected)
+        for page in ["Company Profile", "CEO Notes"] { XCTAssertTrue(areas.buttons[page].exists, page) }
 
-        tab(app, "Tasks").tap()
+        go(app, "Workforce")
+        for page in ["All", "Human", "Agents", "Teams"] {
+            XCTAssertTrue(app.segmentedControls.matching(identifier: "section.areas").buttons[page].firstMatch.waitForExistence(timeout: 5), page)
+        }
+        go(app, "Project", "Tasks")
         XCTAssertTrue(app.navigationBars["Tasks"].waitForExistence(timeout: 5))
         XCTAssertTrue(text(app, containing: "All Tasks").exists)
         XCTAssertTrue(text(app, containing: "Submit tender proposal").exists)
         shoot("tasks")
-        tab(app, "Schedule").tap()
+        go(app, "Workflows", "Workflows")
+        XCTAssertTrue(element(app, "workflows.onboarding").waitForExistence(timeout: 5))
+        go(app, "Schedules", "Calendar")
         XCTAssertTrue(app.navigationBars["Schedule"].waitForExistence(timeout: 5))
         shoot("schedule")
-        tab(app, "Projects").tap()
+        go(app, "Schedules", "Scheduled jobs")
+        XCTAssertTrue(app.navigationBars["Scheduled jobs"].waitForExistence(timeout: 5))
+        go(app, "Project", "Projects")
         XCTAssertTrue(app.navigationBars["Projects"].waitForExistence(timeout: 5))
+    }
+
+    /// The agents page says who is Active, and the onboarding page lists the five steps (spec section 29).
+    func testAgentsShowStatusAndOnboarding() {
+        let app = launch(["-workforceDemo"])
+        XCTAssertTrue(tab(app, "Company").waitForExistence(timeout: 10))
+        go(app, "Workforce", "Agents")
+        let status = element(app, "workforce.member.status.Atlas")
+        XCTAssertTrue(status.waitForExistence(timeout: 5))
+        XCTAssertTrue(text(app, containing: "Active").exists)
+        XCTAssertTrue(text(app, containing: "Not onboarded").exists)
+        XCTAssertFalse(element(app, "workforce.member.You").exists, "a person is not on the Agents page")
+        shoot("agents")
+        go(app, "Workflows", "Workflows")
+        let onboarding = element(app, "workflows.onboarding")
+        XCTAssertTrue(onboarding.waitForExistence(timeout: 5))
+        onboarding.tap()
+        XCTAssertTrue(text(app, containing: "Company Ontology").waitForExistence(timeout: 5))
+        XCTAssertTrue(text(app, containing: "Confirmation").exists)
+        XCTAssertTrue(element(app, "onboarding.start.Atlas").exists)
+        shoot("onboarding")
     }
 
     /// A team mirrored from a Mac: its people and Claude Code agents on the chart, and each agent's
@@ -128,14 +166,13 @@ final class HomeNavigationTests: XCTestCase {
         shoot("agent-config-skills")
         app.buttons["Cancel"].firstMatch.tap()
 
-        // A person's page shows the department and where the record comes from.
-        tab(app, "Workforce").tap()
-        app.segmentedControls["workforce.areas"].buttons["Team"].tap()
+        // A person's page shows the person's title.
+        go(app, "Workforce", "All")
         let grace = element(app, "workforce.member.Grace Wong")
         reveal(app, grace)
         grace.tap()
-        XCTAssertTrue(text(app, containing: "From the HR roster on your Mac").waitForExistence(timeout: 5))
-        XCTAssertTrue(text(app, containing: "Sales Executive").exists)
+        // The page no longer says where the record comes from; the title is what it shows.
+        XCTAssertTrue(text(app, containing: "Sales Executive").waitForExistence(timeout: 5))
         shoot("person")
     }
 
@@ -170,13 +207,13 @@ final class HomeNavigationTests: XCTestCase {
         XCTAssertTrue(tasks.waitForExistence(timeout: 10))
         tasks.tap()
         XCTAssertTrue(app.navigationBars["Tasks"].waitForExistence(timeout: 5))
-        tab(app, "Workforce").tap()
+        go(app, "Company")
         element(app, "home.kpi.projects").tap()
         XCTAssertTrue(app.navigationBars["Projects"].waitForExistence(timeout: 5))
-        tab(app, "Workforce").tap()
+        go(app, "Company")
         element(app, "home.kpi.agents").tap()
         XCTAssertTrue(element(app, "workforce.member.Atlas").waitForExistence(timeout: 5))
-        XCTAssertTrue(app.segmentedControls["workforce.areas"].buttons["Team"].isSelected)
+        XCTAssertTrue(app.segmentedControls.matching(identifier: "section.areas").buttons["Agents"].firstMatch.isSelected)
     }
 
     func testOpportunityScanAsksForAgreementThenNeedsAKey() {
@@ -213,16 +250,16 @@ final class HomeNavigationTests: XCTestCase {
         row.tap()
         XCTAssertTrue(app.navigationBars["Website relaunch"].waitForExistence(timeout: 5))
 
-        tab(app, "Workforce").tap()
+        go(app, "Company")
         XCTAssertEqual(element(app, "home.kpi.projects").label, "Projects: 2")
     }
 
-    func testMoreMenuOpensArchiveSettingsFeedbackAndAbout() {
-        // From Projects, where no other control is called Settings.
+    func testMoreMenuOpensArchiveFeedbackAndAbout() {
+        // Settings is a tab of its own now.
         let app = launch(["-openProjects"])
         let more = element(app, "app.more")
         XCTAssertTrue(more.waitForExistence(timeout: 10))
-        for page in ["Archive", "Settings", "Feedback", "About"] {
+        for page in ["Archive", "Feedback", "About"] {
             more.tap()
             let item = app.buttons[page].firstMatch
             XCTAssertTrue(item.waitForExistence(timeout: 5), "\(page) in the More menu")

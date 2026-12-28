@@ -1177,3 +1177,38 @@ Rules, the same for every shared bot:
 - Mattermost `posted` with `channel_type` `D` and a post from another user is a message; the bot's own post is nothing.
 - Signal `receive` with a `dataMessage.message` and no `groupInfo` is a message from `sourceNumber`; with `groupInfo` it is nothing.
 - A text of 4 500 characters is cut into parts of at most 2 000 at line ends where it can, and the parts joined give the text back.
+
+## 29. Agent onboarding, and an agent that is Active or Stopped
+
+An agent is taken on like a member of staff: it reads the company before it works, it is active or stopped, and the CEO can
+terminate it.
+
+- **Status.** `enabled` on a member, as before. The pages say **Active** (green) when it is true and **Stopped** (red) when it
+  is false. A stopped agent keeps everything and takes no work: its schedules do not start, no one can hand it a task, and a
+  run started for it fails at once with `<name> is stopped. Set it to Active on the Agent page to give it work.`
+- **Terminate.** Deleting an agent is named Terminate. The app asks first, says that the agent's memory, scheduled jobs and
+  onboarding go with it and that it cannot be undone, and offers "Stop it instead". A person is still "Remove".
+- **Onboarding** is one run with the origin `onboarding`. Its task tells the agent to read, in this order, the company profile
+  and goals, every page of the Company Ontology, what the CEO told all agents, and its own role and teams; the profile, the
+  CEO's instructions and the role are already in the prompt, and every ontology page follows the task as `## <title>` and its
+  text, cut to 6 000 characters a page. The agent is told to answer with the word `CONFIRMED` alone on the first line, then at
+  most five short points on what it will do and never do, and one line that starts with `Question:` when something is missing.
+- **Confirmed.** When the run succeeds and the first line of the answer that is not empty starts with `CONFIRMED` (letters
+  only, any case), the member gets `onboardedAt` (the time) and `onboardingNote` (what follows the word, cut to 600
+  characters). Both are left out of the file until then; a copy of an agent starts without them. Any other answer confirms
+  nothing, and the run is there to read.
+- **Where it stands**, shown beside the status: `Not onboarded`; `Onboarding…` while its run goes; `Confirmed`; `Pages changed`
+  when a page of the ontology was changed after `onboardedAt`. Onboarding again replaces the time and the note.
+- **In Agentic workflows** the first row is **Agent onboarding**, with how many active agents are confirmed. It opens on the
+  five boxes (Company Profile, Company Ontology, What the CEO told all agents, Role and team, Confirmation), the agents with
+  their status, an **Onboard** button for each and one for all that are owed, and an Execution tab with the onboarding runs.
+- An onboarding run is not a CEO Update, does not start a look back, and gives no standing instruction.
+- **What the agents know about the CEO** (the CEO's instructions and notes, section 17) is shown and edited in Company
+  Ontology, as its first row "About the CEO". It is still the CEO's memory in the file, not a page of `ontology`.
+
+### Test vectors
+- `CONFIRMED\n- I keep reports to one page.` confirms with the note `- I keep reports to one page.`
+- `**Confirmed.**\nI will ask first.` and `CONFIRMED: I will ask first.` both confirm with the note `I will ask first.`
+- `I have read everything.` confirms nothing.
+- An agent confirmed one minute before a page was changed stands at `Pages changed`; one minute after, at `Confirmed`.
+- A member that was never onboarded is written without `onboardedAt` and `onboardingNote`.

@@ -25,7 +25,7 @@ struct WFMembersView: View {
     private var only: WFGroup? { groups.first { $0.id == groupID } }
     private var word: String { kind == .agent ? "agent" : "human" }
     private var about: String {
-        kind == .agent ? "The AI agents on your team. Switch one off to pause it without losing its setup."
+        kind == .agent ? "The AI agents on your team. Active agents take work; a stopped one keeps its setup and takes none. Terminate removes an agent for good."
             : "The people on your team, such as staff and trainers. Agents know their name and role, not their contact."
     }
 
@@ -59,14 +59,11 @@ struct WFMembersView: View {
         .llPage(only?.name ?? (kind == .agent ? "Agent" : "Human")) { bar }
         .sheet(item: $editing) { WFMemberEditor(member: $0) }
         .sheet(isPresented: $importingAgents) { WFClaudeAgentImportView() }
-        .confirmationDialog("Remove \(deleting?.displayName ?? "this member")?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
+        .confirmationDialog("\(deleting?.isAgent == true ? "Terminate" : "Remove") \(deleting?.displayName ?? "this member")?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
                             titleVisibility: .visible, presenting: deleting) { member in
-            Button("Remove", role: .destructive) { store.deleteMember(member.id) }
-        } message: { member in
-            let reports = doc.reports(of: member.id).count
-            Text(reports == 0 ? "Their cards stay on the board without an assignee."
-                 : "Their \(reports) direct report\(reports == 1 ? "" : "s") move up to \(doc.member(member.managerId)?.displayName ?? "the top of the chart").")
-        }
+            Button(member.isAgent ? "Terminate" : "Remove", role: .destructive) { store.deleteMember(member.id) }
+            if member.isAgent, member.enabled { Button("Stop it instead") { var changed = member; changed.enabled = false; try? store.save(changed) } }
+        } message: { member in Text(removal(member)) }
         .confirmationDialog("Delete the group \(deletingGroup?.name ?? "")?", isPresented: Binding(get: { deletingGroup != nil }, set: { if !$0 { deletingGroup = nil } }),
                             titleVisibility: .visible, presenting: deletingGroup) { group in
             Button("Delete group", role: .destructive) { store.deleteGroup(group.id) }
@@ -157,6 +154,14 @@ struct WFMembersView: View {
         return member
     }
 
+    /// What removing this member does, said before it happens.
+    private func removal(_ member: WFMember) -> String {
+        let reports = doc.reports(of: member.id).count
+        let first = member.isAgent ? "The agent, its memory, its scheduled jobs and its onboarding are deleted. This cannot be undone. Stop it instead to keep them. " : ""
+        let above = doc.member(member.managerId)?.displayName ?? "the top of the chart"
+        return first + (reports == 0 ? "Their cards stay on the board without an assignee." : "Their \(reports) direct report\(reports == 1 ? "" : "s") move up to \(above).")
+    }
+
     private func rows(_ members: [WFMember]) -> some View {
         LazyVStack(spacing: 0) {
             ForEach(members) { member in
@@ -177,6 +182,10 @@ struct WFMembersView: View {
                             Text(member.displayName).font(.ll(size: 14, weight: .semibold)).foregroundStyle(LL.ink)
                             if doc.coordinator?.id == member.id { LLTag("Coordinator") }
                             if doc.ceo?.id == member.id { LLTag("CEO") }
+                            if member.isAgent {
+                                WFStatusPill.status(member)
+                                WFStatusPill.onboarding(workforce.onboarding(member))
+                            }
                         }
                         Text(facts(member)).font(.ll(size: 12.5)).foregroundStyle(LL.muted).lineLimit(1)
                     }
@@ -197,7 +206,7 @@ struct WFMembersView: View {
                 .frame(width: 130)
                 .help("Move to another group")
             }
-            Toggle("\(member.displayName) enabled", isOn: Binding(get: { member.enabled }, set: { on in
+            Toggle("\(member.displayName) active", isOn: Binding(get: { member.enabled }, set: { on in
                 var changed = member
                 changed.enabled = on
                 try? store.save(changed)
@@ -205,12 +214,18 @@ struct WFMembersView: View {
             .toggleStyle(.switch).controlSize(.small).tint(LL.ember).labelsHidden()
             LLIconButton("pencil", "Edit \(member.displayName)") { editing = member }
             LLIconButton("copy", "Duplicate \(member.displayName)") { try? store.save(member.duplicate()) }
-            LLDeleteButton(label: "Delete \(member.displayName)") { deleting = member }
+            LLDeleteButton(title: member.isAgent ? "Terminate" : "Delete", label: member.isAgent ? "Terminate \(member.displayName)" : "Delete \(member.displayName)") { deleting = member }
         }
         .padding(.leading, 12)
         .padding(.trailing, 10)
         .padding(.vertical, 8)
         .contextMenu {
+            if member.isAgent {
+                Button(member.enabled ? "Stop" : "Make active") { var changed = member; changed.enabled.toggle(); try? store.save(changed) }
+                Button(member.onboardedAt == nil ? "Onboard" : "Onboard again") { workforce.engine.onboard(member) }.disabled(!member.enabled)
+                Button("Terminate…", role: .destructive) { deleting = member }
+                Divider()
+            }
             if member.isAgent { Button("Make coordinator") { store.setMeta { $0.coordinatorId = member.id } } }
         }
     }

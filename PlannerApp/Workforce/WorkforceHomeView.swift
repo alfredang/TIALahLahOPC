@@ -205,6 +205,8 @@ struct WFConsentSheet: View {
 /// The Work area of the iPhone and iPad: give a task, the board when it is used, and the latest runs.
 /// The Mac has `WFTasksView`.
 struct WFWorkView: View {
+    /// Shown above the composer (the phone lists its workflows there).
+    var top: AnyView?
     @Environment(Workforce.self) private var workforce
     @State private var openRun: WFRunLink?
 
@@ -212,6 +214,7 @@ struct WFWorkView: View {
         let doc = workforce.store.doc
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
+                if let top { top }
                 if doc.members.isEmpty {
                     WFEmptyTeam()
                 } else {

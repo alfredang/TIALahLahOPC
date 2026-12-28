@@ -450,6 +450,10 @@ struct WFMember: Hashable, Sendable, Identifiable {
     var schedules: [WFSchedule] = []
     var webhooks: [WFWebhook] = []
     var contact = ""
+    /// When the agent last confirmed its onboarding (spec section 29). Left out of the file until it has.
+    var onboardedAt: Date?
+    /// What it answered then, cut to `WFOnboarding.noteLimit`. Left out of the file when empty.
+    var onboardingNote = ""
     var updatedAt = Date()
     var extra: [String: JSONValue] = [:]
 
@@ -480,6 +484,8 @@ struct WFMember: Hashable, Sendable, Identifiable {
         schedules = reader.array("schedules").map(WFSchedule.init(json:))
         webhooks = reader.array("webhooks").map(WFWebhook.init(json:))
         contact = reader.string("contact")
+        onboardedAt = reader.date("onboardedAt")
+        onboardingNote = reader.string("onboardingNote")
         updatedAt = reader.date("updatedAt") ?? Date(timeIntervalSince1970: 0)
         extra = reader.rest
     }
@@ -509,6 +515,8 @@ struct WFMember: Hashable, Sendable, Identifiable {
         object["schedules"] = .array(schedules.map(\.json))
         object["webhooks"] = .array(webhooks.map(\.json))
         object["contact"] = .string(contact)
+        if let onboardedAt { object["onboardedAt"] = .string(WFTime.string(onboardedAt)) }
+        if !onboardingNote.isEmpty { object["onboardingNote"] = .string(onboardingNote) }
         object["updatedAt"] = .string(WFTime.string(updatedAt))
         return .object(object)
     }
@@ -578,6 +586,8 @@ struct WFMember: Hashable, Sendable, Identifiable {
         var copy = self
         copy.id = UUID().uuidString.lowercased()
         copy.name = displayName + " copy"
+        copy.onboardedAt = nil
+        copy.onboardingNote = ""
         copy.schedules = schedules.map { var s = $0; s.id = UUID().uuidString.lowercased(); s.lastRunAt = nil; return s }
         copy.webhooks = webhooks.map { var w = $0; w.id = UUID().uuidString.lowercased(); return w }
         return copy

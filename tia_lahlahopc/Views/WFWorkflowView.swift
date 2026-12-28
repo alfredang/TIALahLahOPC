@@ -30,7 +30,8 @@ struct WFWorkflowView: View {
     var close: () -> Void
     @State private var tab = "workflow"
 
-    private enum Mark { case none, done, failed, now }
+    private typealias Mark = WFFlowMark
+    private typealias Box = WFFlowBox
 
     var body: some View {
         VStack(spacing: 0) {
@@ -46,7 +47,7 @@ struct WFWorkflowView: View {
                         Spacer(minLength: 0)
                         if tab == "workflow" { controls }
                     }
-                    if tab == "workflow" { flow } else {
+                    if tab == "workflow" { WFFlowBoxes(boxes: boxes) } else {
                         WFExecutionView(scope: WFRunScope(holds: job.holds,
                                                           empty: job.agent == nil ? "A program does this job, so there are no agent steps. Its runs are in Tasks ▸ Execution." : "This workflow has not run yet. Run now starts it.",
                                                           stop: job.stop))
@@ -72,15 +73,6 @@ struct WFWorkflowView: View {
                 .padding(.horizontal, 10).padding(.vertical, 4)
                 .background((job.enabled ? LL.ok : LL.muted).opacity(0.14), in: Capsule())
         }
-    }
-
-    private struct Box: Identifiable {
-        var id: Int
-        var title: String
-        var tag: String
-        var member: WFMember?
-        var points: [String]
-        var mark: Mark
     }
 
     /// The boxes with their marks after the last run.
@@ -113,11 +105,28 @@ struct WFWorkflowView: View {
         }
         return all
     }
+}
 
-    private var flow: some View {
-        let boxes = boxes
-        return VStack(alignment: .leading, spacing: 0) {
-            Text("AUTOMATIC FLOW").font(.ll(.caption, .bold)).foregroundStyle(LL.muted).padding(.bottom, 10)
+enum WFFlowMark { case none, done, failed, now }
+
+/// One box of a flow: a step with its points, who does it, and how it went.
+struct WFFlowBox: Identifiable {
+    var id: Int
+    var title: String
+    var tag: String
+    var member: WFMember?
+    var points: [String]
+    var mark: WFFlowMark
+}
+
+/// The boxes of a flow, one under the other, joined by dashed lines.
+struct WFFlowBoxes: View {
+    var boxes: [WFFlowBox]
+    var title = "AUTOMATIC FLOW"
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(title).font(.ll(.caption, .bold)).foregroundStyle(LL.muted).padding(.bottom, 10)
             ForEach(boxes) { box in
                 if box.id > 0 {
                     // The dashed line with a dot between two boxes.
@@ -136,7 +145,7 @@ struct WFWorkflowView: View {
         .accessibilityIdentifier("workflow.flow")
     }
 
-    private func tint(_ mark: Mark) -> Color {
+    private func tint(_ mark: WFFlowMark) -> Color {
         switch mark {
         case .done: LL.ok
         case .failed: LL.danger
@@ -145,7 +154,7 @@ struct WFWorkflowView: View {
         }
     }
 
-    private func card(_ box: Box) -> some View {
+    private func card(_ box: WFFlowBox) -> some View {
         let tint = tint(box.mark)
         return HStack(alignment: .top, spacing: 12) {
             ZStack {

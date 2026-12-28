@@ -139,6 +139,24 @@ final class WorkforceEngine {
         return id
     }
 
+    /// Takes an agent through its onboarding (spec section 29). It is Confirmed when its answer starts with the word.
+    @discardableResult
+    func onboard(_ member: WFMember) -> String {
+        let id = UUID().uuidString.lowercased()
+        let input = WFOnboarding.input(for: member, doc: store.doc)
+        tasks[id] = Task { [weak self] in
+            guard let self else { return }
+            let run = await self.run(member, input: input, origin: WFOnboarding.origin, runID: id)
+            if run.status == .succeeded, let note = WFOnboarding.confirmation(run.output), var fresh = self.store.doc.member(member.id) {
+                fresh.onboardedAt = self.now()
+                fresh.onboardingNote = note
+                try? self.store.save(fresh)
+            }
+            self.tasks[id] = nil
+        }
+        return id
+    }
+
     func stop(_ runID: String) { tasks[runID]?.cancel() }
     func isActive(_ runID: String) -> Bool { tasks[runID] != nil }
 
@@ -620,6 +638,7 @@ final class WorkforceEngine {
                 throw WFRunError.message("Agents are waiting for your agreement to send data to a model provider. Open Workforce ▸ Settings ▸ AI data notice.")
             }
             guard member.isAgent else { throw WFRunError.message("\(member.displayName) is a person, not an AI agent.") }
+            guard member.enabled else { throw WFRunError.message("\(member.displayName) is stopped. Set it to Active on the Agent page to give it work.") }
             let doc = store.doc
             let runner = member.runnerKind
             let external = externalRunners[runner].flatMap { $0.canRun(member) ? $0 : nil }

@@ -4,6 +4,10 @@ import UniformTypeIdentifiers
 /// Setup on the iPhone and iPad: everything on one page. The Mac has a Company, a Connectors and a
 /// Skills page of its own, and the rest in Settings (MacSettingsPane), made of the same sections.
 struct WFSetupView: View {
+    /// The phone has the company on its own page.
+    var showsCompany = true
+    /// Sections shown first.
+    var top: AnyView?
     @Environment(Workforce.self) private var workforce
     @State private var editingConnector: WFConnector?
     @State private var editingSkill: WFSkill?
@@ -15,12 +19,15 @@ struct WFSetupView: View {
         @Bindable var store = workforce.store
         Form {
             Group {
+                if let top { top }
+                if showsCompany {
                 Section {
                     WFCompanyFields()
                     WFCoordinatorPicker()
                     WFReviewToggle()
                 } header: { Text("Company") } footer: {
                     Text("Agents are told the company name, the mission, the vision and what you write about the business. The coordinator gets new work in Hub & Spoke and sorts new cards in Kanban.")
+                }
                 }
 
                 Section {

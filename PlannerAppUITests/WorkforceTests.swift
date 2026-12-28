@@ -15,6 +15,17 @@ final class WorkforceTests: XCTestCase {
         app.descendants(matching: .any).matching(identifier: id).firstMatch
     }
 
+    /// Opens a page: its tab, then its name in the bar at the top of that tab.
+    private func go(_ app: XCUIApplication, _ section: String, _ page: String? = nil) {
+        let inBar = app.buttons["tab.\(section.lowercased())"].firstMatch
+        XCTAssertTrue(inBar.waitForExistence(timeout: 10), "\(section) tab")
+        inBar.tap()
+        guard let page else { return }
+        let button = app.segmentedControls.matching(identifier: "section.areas").buttons[page].firstMatch
+        XCTAssertTrue(button.waitForExistence(timeout: 5), "\(page) in \(section)")
+        button.tap()
+    }
+
     private func text(_ app: XCUIApplication, containing part: String) -> XCUIElement {
         // Selectable text reports its words as the value, not the label.
         app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", part, part)).firstMatch
@@ -25,23 +36,21 @@ final class WorkforceTests: XCTestCase {
         let starter = element(app, "workforce.starter")
         XCTAssertTrue(starter.waitForExistence(timeout: 10))
         starter.tap()
-        // Home is the first area and carries the org chart.
+        // The app opens on CEO Update, which carries the org chart.
         XCTAssertTrue(element(app, "workforce.chart.You").waitForExistence(timeout: 5))
         XCTAssertTrue(element(app, "workforce.chart.Atlas").exists)
         XCTAssertEqual(element(app, "home.kpi.agents").label, "AI agents: 5")
 
-        let areas = app.segmentedControls["workforce.areas"]
-        XCTAssertFalse(areas.buttons["Org chart"].exists)
-        areas.buttons["Work"].tap()
+        go(app, "Project", "Work")
         XCTAssertTrue(element(app, "workforce.mode").waitForExistence(timeout: 5))
-        areas.buttons["Team"].tap()
+        go(app, "Workforce", "All")
         XCTAssertTrue(element(app, "workforce.member.Atlas").waitForExistence(timeout: 5))
         XCTAssertTrue(element(app, "workforce.member.Nova").exists)
         XCTAssertTrue(element(app, "workforce.member.Echo").exists)
         XCTAssertTrue(element(app, "workforce.member.You").exists)
         XCTAssertTrue(app.staticTexts["Coordinator"].exists)
 
-        areas.buttons["Home"].tap()
+        go(app, "Company", "CEO Update")
         XCTAssertTrue(element(app, "workforce.chart.You").waitForExistence(timeout: 5))
         XCTAssertTrue(element(app, "workforce.chart.Echo").exists)
     }
@@ -104,6 +113,10 @@ final class WorkforceTests: XCTestCase {
 
     func testRunsListOpensARun() {
         let app = launch(["-workforceDemo", "-workforceRuns"])
+        // Executions opens on the runs of workflows; a task given by hand is under All.
+        let scope = app.segmentedControls.matching(identifier: "executions.scope").buttons["All"].firstMatch
+        XCTAssertTrue(scope.waitForExistence(timeout: 10))
+        scope.tap()
         let run = text(app, containing: "Draft a one-page plan")
         XCTAssertTrue(run.waitForExistence(timeout: 10))
         run.tap()
@@ -179,7 +192,7 @@ final class WorkforceTests: XCTestCase {
         XCTAssertTrue(text(app, containing: "start on GPT-6.3 Astra").waitForExistence(timeout: 5))
 
         // A new agent starts on it.
-        app.segmentedControls["workforce.areas"].buttons["Team"].tap()
+        go(app, "Workforce", "All")
         let add = element(app, "workforce.addAgent")
         XCTAssertTrue(add.waitForExistence(timeout: 5))
         add.tap()
@@ -192,7 +205,6 @@ final class WorkforceTests: XCTestCase {
 
     func testUseTheDefaultModelForAllAgentsAsksFirst() {
         let app = launch(["-workforceDemo", "-workforceSetup"])
-        let areas = app.segmentedControls["workforce.areas"]
         scroll(app, to: "workforce.settings.default.provider").tap()
         app.buttons["DeepSeek"].tap()
         let apply = scroll(app, to: "workforce.settings.applyAll")
@@ -206,20 +218,20 @@ final class WorkforceTests: XCTestCase {
         if cancel.exists { cancel.tap() } else { app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.12)).tap() }
         XCTAssertTrue(question.waitForNonExistence(timeout: 5))
         XCTAssertFalse(element(app, "workforce.settings.applyAll.note").exists)
-        areas.buttons["Team"].tap()
+        go(app, "Workforce", "All")
         let atlas = element(app, "workforce.member.Atlas")
         XCTAssertTrue(atlas.waitForExistence(timeout: 5))
         XCTAssertTrue(atlas.label.contains("Haiku 5.5"), atlas.label)
 
         // With a yes, every AI agent moves and the person stays as they were.
-        areas.buttons["Settings"].tap()
+        go(app, "Settings")
         scroll(app, to: "workforce.settings.applyAll").tap()
         XCTAssertTrue(question.waitForExistence(timeout: 5))
         dialogButton(app, "workforce.settings.applyAll.confirm", title: "Change 5 AI agents").tap()
         let note = scroll(app, to: "workforce.settings.applyAll.note")
         XCTAssertTrue(note.waitForExistence(timeout: 5))
         XCTAssertEqual(note.label, "Changed 5 AI agents to DeepSeek V4.1 Flash (1214).")
-        areas.buttons["Team"].tap()
+        go(app, "Workforce", "All")
         XCTAssertTrue(atlas.waitForExistence(timeout: 5))
         for name in ["Atlas", "Oracle", "Nova", "Forge", "Echo"] {
             let row = element(app, "workforce.member.\(name)")

@@ -50,12 +50,20 @@ CloudKit sync with the Mac edition; Mac notes are in `../tia_lahlahopc/CLAUDE.md
   `SmartParser` (deterministic dates), `ReminderScheduler` + `TodayAlerts` (local
   notifications), `CalendarSync` (two-way EventKit sync with every ticked calendar, e.g. Google angchewhoe@ + angch@: each appointment is copied to all of them, events from any come into Planner; `CalendarAutoSync` runs it at launch, on `EKEventStoreChanged` and every 2 min; links by `calendarItemExternalIdentifier` in `calendarEventID` + a `Planner id:` line in each copy's notes + per-device `calendar.links`; per-device agreed-state in UserDefaults decides push vs pull; same-marker duplicate copies are removed; **classes are read-only**: `ClassEvent.isClass` (Models/ClassEvent.swift — mode tag, `WSQ - `, TGS code, Course Run ID, `Class:` line, TMS organiser) makes `write` refuse them, since classes, their events and Meets come only from AI-LMS-TMS / AI-MMS / Apps Script; keep it in step with `is_class` in Hermes `calendar-sync/dual_sync.py`), `CloudSyncStatus` (`syncNow`, last sync),
   `DuplicateAudit`, `ModelUndoSupport`, `SpeechRecognizer`, `WeekStart`.
-- UI (`Views/MainTabView.swift`): exactly four bottom tabs, **Workforce | Projects | Tasks |
-  Schedule** (`AppNavigator.Tab`; Workforce is the home page). Archive, Settings, Feedback and
-  About are sheets opened from `AppMoreMenu` (the ⋯ button on Workforce and Projects;
-  `AppNavigator.more`), each with a Done button. On iOS the Workforce areas are **Home | Work |
-  Team | Runs | Settings** (`WorkforceHomeView.Area.shown`; the Mac keeps Work, Team, Org chart,
-  Runs, Settings). Home is `WFHomeView` (`Views/WorkforceHomeDashboard.swift`, iOS only): three
+- UI (`Views/MainTabView.swift`): six bottom tabs, **Company | Workforce | Project | Schedules |
+  Workflows | Settings** (`AppNavigator.Section`). Six do not fit the system tab bar on an iPhone, so the
+  bar is the app's own (buttons `tab.<section>`; hidden while the keyboard is up; a section is built
+  when first opened and then kept). Each tab shows a segmented bar of its pages
+  (`AppNavigator.Tab`, drawn by `AppSectionView` in `Views/AppSections.swift`, iOS only):
+  Company = Profile, CEO Update, CEO Notes; Workforce = All, Humans, Agents, Teams; Project =
+  Projects, Tasks, Work (the composer); Schedules = Scheduled jobs, Calendar; Workflows = Workflows
+  (`WorkflowsPhoneView`: onboarding, then each scheduled job with next run and last result) and
+  Executions (`ExecutionsPhoneView`: runs of workflows, or All); Settings. The app opens on
+  CEO Update, and each tab remembers its page. `-openPage <page>` opens a page at launch.
+  Archive, Feedback and About are sheets opened from `AppMoreMenu` (`AppNavigator.more`), each
+  with a Done button. Agents show Active or Stopped and their onboarding state, and Workflows
+  lists Agent onboarding first (spec section 29). CEO Update is `WFHomeView`
+  (`Views/WorkforceHomeDashboard.swift`, iOS only): "From your agents" (`WFUpdate.all`), three
   KPI tiles (enabled AI agents, projects, open to-dos; they open Team, Projects, Tasks), the org
   chart (`WFOrgChartCard`), **Key reminders** (`KeyReminders.build`, on device, at most five
   lines, the owner's own items only) and **Key opportunities** (the newest synced report whose

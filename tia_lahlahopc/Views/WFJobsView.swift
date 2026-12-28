@@ -70,7 +70,9 @@ private struct WFTeamJobs: View {
     var body: some View {
         TimelineView(.periodic(from: .now, by: 30)) { timeline in
             let jobs = entries(now: timeline.date)
-            if let open = jobs.first(where: { $0.id == opened }) {
+            if opened == WFOnboarding.origin {
+                WFOnboardingView(close: { opened = nil })
+            } else if let open = jobs.first(where: { $0.id == opened }) {
                 WFWorkflowView(job: flow(open), close: { opened = nil })
             } else {
             ScrollView {
@@ -96,6 +98,7 @@ private struct WFTeamJobs: View {
                             Button("Review and agree") { asking = true }.llButton()
                         }
                     }
+                    onboardingRow
                     if jobs.isEmpty {
                         Text("No scheduled jobs yet. Try a morning brief: every day at 7:00, “List today's appointments and the three to-dos that matter most.”")
                             .foregroundStyle(LL.muted)
@@ -166,6 +169,31 @@ private struct WFTeamJobs: View {
     private func start(_ job: Job) {
         _ = workforce.engine.start(job.agent, input: job.schedule.prompt, origin: "schedule")
         MacCommands.shared.page = .work
+    }
+
+    /// The one workflow every company has: what each agent goes through before it works.
+    private var onboardingRow: some View {
+        let active = agents.filter(\.enabled), through = active.filter { workforce.onboarding($0) == .confirmed }.count
+        return Button { opened = WFOnboarding.origin } label: {
+            HStack(spacing: 10) {
+                LLDisc(icon: "book-open")
+                VStack(alignment: .leading, spacing: 1) {
+                    HStack(spacing: 7) {
+                        Text("Agent onboarding").font(.ll(size: 14, weight: .semibold)).foregroundStyle(LL.ink)
+                        LLTag("Every agent")
+                    }
+                    Text("Profile, Company Ontology, what you told all agents, role and team, then a confirmation").font(.ll(size: 12.5)).foregroundStyle(LL.muted).lineLimit(1)
+                }
+                Spacer(minLength: 0)
+                WFStatusPill(text: "\(through) of \(active.count) confirmed", color: !active.isEmpty && through == active.count ? LL.ok : LL.muted)
+                LLIcon("chevron-right", size: 14).foregroundStyle(LL.muted)
+            }
+            .padding(.leading, 12).padding(.trailing, 10).padding(.vertical, 8)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .llRows()
+        .accessibilityIdentifier("workforce.job.onboarding")
     }
 
     private func row(_ job: Job) -> some View {

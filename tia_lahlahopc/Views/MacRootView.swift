@@ -566,10 +566,14 @@ struct MacRootView: View {
                 categoryRow(.channels)
             }
             category("Schedules") {
-                ForEach(SidebarItem.schedules) { item in
-                    categoryRow(item, count: item == .jobs ? 0 : item == .calendar ? upcomingAppointmentCount
+                ForEach(SidebarItem.schedules.filter { $0 != .jobs }) { item in
+                    categoryRow(item, count: item == .calendar ? upcomingAppointmentCount
                                 : item == .archive ? archivedItems.count : count(for: item))
                 }
+            }
+            // The scheduled workflows and their executions have a part of their own, after Schedules.
+            category("Workflows") {
+                categoryRow(.jobs, count: 0)
             }
             if let projects = rootList(Self.projectsRoot) {
                 let tree = Array(treeRows(projects, in: allRows).dropFirst())

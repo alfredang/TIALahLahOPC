@@ -640,6 +640,26 @@ struct WorkforceTests {
             check(team.ontologyPage("nothing") == nil, "26: an unknown title finds nothing")
             equal((try? WorkforceDoc(json: team.json))?.ontology.first?.title, "Customers", "26: pages are read back")
 
+            // Section 29: onboarding, and an agent that is stopped.
+            if case .object(let fields) = agent.json { check(fields["onboardedAt"] == nil && fields["onboardingNote"] == nil, "29: an agent that was never onboarded has neither field") }
+            equal(WFOnboarding.state(agent, doc: team), .none, "29: not onboarded at first")
+            equal(WFOnboarding.confirmation("CONFIRMED\n- I keep reports to one page.\n- I never email a customer without a yes."), "- I keep reports to one page.\n- I never email a customer without a yes.", "29: the points after the word are the note")
+            equal(WFOnboarding.confirmation("**Confirmed.**\nI will ask first."), "I will ask first.", "29: the word in any case, with marks around it")
+            equal(WFOnboarding.confirmation("CONFIRMED: I will ask first."), "I will ask first.", "29: the word and the note on one line")
+            check(WFOnboarding.confirmation("I have read everything.") == nil && WFOnboarding.confirmation("") == nil, "29: an answer without the word confirms nothing")
+            let task = WFOnboarding.input(for: agent, doc: team)
+            check(task.contains("## Customers\n# Customers") && task.contains("the word CONFIRMED alone"), "29: the task holds every page and asks for the word")
+            equal(WFOnboarding.steps(team).map(\.title), ["Company Profile", "Company Ontology", "What the CEO told all agents", "Role and team", "Confirmation"], "29: the five boxes")
+            var joined = agent
+            joined.onboardedAt = team.ontology[0].updatedAt.addingTimeInterval(60); joined.onboardingNote = "I will ask first."
+            equal(WFOnboarding.state(joined, doc: team), .confirmed, "29: confirmed after the pages were last changed")
+            equal(WFOnboarding.state(joined, doc: team, running: true), .running, "29: running wins")
+            joined.onboardedAt = team.ontology[0].updatedAt.addingTimeInterval(-60)
+            equal(WFOnboarding.state(joined, doc: team), .stale, "29: a page changed since then")
+            equal(WFMember(json: joined.json).onboardingNote, "I will ask first.", "29: the note is read back")
+            check(joined.duplicate().onboardedAt == nil, "29: a copy starts without a confirmation")
+            check(WFUpdate.all([{ var run = WFRun(); run.origin = "onboarding"; run.status = .succeeded; run.output = "CONFIRMED"; return run }()]).isEmpty, "29: an onboarding is not a CEO Update")
+
             let page = "Write the report.\n\nSteps:\n1. Read the data. Use the table.\n   - Not the web.\n2) Pick three: the best ones.\n"
             equal(WFWorkflow.summary(page), "Write the report.", "27: the line under the title")
             equal(WFWorkflow.steps(page), [WFWorkflowStep(title: "Read the data", points: ["Use the table.", "Not the web."]), WFWorkflowStep(title: "Pick three", points: ["the best ones."])], "27: numbered lines are steps")

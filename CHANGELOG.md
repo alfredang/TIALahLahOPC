@@ -1,5 +1,18 @@
 # Changelog
 
+## [4.3] — 2026-12-29
+
+iPhone and iPad.
+
+- Six tabs: **Company**, **Workforce**, **Project**, **Schedules**, **Workflows** and **Settings**
+- **Company** holds Company Profile, CEO Update and CEO Notes. CEO Update lists what your agents report after their work, and CEO Notes is a board of coloured notes
+- **Workforce** shows everyone, or only Humans, Agents or Teams
+- Each agent shows **Active** in green or **Stopped** in red. Stop an agent, make it active again, or terminate it from its menu
+- **Workflows** lists every scheduled workflow with its next run and how its last run ended. Open one for its steps and its executions. **Executions** lists every run
+- **Agent onboarding**: an agent reads your company pages and answers Confirmed. Start it from Workflows
+- **Project** holds Projects, Tasks and Work, where you give the team a task
+- **Schedules** holds Scheduled jobs and the Calendar
+
 ## [Mac 4.6.0] — 2026-12-27
 
 Mac and Windows, the same app. iPhone, iPad and Android are unchanged.

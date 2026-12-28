@@ -174,11 +174,46 @@ struct WFHomeView: View {
                     remindersCard
                     opportunitiesCard
                 }
+                agentUpdates
             }
             .padding(18)
         }
         .sheet(isPresented: $showingConsent) { WFConsentSheet(onAgree: scan) }
         .navigationDestination(item: $openRun) { WFRunDetailView(runID: $0.id) }
+    }
+
+    // MARK: From the agents (spec section 23)
+
+    @ViewBuilder private var agentUpdates: some View {
+        let updates = Array(WFUpdate.all(workforce.store.runs).prefix(12))
+        VStack(alignment: .leading, spacing: 8) {
+            WFHeader("From your agents")
+            VStack(alignment: .leading, spacing: 0) {
+                if updates.isEmpty {
+                    Text("Nothing yet. An agent's answer appears here when it finishes a task or a scheduled report.")
+                        .font(.ll(.callout)).foregroundStyle(Theme.secondaryText)
+                        .frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 10)
+                }
+                ForEach(updates) { update in
+                    Button { openRun = WFRunLink(id: update.id) } label: {
+                        VStack(alignment: .leading, spacing: 3) {
+                            HStack {
+                                Text(update.name).font(.ll(.caption, .semibold)).foregroundStyle(update.failed ? Color.red : Theme.accent)
+                                Spacer()
+                                Text(update.at.formatted(date: .abbreviated, time: .shortened)).font(.ll(.caption2)).foregroundStyle(Theme.faintText)
+                            }
+                            Text(update.title).font(.ll(.callout, .semibold)).foregroundStyle(.primary).lineLimit(1)
+                            Text(update.summary).font(.ll(.caption)).foregroundStyle(Theme.secondaryText).lineLimit(3).multilineTextAlignment(.leading)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 10).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    if update.id != updates.last?.id { Divider() }
+                }
+            }
+            .cardSurface()
+        }
+        .accessibilityIdentifier("home.updates")
     }
 
     // MARK: KPIs

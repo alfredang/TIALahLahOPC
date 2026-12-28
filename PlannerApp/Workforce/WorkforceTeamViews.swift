@@ -9,6 +9,8 @@ import UniformTypeIdentifiers
 // MARK: Team list
 
 struct WFTeamView: View {
+    /// Only agents or only people; nil shows everyone.
+    var kind: WFMemberKind?
     @Environment(Workforce.self) private var workforce
     @State private var editing: WFMember?
     @State private var deleting: WFMember?
@@ -22,14 +24,19 @@ struct WFTeamView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 if doc.members.isEmpty { WFEmptyTeam() }
-                group("AI agents", doc.members.filter(\.isAgent))
-                group("People", doc.members.filter { !$0.isAgent })
+                if kind != .human { group("AI agents", doc.members.filter(\.isAgent)) }
+                if kind != .agent { group("People", doc.members.filter { !$0.isAgent }) }
                 HStack(spacing: 10) {
-                    Button { editing = newMember(.agent) } label: { Label("Add agent", systemImage: "plus") }
-                        .llButton(prominent: true)
-                        .accessibilityIdentifier("workforce.addAgent")
-                    Button { editing = newMember(.human) } label: { Label("Add person", systemImage: "person.badge.plus") }
-                        .llButton()
+                    if kind != .human {
+                        Button { editing = newMember(.agent) } label: { Label("Add agent", systemImage: "plus") }
+                            .llButton(prominent: true)
+                            .accessibilityIdentifier("workforce.addAgent")
+                    }
+                    if kind != .agent {
+                        Button { editing = newMember(.human) } label: { Label("Add person", systemImage: "person.badge.plus") }
+                            .llButton()
+                    }
+                    if kind != .human {
                     Menu {
                         ForEach(WFRoleTemplate.all) { template in
                             Button("\(template.title) (\(template.name))") { editing = workforce.store.add(template) }
@@ -38,6 +45,7 @@ struct WFTeamView: View {
                         .menuStyle(.borderlessButton)
                         .fixedSize()
                         .accessibilityIdentifier("workforce.addTemplate")
+                    }
                     #if os(macOS)
                     Button { importingAgents = true } label: { Label("Import Claude Code agents", systemImage: "square.and.arrow.down") }
                         .llButton()
@@ -52,7 +60,7 @@ struct WFTeamView: View {
         #endif
         .confirmationDialog("Remove \(deleting?.displayName ?? "this member")?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
                             titleVisibility: .visible, presenting: deleting) { member in
-            Button("Remove", role: .destructive) { workforce.store.deleteMember(member.id) }
+            Button(member.isAgent ? "Terminate" : "Remove", role: .destructive) { workforce.store.deleteMember(member.id) }
         } message: { member in
             let reports = doc.reports(of: member.id).count
             Text(reports == 0 ? "Their cards stay on the board without an assignee."
@@ -101,6 +109,21 @@ struct WFTeamView: View {
                             }
                         }
                         Text(subtitle(member)).font(.ll(.caption)).foregroundStyle(Theme.secondaryText).lineLimit(1)
+                        if member.isAgent {
+                            // Active in green, Stopped in red, and whether it went through its onboarding (spec section 29).
+                            let state = WFOnboarding.state(member, doc: doc, running: workforce.store.runs.contains { $0.origin == WFOnboarding.origin && $0.memberId == member.id && $0.status == .running })
+                            HStack(spacing: 6) {
+                                Text(member.enabled ? "Active" : "Stopped").font(.ll(.caption2, .semibold))
+                                    .foregroundStyle(member.enabled ? Color.green : Color.red)
+                                    .padding(.horizontal, 6).padding(.vertical, 2)
+                                    .background((member.enabled ? Color.green : Color.red).opacity(0.14), in: Capsule())
+                                Text(WFOnboarding.label(state)).font(.ll(.caption2, .semibold))
+                                    .foregroundStyle(state == .confirmed ? Color.green : Theme.secondaryText)
+                                    .padding(.horizontal, 6).padding(.vertical, 2)
+                                    .background((state == .confirmed ? Color.green : Theme.secondaryText).opacity(0.14), in: Capsule())
+                            }
+                            .accessibilityIdentifier("workforce.member.status.\(member.displayName)")
+                        }
                     }
                     Spacer(minLength: 0)
                 }
@@ -108,7 +131,7 @@ struct WFTeamView: View {
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("workforce.member.\(member.displayName)")
-            Toggle("Enabled", isOn: Binding(get: { member.enabled }, set: { on in
+            Toggle(member.isAgent ? "Active" : "Enabled", isOn: Binding(get: { member.enabled }, set: { on in
                 var changed = member
                 changed.enabled = on
                 try? workforce.store.save(changed)
@@ -119,9 +142,15 @@ struct WFTeamView: View {
                 Button("Duplicate") { try? workforce.store.save(member.duplicate()) }
                 if member.isAgent {
                     Button("Make coordinator") { workforce.store.setMeta { $0.coordinatorId = member.id } }
+                    Button(member.enabled ? "Stop" : "Make active") {
+                        var changed = member
+                        changed.enabled.toggle()
+                        try? workforce.store.save(changed)
+                    }
+                    Button(member.onboardedAt == nil ? "Onboard" : "Onboard again") { workforce.engine.onboard(member) }.disabled(!member.enabled)
                 }
                 Divider()
-                Button("Remove", role: .destructive) { deleting = member }
+                Button(member.isAgent ? "Terminate" : "Remove", role: .destructive) { deleting = member }
             } label: {
                 Image(systemName: "ellipsis.circle").foregroundStyle(Theme.secondaryText)
             }
@@ -445,7 +474,7 @@ struct WFMemberEditor: View {
                 .accessibilityIdentifier("workforce.member.group")
             }
             WFDepartmentField(department: $member.department)
-            Toggle("Enabled", isOn: $member.enabled)
+            Toggle(member.isAgent ? "Active" : "Enabled", isOn: $member.enabled)
             if !member.isAgent {
                 if !member.employment.isEmpty { LabeledContent("Employment", value: member.employment) }
             }

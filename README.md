@@ -26,7 +26,7 @@ Formerly LahLah OPC and Tertiary Planner. Your tasks, appointments and lists are
 
 | Platform | Get it | Source |
 |---|---|---|
-| iPhone / iPad | [App Store](https://apps.apple.com/app/id6785397240) (version 4.0; 4.2 is in App Review since 27 Dec 2026) | this repo (`PlannerApp/`) |
+| iPhone / iPad | [App Store](https://apps.apple.com/app/id6785397240) (version 4.2; 4.3 is in App Review since 29 Dec 2026) | this repo (`PlannerApp/`) |
 | Mac | [LahLah-OPC.dmg](https://github.com/alfredang/lahlahopc/releases/latest/download/LahLah-OPC.dmg): macOS 13 or newer, Apple silicon and Intel. Open it and drag the app onto **Applications** (signed and notarized). The same app as on Windows | [lahlahopc_windows](https://github.com/alfredang/lahlahopc_windows) |
 | Windows | [LahLah-OPC-Setup.exe](https://github.com/alfredang/lahlahopc_windows/releases/latest/download/LahLah-OPC-Setup.exe) (unsigned: Windows SmartScreen asks you to confirm) | [lahlahopc_windows](https://github.com/alfredang/lahlahopc_windows) |
 | Android | [Google Play](https://play.google.com/store/apps/details?id=com.tertiaryinfotech.tertiaryplannerapp) | [lahlahopc_android](https://github.com/alfredang/lahlahopc_android) |
@@ -81,20 +81,22 @@ The iPhone and iPad apps share one private iCloud database. A team moves between
    model.
 5. Give the coordinator a task, or add cards to the board.
 
-![LahLah OPC — org chart, team and work on iPhone](docs/workforce.png)
+![LahLah OPC on iPhone — CEO Update, Agents with their status, and Workflows](docs/workforce.png)
 
 ![LahLah OPC for Mac and Windows — the live team at work: one agent writes while the others wait or are done](docs/live-team.png)
 
 ## AI Workforce
 
-- 🏠 **Home page (iPhone and iPad)** — the app opens on **Workforce ▸ Home**: three numbers
-  (AI agents, projects, pending tasks; tap one to open it), your organisation chart, **Key
-  reminders** (overdue items, today's appointments, critical and high-priority to-dos and the
-  next seven days, worked out on your device) and **Key opportunities** (your team's latest
-  opportunity scan, with a button to ask the coordinator for a new one).
-- 🧭 **Four bottom tabs (iPhone and iPad)** — **Workforce**, **Projects**, **Tasks** and
-  **Schedule**. Archive, Settings, Feedback and About are in the ⋯ menu at the top of Workforce
-  and Projects.
+- 🧭 **Six bottom tabs (iPhone and iPad, from 4.3)** — **Company** (Company Profile, CEO Update, CEO Notes),
+  **Workforce** (All, Humans, Agents, Teams), **Project** (Projects, Tasks, Work), **Schedules**
+  (Scheduled jobs, Calendar), **Workflows** (every scheduled workflow with its steps, and Executions) and **Settings**. Archive, Feedback and About are in the ⋯ menu.
+- 🏠 **CEO Update (iPhone and iPad)** — the app opens here: what your agents reported after their work, three
+  numbers (AI agents, projects, pending tasks), your organisation chart, **Key reminders** (overdue items,
+  today's appointments, critical and high-priority to-dos and the next seven days, worked out on your device)
+  and **Key opportunities** (your team's latest opportunity scan, with a button to ask for a new one).
+- 🟢 **Active, Stopped and onboarding** — every agent shows **Active** (green) or **Stopped** (red). You can
+  stop an agent, make it active again or terminate it. **Agent onboarding** has the agent read your company
+  pages and answer Confirmed; it is the first row of the agentic workflows.
 - 🧑‍🤝‍🧑 **Team of agents and people** — the **Workforce** tab (Team & Agents on Mac) lists your AI
   agents and your people. On first use you choose how to start: people and AI agents, AI agents
   only, or a sample company.
@@ -425,8 +427,8 @@ scripts/test-*.swift                    — standalone regression tests (capture
 scripts/embed-samples.py                — writes the two sample companies into WorkforceSamples.swift
 scripts/icon/make_icon.swift            — draws the iOS + Mac app icons
 docs/WORKFORCE-SPEC.md                  — the workforce.json format shared by all four apps
-                                          (sections 25–28: CEO Notes board, Company Ontology, agentic
-                                          workflows, shared chat bots)
+                                          (sections 25–29: CEO Notes board, Company Ontology, agentic
+                                          workflows, shared chat bots, agent onboarding)
 CLAUDE.md                               — notes for Claude Code: commands, tests and the big picture
 ```
 
