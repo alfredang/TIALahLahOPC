@@ -164,17 +164,16 @@ private struct WFTeamJobs: View {
             let schedule = job.schedule
             return WFFlowJob(id: job.id, name: name(schedule), enabled: schedule.enabled, agent: job.agent, when: schedule.summary, next: job.next,
                              instructions: schedule.prompt, updated: nil,
-                             holds: { $0.origin == "schedule" && $0.memberId == job.agent.id && $0.input == schedule.prompt },
+                             holds: { $0.job == schedule.id || ($0.job == nil && $0.origin == "schedule" && $0.memberId == job.agent.id && $0.input == schedule.prompt) },
                              setEnabled: { on in var changed = schedule; changed.enabled = on; store.saveJob(changed, for: job.agent.id) },
-                             runNow: { if store.settings.consented { _ = workforce.engine.start(job.agent, input: schedule.prompt, origin: "schedule") } else { waiting = job; asking = true } },
+                             runNow: { if store.settings.consented { _ = workforce.engine.start(job.agent, input: schedule.prompt, origin: "schedule", job: schedule.id) } else { waiting = job; asking = true } },
                              edit: { editing = Editing(memberID: job.agent.id, schedule: schedule) })
         case .mac(let job, let next):
             let record = mac.records[job.id]
             return WFFlowJob(id: job.id, name: job.name, enabled: job.enabled, agent: store.doc.member(job.memberId), when: WFWorkflow.words(cron: job.cron), next: next,
                              instructions: mac.instructions(job), collects: job.before?.isEmpty == false, tellsPhone: job.tellsPhone == true, telling: job.telling,
-                             updated: mac.changed(job), running: mac.running.contains(job.id),
-                             program: job.memberId == nil ? (record?.lastRun != nil, record?.failed == true, record?.textAt != nil) : nil,
-                             programRuns: job.memberId == nil ? mac.entries.filter { $0.job == job.id } : [],
+                             updated: mac.changed(job), running: mac.running.contains(job.id), minutes: MacJobs.limit(job),
+                             programRuns: job.memberId == nil ? mac.entries.filter { $0.job == job.id } : nil, since: record?.lastRun,
                              holds: { job.memberId != nil && MacJobs.belongs($0, to: job) },
                              setEnabled: { on in var changed = job; changed.enabled = on; mac.save(changed) },
                              runNow: { if job.memberId == nil || store.settings.consented { mac.run(job) } else { asking = true } },
@@ -187,7 +186,7 @@ private struct WFTeamJobs: View {
     private func name(_ schedule: WFSchedule) -> String { schedule.name.isEmpty ? "Untitled job" : schedule.name }
 
     private func start(_ job: Job) {
-        _ = workforce.engine.start(job.agent, input: job.schedule.prompt, origin: "schedule")
+        _ = workforce.engine.start(job.agent, input: job.schedule.prompt, origin: "schedule", job: job.schedule.id)
         MacCommands.shared.page = .work
     }
 

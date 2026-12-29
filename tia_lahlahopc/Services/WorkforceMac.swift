@@ -754,6 +754,17 @@ extension WorkforceMacSupport {
                                                 ("Ten office subscriptions by 30 June", UUID(uuidString: "60A10000-0000-4000-8000-000000000002")!),
                                                 ("Weekend market stall that pays for itself by May", UUID(uuidString: "60A10000-0000-4000-8000-000000000003")!)]
 
+    /// The three steps of the sample workflow as an agent would report them, one every 20 seconds.
+    private static func sampleFlow(_ start: Date, _ reports: [String], notes: [String] = []) -> [WFFlowState] {
+        var flow = ["Read the inbox", "Check the calendar", "Write the alert"].map { WFFlowState(title: $0) }
+        for (index, status) in reports.enumerated() where !status.isEmpty {
+            let at = start.addingTimeInterval(Double(5 + index * 20))
+            _ = WFWorkflow.report(step: index + 1, status: "started", note: "", to: &flow, at: at)
+            if status != "started" { _ = WFWorkflow.report(step: index + 1, status: status, note: index < notes.count ? notes[index] : "", to: &flow, at: at.addingTimeInterval(18)) }
+        }
+        return flow
+    }
+
     func runSelfTestIfRequested() {
         NSLog("WF-SELFTEST demo=%d path=%@", Workforce.isDemo ? 1 : 0, UserDefaults.standard.string(forKey: "workforceSelfTest") ?? "none")
         // `-workforceStarterTeam YES` on sample data: the starter team, for pictures of the pages.
@@ -838,15 +849,29 @@ extension WorkforceMacSupport {
                 done.itemId = Self.sampleTasks["Courses"]?.uuidString
                 going.itemId = Self.sampleTasks["Sample Client One Pte Ltd"]?.uuidString
                 for one in [done, part, failed, going, waiting] { store.record(one) }
+                // One that failed and one that was stopped (spec section 40). With `-debugFlow running` one runs now.
+                var broken = run(agents[0], "Scheduled job: Email and calendar alerts", 25_200), halted = run(agents[0], "Scheduled job: Email and calendar alerts", 32_400)
+                (broken.origin, broken.job, broken.status, broken.error, broken.endedAt, broken.collected) = ("job", "sample-1", .failed, "The calendar did not answer in time.", broken.startedAt.addingTimeInterval(95), true)
+                broken.flow = Self.sampleFlow(broken.startedAt, ["done", "started"])
+                (halted.origin, halted.job, halted.status, halted.error, halted.endedAt, halted.collected) = ("jobnow", "sample-1", .failed, WFWorkflow.stopped, halted.startedAt.addingTimeInterval(41), true)
+                halted.flow = Self.sampleFlow(halted.startedAt, ["", "started"])
+                var samples = [halted, broken]
                 // Reports of a workflow, one for each topic of CEO Update and one that is only on its Execution (spec section 39).
                 for (ago, said) in [(3_600.0, "CEO: opportunity: An office at Raffles Place wants a weekly delivery for 40 people; send a price by Friday.\n**New lead:** an office at Raffles Place asks for a weekly delivery for 40 people. It wants a price by Friday."),
                                     (10_800, "CEO: schedule: Friday 15:00 has two meetings, the landlord's viewing and the supplier; move one.\nCEO: risk: The lease offer ends on Friday; decide before the viewing.\n**Clash on Friday:** the landlord's viewing and the supplier meeting are both at 15:00. The lease offer ends that day."),
                                     (90_000, "**New since the 12:00 run (sample)**\n\n1. **The oven supplier has not confirmed the delivery date.** ([Mail](https://example.com/#1))\n   - Asked twice.\n2. **A customer asks for an invoice.**\n\n**Coverage:** the inbox."),
                                     (18_000, "CEO: none\nTwelve newsletters and two receipts were filed.")] {
                     var report = run(agents[0], "Scheduled job: Email and calendar alerts\n\nRead the inbox.", ago)
-                    (report.origin, report.job, report.status, report.output, report.endedAt) = ("job", "sample-1", .succeeded, said, report.startedAt.addingTimeInterval(80))
-                    store.record(report)
+                    (report.origin, report.job, report.status, report.output, report.endedAt, report.collected) = ("job", "sample-1", .succeeded, said, report.startedAt.addingTimeInterval(80), true)
+                    report.flow = Self.sampleFlow(report.startedAt, ago == 18_000 ? ["done", "skipped", "done"] : ["done", "done", "done"], notes: ago == 18_000 ? ["Nothing but newsletters.", "No appointment in these two days."] : ["Two people wait for an answer."])
+                    report.steps = [WFRunStep(at: report.startedAt.addingTimeInterval(8), kind: .tool, title: "mail_search", detail: "Mail of the last two hours"), WFRunStep(at: report.startedAt.addingTimeInterval(30), kind: .tool, title: "calendar_list", detail: "Today and tomorrow")]
+                    samples.append(report)
                 }
+                var now = run(agents[0], "Scheduled job: Email and calendar alerts", 150)
+                (now.origin, now.job, now.collected) = ("jobnow", "sample-1", true)
+                now.flow = Self.sampleFlow(now.startedAt, ["done", "started"])
+                if UserDefaults.standard.string(forKey: "debugFlow") == "running" { samples.append(now) }
+                for one in samples.sorted(by: { $0.startedAt < $1.startedAt }) { store.record(one) }
             }
         }
         guard Workforce.isDemo, let path = UserDefaults.standard.string(forKey: "workforceSelfTest") else { return }

@@ -46,7 +46,7 @@ a command-line program, with no simulator. **The exact run line is the comment a
 ```bash
 # Workforce engine: prints "OK: N checks passed"
 xcrun swiftc -D DEBUG -parse-as-library \
-  PlannerApp/Workforce/Workforce{JSON,Models,Schedule,Providers,MCP,Store,Engine,Roster,Live,Samples,Teams,Goals,Assistant}.swift \
+  PlannerApp/Workforce/Workforce{JSON,Models,Schedule,Providers,MCP,Store,Engine,Roster,Live,Flow,Samples,Teams,Goals,Assistant}.swift \
   scripts/test-workforce.swift -o /tmp/lahlah-workforce-tests && /tmp/lahlah-workforce-tests
 ```
 

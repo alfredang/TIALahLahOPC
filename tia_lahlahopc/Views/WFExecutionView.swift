@@ -10,14 +10,13 @@ struct WFExecutionView: View {
     @State private var copied = false
     @State private var show = Show.all
     @State private var query = ""
-    @State private var pickedStep: String?
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var width: CGFloat = 1_000
 
-    private enum Show: String { case all, running, completed, failed, stopped }
+    private enum Show: String, CaseIterable { case all, running, completed, failed, stopped }
     /// Set on a workflow's Execution tab (spec section 27): only that job's runs show.
     var scope: WFRunScope?
     @State private var refreshed = false
-    private static let rows = 40
+    @State private var rows = 40
 
     private static let page = 200
 
@@ -26,7 +25,7 @@ struct WFExecutionView: View {
         var work = work
         #if DEBUG
         // `-debugExecOpen YES`: the newest task open, for a picture of its steps.
-        if work == nil, scope == nil, UserDefaults.standard.bool(forKey: "debugExecOpen") { work = Workforce.shared.store.topLevelRuns.first?.id }
+        if work == nil, UserDefaults.standard.bool(forKey: "debugExecOpen") { work = Workforce.shared.store.topLevelRuns.first { scope?.holds($0) ?? true }?.id }
         #endif
         _filter = State(initialValue: WFLogFilter(work: work))
     }
@@ -52,8 +51,8 @@ struct WFExecutionView: View {
             } }
             tasks
             if let scope {
-                if !workforce.store.topLevelRuns.contains(where: scope.holds) { Text(scope.empty).font(.ll(.callout)).foregroundStyle(LL.muted).padding(.vertical, 8) }
-                else if filter.work != nil { list(Array(lines.prefix(count))) }
+                if scope.programs == nil ? !workforce.store.topLevelRuns.contains(where: scope.holds) : scope.programs?.isEmpty == true && scope.since == nil { Text(scope.empty).font(.ll(.callout)).foregroundStyle(LL.muted).padding(.vertical, 8) }
+                else if filter.work != nil, scope.programs == nil { list(Array(lines.prefix(count))) }
             } else if lines.isEmpty {
                 Text(runs.isEmpty && extra.isEmpty ? "Nothing has run yet. Give the team a task above, and every step will show here." : "Nothing matches.")
                     .font(.ll(.callout)).foregroundStyle(LL.muted).padding(.vertical, 8)
@@ -67,193 +66,202 @@ struct WFExecutionView: View {
         .accessibilityIdentifier("workforce.execution")
     }
 
-    private static func stopped(_ run: WFRun) -> Bool { run.status == .failed && run.error.lowercased().contains("stopped") }
-    private func state(_ run: WFRun) -> Show { run.status == .running ? .running : Self.stopped(run) ? .stopped : run.status == .failed ? .failed : .completed }
+    /// One line of the table: a run of an agent, or one of a program (spec section 40).
+    private struct Row: Identifiable {
+        var id: String
+        var show: Show
+        var title: String
+        /// The first line of what it said, or why it failed.
+        var line = ""
+        var memberId: String?
+        var by: String
+        var from: Date
+        var to: Date?
+        /// What the search looks in.
+        var words: String
+        var run: WFRun?
+        var program: WFProgramRun?
+    }
 
-    /// Every task as a row of a table: its state, who took it, its times and its steps. A row opens to the steps as boxes.
-    @ViewBuilder private var tasks: some View {
-        let doc = workforce.store.doc, runs = workforce.store.runs
-        let all = workforce.store.topLevelRuns.filter { $0.origin != WorkforceEngine.reviewOrigin && (scope?.holds($0) ?? true) }
-        let word = query.trimmingCharacters(in: .whitespaces).lowercased()
-        let shown = all.filter { run in
-            (show == .all || state(run) == show) && (word.isEmpty || run.input.lowercased().contains(word) || run.memberName.lowercased().contains(word)
-                || run.startedAt.formatted(.dateTime.weekday().day().month().year().hour().minute()).lowercased().contains(word))
+    private static func state(_ run: WFRun) -> Show { run.status == .running ? .running : WFLive.isStopped(run) ? .stopped : run.status == .failed ? .failed : .completed }
+
+    /// A run of a workflow has the workflow's steps; a task has its hand-overs.
+    private static func ofJob(_ run: WFRun) -> Bool { run.job != nil || run.origin == "schedule" || MacJobs.isJob(run.origin) }
+
+    private static func stamp(_ date: Date) -> String {
+        date.formatted(.dateTime.day().month().year()) + "\n" + WFLive.clock(date)
+    }
+
+    private var all: [Row] {
+        let doc = workforce.store.doc
+        if let scope, let programs = scope.programs {
+            let now = scope.since.map { [Row(id: "now", show: .running, title: "RUN-NOW", by: "Program", from: $0, words: "")] } ?? []
+            return now + programs.map { run in
+                Row(id: run.id, show: run.failed ? .failed : .completed, title: WFLive.name(ofRun: run.id), line: WFUpdate.short(run.text, 120),
+                    by: "Program · \(WFLive.startedBy(run.byHand == true))", from: run.at, to: run.ended, words: run.text, program: run)
+            }
         }
+        return workforce.store.topLevelRuns.filter { $0.origin != WorkforceEngine.reviewOrigin && (scope?.holds($0) ?? true) }.map { run in
+            let said = run.status == .failed ? (WFLive.isStopped(run) ? "" : run.error) : WFLive.said(run)
+            return Row(id: run.id, show: Self.state(run), title: scope == nil ? WFLiveTeamView.short(run.input, 90) : WFLive.name(ofRun: run.id),
+                       line: scope == nil ? "" : WFUpdate.short(said.replacingOccurrences(of: "**", with: ""), 120), memberId: run.memberId,
+                       by: scope == nil || !Self.ofJob(run) ? Self.given(run, in: doc) : "\(doc.member(run.memberId)?.displayName ?? run.memberName) · \(WFLive.startedBy(run.origin == MacJobs.handOrigin))",
+                       from: run.startedAt, to: run.endedAt, words: "\(run.input) \(run.memberName) \(said)", run: run)
+        }
+    }
+
+    private func steps(_ row: Row) -> [WFExecStep] {
+        if let run = row.run { return Self.ofJob(run) ? WFLive.execution(run, in: workforce.store.runs) : WFLive.steps(run, in: workforce.store.runs) }
+        return WFLive.execution(row.program, since: row.from)
+    }
+
+    /// Every run as a row of a table: its state, who took it, its times and its steps. A row opens to the steps as boxes.
+    @ViewBuilder private var tasks: some View {
+        let all = all, word = query.trimmingCharacters(in: .whitespaces).lowercased()
+        let shown = all.filter { row in
+            (show == .all || row.show == show) && (word.isEmpty || "\(row.title) \(row.words) \(Self.stamp(row.from)) \(row.from.formatted(.dateTime.weekday(.wide).month(.wide)))".lowercased().contains(word))
+        }
+        let narrow = width < 860, slim = width < 640
         if !all.isEmpty {
-            HStack(spacing: 8) {
-                LLSegmented(options: [(Show.all, "All \(all.count)"), (.completed, "Completed \(all.filter { state($0) == .completed }.count)"),
-                                      (.running, "\(scope == nil ? "Running" : "Processing") \(all.filter { state($0) == .running }.count)"),
-                                      (.failed, "Failed \(all.filter { state($0) == .failed }.count)"), (.stopped, "Stopped \(all.filter { state($0) == .stopped }.count)")],
-                            selection: $show)
-                HStack(spacing: 6) {
-                    LLIcon("search", size: 13).foregroundStyle(LL.muted)
-                    TextField(scope == nil ? "Search tasks" : "Search by date, agent or task", text: $query).textFieldStyle(.plain).font(.ll(size: 13))
-                }
-                .padding(.horizontal, 10).frame(width: 240, height: 30)
-                .background(LL.panel, in: RoundedRectangle(cornerRadius: 9)).overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(LL.hairline))
-                Spacer(minLength: 0)
-                if scope != nil {
-                    // The table follows the runs by itself; this is for the owner who wants to be sure.
-                    Button(refreshed ? "Up to date" : "Refresh") { MacJobs.shared.fireDue(); refreshed = true }.llButton()
-                        .task(id: refreshed) { if refreshed { try? await Task.sleep(for: .seconds(2)); refreshed = false } }
-                }
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) { pills(all); search; Spacer(minLength: 0); refresh }
+                VStack(alignment: .leading, spacing: 8) { pills(all); HStack(spacing: 8) { search; Spacer(minLength: 0); refresh } }
             }
             VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: 12) {
-                    Text("Status").frame(width: scope == nil ? 92 : 150, alignment: .leading)
+                    Text("Status").frame(width: Self.status, alignment: .leading)
                     Text(scope == nil ? "Task" : "Execution").frame(maxWidth: .infinity, alignment: .leading)
-                    Text("Started").frame(width: 86, alignment: .leading)
-                    Text("Ended").frame(width: 60, alignment: .leading)
-                    Text("Duration").frame(width: 84, alignment: .leading)
-                    Text("Steps").frame(width: 210, alignment: .leading)
+                    if !slim {
+                        Text("Start time").frame(width: Self.time, alignment: .leading)
+                        Text("End time").frame(width: Self.time, alignment: .leading)
+                        Text("Duration").frame(width: Self.length, alignment: .leading)
+                    }
+                    if !narrow { Text("Steps").frame(width: Self.marks, alignment: .leading) }
                 }
-                .font(.ll(.caption, .semibold)).foregroundStyle(LL.muted).padding(.horizontal, 14).frame(height: 30)
-                if shown.isEmpty { Text("Nothing matches.").font(.ll(.callout)).foregroundStyle(LL.muted).padding(14) }
-                ForEach(Array(shown.prefix(Self.rows))) { run in
-                    let steps = WFLive.steps(run, in: runs), open = filter.work == run.id
+                .font(.ll(.caption, .semibold)).foregroundStyle(LL.muted).padding(.horizontal, 16).frame(height: 32)
+                if shown.isEmpty { Text("Nothing matches.").font(.ll(.callout)).foregroundStyle(LL.muted).padding(16) }
+                ForEach(shown.prefix(rows)) { row in
+                    let steps = steps(row), open = filter.work == row.id
                     Divider().overlay(LL.hairline)
-                    Button { (filter.work, pickedStep) = (open ? nil : run.id, nil) } label: { row(run, steps, doc).background(open ? LL.select : .clear).contentShape(Rectangle()) }
-                        .buttonStyle(.plain)
-                        .help(open ? "Close the steps" : "Show this task's steps and its log")
-                        .overlay(alignment: .leading) {
-                            if let scope, run.status == .running {
-                                Button("Stop") { scope.stop?() ?? workforce.engine.stop(run.id) }.llButton().controlSize(.small).padding(.leading, 104)
-                                    .accessibilityLabel("Stop this run")
-                            }
+                    Button { filter.work = open ? nil : row.id } label: {
+                        line(row, steps, open: open, narrow: narrow, slim: slim).background(open ? LL.select : .clear)
+                            .overlay(alignment: .leading) { Rectangle().fill(look(row.show).tint).frame(width: 4) }
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .help(open ? "Close the steps" : "Show the steps and the log")
+                    .overlay(alignment: .topLeading) {
+                        if scope != nil, row.show == .running {
+                            Button("Stop") { if let stop = scope?.stop { stop() } else if let run = row.run { workforce.engine.stop(run.id) } }.llButton().controlSize(.small)
+                                .padding(.leading, 16).padding(.top, 38)
+                                .accessibilityLabel("Stop this run")
                         }
-                    if open { boxes(steps, doc) }
+                    }
+                    if open { WFStepBoxes(steps: steps, task: row.run.map { !Self.ofJob($0) } ?? false) }
                 }
             }
-            .background(LL.panel, in: RoundedRectangle(cornerRadius: 12))
+            .background(LL.panel)
+            .clipShape(RoundedRectangle(cornerRadius: 12))
             .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(LL.hairline))
+            .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { width = $0 }
             .accessibilityIdentifier("workforce.execution.tasks")
+            if shown.count > rows { Button("Show more") { rows += 40 }.llButton() }
         }
     }
 
-    private static func tint(_ state: WFExecStep.State) -> Color {
-        switch state {
-        case .completed: LL.ok
-        case .failed: LL.danger
-        case .running: Color(red: 0.16, green: 0.4, blue: 0.85)
-        case .notReached: LL.muted
+    private static let status: CGFloat = 112, time: CGFloat = 92, length: CGFloat = 92, marks: CGFloat = 212
+
+    private func look(_ show: Show) -> WFStepLook {
+        switch show {
+        case .running: .of(.running, task: scope == nil)
+        case .failed: .of(.failed)
+        case .stopped: .of(.stopped)
+        case .completed, .all: .of(.completed)
         }
     }
 
-    private func row(_ run: WFRun, _ steps: [WFExecStep], _ doc: WorkforceDoc) -> some View {
-        let clock = Date.FormatStyle.dateTime.hour(.twoDigits(amPM: .omitted)).minute(.twoDigits)
-        let today = Calendar.current.isDateInToday(run.startedAt)
-        let kind: WFExecStep.State = run.status == .running ? .running : run.status == .failed ? .failed : .completed
-        let stopped = Self.stopped(run)
-        let name = scope == nil ? WFLiveTeamView.short(run.input, 90) : run.startedAt.formatted(.dateTime.weekday().day().month().year().hour().minute())
-        let by = scope == nil ? Self.given(run, in: doc) : "\(run.memberName) · Started by: \(run.origin == MacJobs.handOrigin ? "Run now" : "Schedule")"
-        return HStack(spacing: 12) {
-            Text(stopped ? "Stopped" : kind == .running ? (scope == nil ? "Running" : "Processing") : kind == .failed ? "Failed" : "Completed")
-                .font(.ll(.caption, .bold)).foregroundStyle(stopped ? LL.muted : Self.tint(kind))
-                .padding(.horizontal, 9).padding(.vertical, 3)
-                .background((stopped ? LL.muted : Self.tint(kind)).opacity(0.13), in: Capsule())
-                .frame(width: scope == nil ? 92 : 150, alignment: .leading)
-            VStack(alignment: .leading, spacing: 3) {
-                Text(name).font(.ll(size: 13, weight: .medium)).foregroundStyle(LL.ink).lineLimit(1)
-                HStack(spacing: 5) {
-                    if let member = doc.member(run.memberId) { WFAvatar(member: member, size: 16) }
-                    Text(by).font(.ll(.caption)).foregroundStyle(LL.muted).lineLimit(1)
+    /// The filters, each with the number of runs it holds.
+    private func pills(_ all: [Row]) -> some View {
+        HStack(spacing: 6) {
+            ForEach(Show.allCases, id: \.self) { one in
+                let on = show == one, count = one == .all ? all.count : all.filter { $0.show == one }.count
+                Button { show = one } label: {
+                    Text("\(one == .all ? "All" : look(one).label) (\(count))").font(.ll(size: 12.5, weight: .semibold)).foregroundStyle(on ? LL.onInk : LL.ink).fixedSize()
+                        .padding(.horizontal, 12).padding(.vertical, 6)
+                        .background(on ? LL.ink : LL.panel, in: Capsule())
+                        .overlay(Capsule().strokeBorder(on ? Color.clear : LL.hairlineStrong))
+                        .contentShape(Capsule())
                 }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(on ? .isSelected : [])
+            }
+        }
+    }
+
+    private var search: some View { LLSearchField(prompt: scope == nil ? "Search tasks" : "Search executions", text: $query) }
+
+    @ViewBuilder private var refresh: some View {
+        if scope != nil {
+            // The table follows the runs by itself; this is for the owner who wants to be sure.
+            Button(refreshed ? "Up to date" : "Refresh") { MacJobs.shared.fireDue(); refreshed = true }.llButton()
+                .task(id: refreshed) { if refreshed { try? await Task.sleep(for: .seconds(2)); refreshed = false } }
+        }
+    }
+
+    private func line(_ row: Row, _ steps: [WFExecStep], open: Bool, narrow: Bool, slim: Bool) -> some View {
+        let look = look(row.show), going = row.show == .running
+        return HStack(alignment: .top, spacing: 12) {
+            HStack(spacing: 6) {
+                Circle().fill(look.tint).frame(width: 7, height: 7)
+                Text(look.label).font(.ll(.caption, .bold)).foregroundStyle(look.tint)
+            }
+            .padding(.horizontal, 9).padding(.vertical, 4)
+            .background(look.tint.opacity(0.13), in: Capsule())
+            .frame(width: Self.status, alignment: .leading)
+            .frame(minHeight: going && scope != nil ? 56 : 0, alignment: .topLeading)
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 5) {
+                    Text(row.title).font(.ll(size: 13, weight: .semibold)).foregroundStyle(LL.ink).lineLimit(1)
+                    Image(systemName: open ? "chevron.up" : "chevron.down").font(.system(size: 9, weight: .bold)).foregroundStyle(LL.muted)
+                }
+                if !row.line.isEmpty { Text(row.line).font(.ll(size: 12.5)).foregroundStyle(row.show == .failed ? LL.danger : LL.ink).lineLimit(2).multilineTextAlignment(.leading) }
+                HStack(spacing: 5) {
+                    if let member = workforce.store.doc.member(row.memberId) { WFAvatar(member: member, size: 16) }
+                    Text(row.by).font(.ll(.caption)).foregroundStyle(LL.muted).lineLimit(1)
+                }
+                if slim {
+                    HStack(spacing: 4) {
+                        Text(Self.stamp(row.from).replacingOccurrences(of: "\n", with: " ") + (row.to.map { " to " + (Self.stamp($0).split(separator: "\n").last.map(String.init) ?? "") } ?? ", in progress") + " ·")
+                        length(row)
+                    }
+                    .font(.ll(.caption)).lineLimit(1)
+                }
+                if narrow { discs(steps) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            Text((today ? "" : run.startedAt.formatted(.dateTime.day().month()) + " ") + run.startedAt.formatted(clock)).frame(width: 86, alignment: .leading)
-            Text(run.endedAt.map { $0.formatted(clock) } ?? "…").frame(width: 60, alignment: .leading)
-            Text(WFLive.duration((run.endedAt ?? Date()).timeIntervalSince(run.startedAt))).frame(width: 84, alignment: .leading)
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(spacing: 3) {
-                    ForEach(steps.prefix(18)) { step in
-                        RoundedRectangle(cornerRadius: 2).fill(step.state == .notReached ? Color.clear : Self.tint(step.state))
-                            .overlay(RoundedRectangle(cornerRadius: 2).strokeBorder(Self.tint(step.state).opacity(step.state == .notReached ? 0.6 : 0), style: StrokeStyle(lineWidth: 1, dash: [2, 2])))
-                            .frame(width: 9, height: 9)
-                    }
-                }
-                Text(WFLive.standing(steps)).font(.ll(.caption)).foregroundStyle(steps.contains { $0.state == .failed } ? LL.danger : LL.muted).lineLimit(1)
+            if !slim {
+                Text(Self.stamp(row.from)).frame(width: Self.time, alignment: .leading)
+                Text(row.to.map(Self.stamp) ?? "In progress").foregroundStyle(row.to == nil ? look.tint : LL.muted).frame(width: Self.time, alignment: .leading)
+                length(row).frame(width: Self.length, alignment: .leading)
             }
-            .frame(width: 210, alignment: .leading)
+            if !narrow { discs(steps).frame(width: Self.marks, alignment: .leading) }
         }
-        .font(.ll(size: 12.5)).monospacedDigit().foregroundStyle(LL.muted).padding(.horizontal, 14).padding(.vertical, 8)
+        .font(.ll(size: 12.5)).monospacedDigit().foregroundStyle(LL.muted).multilineTextAlignment(.leading).padding(.horizontal, 16).padding(.vertical, 10)
     }
 
-    /// The steps as numbered boxes joined by arrows; a box opens what was asked and answered there.
-    private func boxes(_ steps: [WFExecStep], _ doc: WorkforceDoc) -> some View {
-        let clock = Date.FormatStyle.dateTime.hour(.twoDigits(amPM: .omitted)).minute(.twoDigits).second(.twoDigits)
-        let picked = steps.first { $0.id == pickedStep }
-        return VStack(alignment: .leading, spacing: 10) {
-            ScrollView(.horizontal, showsIndicators: true) {
-                HStack(alignment: .top, spacing: 6) {
-                    ForEach(Array(steps.enumerated()), id: \.element.id) { index, step in
-                        if index > 0 { Image(systemName: "arrow.right").font(.system(size: 12, weight: .semibold)).foregroundStyle(LL.muted).padding(.top, 34) }
-                        Button { pickedStep = pickedStep == step.id ? nil : step.id } label: { box(index + 1, step, doc, clock, picked: pickedStep == step.id) }
-                            .buttonStyle(.plain)
-                            .help("Show what was asked and answered at this step")
-                    }
-                }
-                .padding(.horizontal, 14).padding(.bottom, 10)
-            }
-            if let picked {
-                VStack(alignment: .leading, spacing: 8) {
-                    if !picked.asked.isEmpty { said("Asked", picked.asked) }
-                    if !picked.answered.isEmpty { said("Answered", picked.answered) }
-                    if picked.state == .failed, !picked.detail.isEmpty { said("Problem", picked.detail) }
-                }
-                .padding(.horizontal, 14)
-            }
-        }
-        .padding(.top, 10).padding(.bottom, 12)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(LL.select.opacity(0.45))
-    }
-
-    private func said(_ title: String, _ text: String) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(title).font(.ll(.caption, .bold)).foregroundStyle(title == "Problem" ? LL.danger : LL.muted)
-            Text(String(text.prefix(4_000))).font(.ll(size: 13)).foregroundStyle(title == "Problem" ? LL.danger : LL.ink).textSelection(.enabled)
-                .frame(maxWidth: .infinity, alignment: .leading)
+    @ViewBuilder private func length(_ row: Row) -> some View {
+        if let to = row.to { Text(WFLive.duration(to.timeIntervalSince(row.from))) } else {
+            TimelineView(.periodic(from: .now, by: 1)) { Text("\(WFLive.duration($0.date.timeIntervalSince(row.from))) so far") }
         }
     }
 
-    private func box(_ number: Int, _ step: WFExecStep, _ doc: WorkforceDoc, _ clock: Date.FormatStyle, picked: Bool) -> some View {
-        let tint = Self.tint(step.state), member = doc.member(step.memberId)
-        let label = switch step.state {
-        case .completed: "Completed"
-        case .failed: "Failed"
-        case .running: "Running"
-        case .notReached: "Not reached"
-        }
+    /// The steps as round marks, on as many lines as they need, and where the run stands.
+    private func discs(_ steps: [WFExecStep]) -> some View {
+        let tint = steps.contains { $0.state == .failed } ? LL.danger : steps.contains { $0.state == .stopped } ? WFStepLook.amber : steps.contains { $0.state == .running } ? WFStepLook.blue : LL.muted
         return VStack(alignment: .leading, spacing: 5) {
-            HStack(spacing: 6) {
-                Text("\(number)").font(.ll(.caption, .bold)).foregroundStyle(LL.muted)
-                Spacer(minLength: 0)
-                Group {
-                    switch step.state {
-                    case .completed: Image(systemName: "checkmark.circle.fill")
-                    case .failed: Image(systemName: "xmark.circle.fill")
-                    case .running: WFPulse(still: reduceMotion) { Image(systemName: "ellipsis.circle.fill") }
-                    case .notReached: Image(systemName: "circle.dashed")
-                    }
-                }
-                .font(.system(size: 14)).foregroundStyle(tint)
-                Text(label).font(.ll(.caption, .bold)).foregroundStyle(tint)
-            }
-            Text(step.title).font(.ll(size: 13, weight: .semibold)).foregroundStyle(LL.ink).lineLimit(2).multilineTextAlignment(.leading)
-            HStack(spacing: 5) {
-                if let member { WFAvatar(member: member, size: 18) }
-                Text(member?.displayName ?? "").font(.ll(.caption)).foregroundStyle(LL.muted).lineLimit(1)
-            }
-            Text(step.at.map { $0.formatted(clock) } ?? " ").font(.ll(.caption)).monospacedDigit().foregroundStyle(LL.muted)
-            if !step.detail.isEmpty {
-                Text(step.detail).font(.ll(.caption)).foregroundStyle(step.state == .failed ? LL.danger : LL.muted).lineLimit(2).multilineTextAlignment(.leading)
-            }
+            WFFlow(spacing: 4) { ForEach(steps) { WFStepDisc(state: $0.state) } }.accessibilityHidden(true)
+            Text(WFLive.standing(steps)).font(.ll(.caption, .semibold)).foregroundStyle(tint).lineLimit(2).multilineTextAlignment(.leading)
         }
-        .padding(10).frame(width: 178, alignment: .topLeading).frame(minHeight: 118, alignment: .topLeading)
-        .background(step.state == .notReached ? Color.clear : tint.opacity(0.07), in: RoundedRectangle(cornerRadius: 10))
-        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(tint.opacity(step.state == .notReached ? 0.55 : picked ? 1 : 0.5),
-                                                                 style: StrokeStyle(lineWidth: picked ? 2 : 1, dash: step.state == .notReached ? [4, 3] : [])))
-        .contentShape(Rectangle())
     }
 
     /// "Marketing · Muse": the team it was for and the agent that took it.
@@ -264,9 +272,8 @@ struct WFExecutionView: View {
 
     /// "Started 09:02 · Ended 09:07 · 4 min 38 s".
     static func times(_ run: WFRun, now: Date = Date()) -> String {
-        let clock = Date.FormatStyle.dateTime.hour(.twoDigits(amPM: .omitted)).minute(.twoDigits)
         let day = Calendar.current.isDateInToday(run.startedAt) ? "" : run.startedAt.formatted(.dateTime.day().month()) + " "
-        return "Started \(day)\(run.startedAt.formatted(clock)) · \(run.endedAt.map { "Ended \($0.formatted(clock))" } ?? "Running") · \(WFLive.duration((run.endedAt ?? now).timeIntervalSince(run.startedAt)))"
+        return "Started \(day)\(WFLive.clock(run.startedAt, seconds: false)) · \(run.endedAt.map { "Ended \(WFLive.clock($0, seconds: false))" } ?? "Running") · \(WFLive.duration((run.endedAt ?? now).timeIntervalSince(run.startedAt)))"
     }
 
     /// The tasks and jobs to pick from, the newest first.
@@ -298,7 +305,7 @@ struct WFExecutionView: View {
         return VStack(alignment: .leading, spacing: 0) {
             Button { if !open.insert(line.id).inserted { open.remove(line.id) } } label: {
                 HStack(alignment: .firstTextBaseline, spacing: 12) {
-                    Text(line.at.formatted(.dateTime.hour(.twoDigits(amPM: .omitted)).minute(.twoDigits).second(.twoDigits)))
+                    Text(WFLive.clock(line.at))
                         .monospacedDigit().foregroundStyle(LL.muted).frame(width: 62, alignment: .leading)
                     Text(workforce.store.doc.member(line.memberId)?.displayName ?? line.name).fontWeight(.semibold).lineLimit(1).frame(width: 90, alignment: .leading)
                     Text(line.kind.rawValue).foregroundStyle(tint(line.kind)).frame(width: 62, alignment: .leading)
@@ -372,4 +379,8 @@ struct WFRunScope {
     var empty = "This workflow has not run yet. Run now starts it."
     /// Stops the running one, when the job has its own way to stop.
     var stop: (() -> Void)?
+    /// The runs of a job that a program does alone, the newest first.
+    var programs: [WFProgramRun]?
+    /// When the program that runs now started.
+    var since: Date?
 }

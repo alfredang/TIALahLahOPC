@@ -445,6 +445,7 @@ struct FlowStepsPhoneView: View {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(step.title).font(.ll(.callout, .semibold))
                         ForEach(step.points, id: \.self) { Text("• \($0)").font(.ll(.caption)).foregroundStyle(Theme.secondaryText) }
+                        ForEach(step.decisions, id: \.question) { Text("• \($0.question) \($0.action)").font(.ll(.caption)).foregroundStyle(Theme.secondaryText) }
                     }
                     Spacer(minLength: 0)
                 }
@@ -521,13 +522,13 @@ struct WorkflowPhoneView: View {
                             .foregroundStyle(schedule.enabled && agent.enabled ? Color.green : Theme.secondaryText)
                         Spacer()
                         Button(schedule.enabled ? "Pause" : "Resume") { var changed = schedule; changed.enabled.toggle(); workforce.store.saveJob(changed, for: agent.id) }.llButton()
-                        Button("Run now") { _ = workforce.engine.start(agent, input: schedule.prompt, origin: "schedule") }
+                        Button("Run now") { _ = workforce.engine.start(agent, input: schedule.prompt, origin: "schedule", job: schedule.id) }
                             .llButton(prominent: true).disabled(!agent.enabled || !workforce.store.settings.consented)
                     }
                     FlowStepsPhoneView(steps: [WFWorkflowStep(title: "Trigger", points: [WFScheduleMath.nextRun(schedule, after: Date()).map { "Next run: \($0.formatted(date: .abbreviated, time: .shortened))" } ?? "No next run"])]
                                        + WFWorkflow.boxes(schedule.prompt, agent: agent.displayName)
                                        + [WFWorkflowStep(title: "Report to the CEO", points: ["The answer appears in CEO Update"])])
-                    let runs = workforce.store.topLevelRuns.filter { $0.origin == "schedule" && $0.memberId == agent.id && $0.input == schedule.prompt }.prefix(10)
+                    let runs = workforce.store.topLevelRuns.filter { $0.job == schedule.id || ($0.job == nil && $0.origin == "schedule" && $0.memberId == agent.id && $0.input == schedule.prompt) }.prefix(10)
                     if !runs.isEmpty {
                         WFHeader("Execution")
                         VStack(spacing: 0) {

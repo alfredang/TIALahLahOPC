@@ -348,7 +348,7 @@ struct WFFlowStep: Identifiable, Equatable {
 
 /// One box of a task's steps in the Executions table (spec section 22).
 struct WFExecStep: Identifiable, Equatable {
-    enum State: String { case completed, failed, running, notReached }
+    enum State: String { case completed, failed, running, stopped, skipped, notReported, notReached }
     var id: String
     var title: String
     /// Who did it.
@@ -365,6 +365,14 @@ struct WFExecStep: Identifiable, Equatable {
 struct WFWorkflowStep: Equatable {
     var title: String
     var points: [String] = []
+    /// The `If …, …` sentences of its text (spec section 40).
+    var decisions: [WFWorkflowDecision] = []
+}
+
+/// "If nothing waits, stop there." as a question and what is done on a yes.
+struct WFWorkflowDecision: Equatable {
+    var question: String
+    var action: String
 }
 
 enum WFWorkflow {
@@ -378,11 +386,12 @@ enum WFWorkflow {
         return rest.trimmingCharacters(in: .whitespaces)
     }
 
-    private static func point(_ text: String) -> String {
+    private static func bare(_ text: String) -> String {
         var text = text.trimmingCharacters(in: .whitespaces)
         while let first = text.first, "-*•".contains(first) { text = String(text.dropFirst()).trimmingCharacters(in: .whitespaces) }
-        return String(text.prefix(140))
+        return text
     }
+    private static func point(_ text: String) -> String { String(bare(text).prefix(140)) }
 
     /// Five cron fields in words, for the usual shapes; the fields themselves otherwise.
     static func words(cron: String) -> String {
@@ -414,21 +423,54 @@ enum WFWorkflow {
         return String(line[..<stop.upperBound].trimmingCharacters(in: .whitespaces).prefix(200))
     }
 
+    private static func capital(_ text: String) -> String { text.prefix(1).uppercased() + text.dropFirst() }
+
+    /// Where a title ends: the first full stop or colon with a space after it, or at the end of the line.
+    private static func titleEnd(_ text: String) -> String.Index? {
+        text.indices.first { index in
+            guard text[index] == "." || text[index] == ":" else { return false }
+            let next = text.index(after: index)
+            return next == text.endIndex || text[next] == " "
+        }
+    }
+
+    private static func sentences(_ text: String) -> [String] {
+        var all: [String] = [], now = ""
+        for character in text {
+            if character == " ", let last = now.last, ".!?".contains(last) { all.append(now); now = "" } else { now.append(character) }
+        }
+        return (all + [now]).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+    }
+
+    /// Adds a line of text to a step: its `If …, …` sentences as decisions, the rest as one point.
+    private static func add(_ line: String, to step: inout WFWorkflowStep, points limit: Int) {
+        var rest: [String] = []
+        for sentence in sentences(line) {
+            guard step.decisions.count < 2, sentence.lowercased().hasPrefix("if "), let comma = sentence.firstIndex(of: ",") else { rest.append(sentence); continue }
+            let question = sentence[..<comma].dropFirst(3).trimmingCharacters(in: .whitespaces)
+            let action = sentence[sentence.index(after: comma)...].trimmingCharacters(in: .whitespaces)
+            guard !question.isEmpty, !action.isEmpty else { rest.append(sentence); continue }
+            step.decisions.append(WFWorkflowDecision(question: capital(String(question.prefix(60))) + "?", action: capital(String(action.prefix(140)))))
+        }
+        let text = point(rest.joined(separator: " "))
+        if !text.isEmpty, step.points.count < limit { step.points.append(text) }
+    }
+
     /// The numbered lines as steps. Nil when the instructions have none.
     static func steps(_ instructions: String) -> [WFWorkflowStep]? {
         var steps: [WFWorkflowStep] = []
         for line in instructions.split(whereSeparator: \.isNewline) {
             if let text = numbered(line) {
-                let cut = text.firstIndex { $0 == "." || $0 == ":" }
-                let title = String(text[..<(cut ?? text.endIndex)].prefix(60))
-                let rest = cut.map { point(String(text[text.index(after: $0)...])) } ?? ""
-                steps.append(WFWorkflowStep(title: title, points: rest.isEmpty ? [] : [rest]))
+                let cut = titleEnd(text)
+                let title = text[..<(cut ?? text.endIndex)].replacingOccurrences(of: "`", with: "").replacingOccurrences(of: "**", with: "")
+                steps.append(WFWorkflowStep(title: String(title.trimmingCharacters(in: .whitespaces).prefix(60))))
+                if let cut { add(text[text.index(after: cut)...].trimmingCharacters(in: .whitespaces), to: &steps[steps.count - 1], points: 4) }
             } else if !steps.isEmpty {
-                let text = point(String(line))
+                let text = bare(String(line))
                 // A heading or an unindented line after the steps ends them.
                 if text.isEmpty { continue }
                 if line.first != " " && line.first != "\t" { break }
-                if steps[steps.count - 1].points.count < 4 { steps[steps.count - 1].points.append(text) }
+                add(text, to: &steps[steps.count - 1], points: 4)
             }
         }
         return steps.isEmpty ? nil : steps
@@ -437,8 +479,9 @@ enum WFWorkflow {
     /// The boxes of the agent's part: the steps, or one box with the first three lines.
     static func boxes(_ instructions: String, agent: String) -> [WFWorkflowStep] {
         if let steps = steps(instructions) { return steps }
-        let lines = instructions.split(whereSeparator: \.isNewline).map { point(String($0)) }.filter { !$0.isEmpty && !$0.hasPrefix("#") }
-        return [WFWorkflowStep(title: "\(agent) does the work", points: Array(lines.prefix(3)))]
+        var step = WFWorkflowStep(title: "\(agent) does the work")
+        for line in instructions.split(whereSeparator: \.isNewline).map({ bare(String($0)) }) where !line.isEmpty && !line.hasPrefix("#") { add(line, to: &step, points: 3) }
+        return [step]
     }
 }
 
@@ -607,9 +650,12 @@ enum WFLive {
 
     /// The line under the marks: where the task is, where it went wrong, or that it is done.
     static func standing(_ steps: [WFExecStep]) -> String {
-        if let failed = steps.first(where: { $0.state == .failed }) { return "Issue at: \(failed.title)" }
+        if let stopped = steps.first(where: { $0.state == .stopped }) { return "Stopped at: \(stopped.title)" }
+        let failed = steps.filter { $0.state == .failed }.map(\.title)
+        if !failed.isEmpty { return "Issue at: \(failed.joined(separator: ", "))" }
         if let running = steps.first(where: { $0.state == .running }) { return "Now at: \(running.title)" }
-        return "All steps done"
+        let silent = steps.filter { $0.state == .notReported }.count
+        return silent == 0 ? "All steps done" : "Done, \(silent) step\(silent == 1 ? "" : "s") not reported"
     }
 
     /// How the Live view draws the team of a task (spec section 22): a named team by the way it works, everyone as the org chart.
@@ -713,7 +759,7 @@ enum WFLive {
 
     static func duration(_ seconds: TimeInterval) -> String {
         let s = max(0, Int(seconds.rounded()))
-        return s < 60 ? "\(s) s" : "\(s / 60) min \(s % 60) s"
+        return s < 60 ? "\(s) s" : s < 3_600 ? "\(s / 60) min \(s % 60) s" : "\(s / 3_600) h \(s % 3_600 / 60) min"
     }
 
     /// Who stands on the floor. A small team is shown whole; a large one (a roster of staff) shows its

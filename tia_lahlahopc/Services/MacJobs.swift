@@ -254,8 +254,11 @@ final class MacJobs {
 
     private struct TooLong: Error {}
 
+    /// The longest a run of the job may take.
+    static func limit(_ job: MacJob) -> Int { job.minutes ?? (job.memberId == nil ? 10 : 60) }
+
     private func perform(_ job: MacJob) async {
-        let began = Date(), minutes = job.minutes ?? (job.memberId == nil ? 10 : 60)
+        let began = Date(), minutes = Self.limit(job)
         let work = Task { try await job.memberId == nil ? self.runProgram(job) : self.runAgent(job) }
         var ranOut = false
         let clock = Task {
@@ -352,7 +355,8 @@ final class MacJobs {
                                   minutes: job.minutes)
         let text = input
         let hand = byHand.contains(job.id)
-        let run = await Self.$access.withValue(access) { await engine.run(member, input: text, origin: hand ? Self.handOrigin : "job", project: job.projectId, job: job.id) }
+        let run = await Self.$access.withValue(access) { await engine.run(member, input: text, origin: hand ? Self.handOrigin : "job", project: job.projectId, job: job.id,
+                                                                                  workflow: instructions(job), collected: job.before?.isEmpty == false) }
         guard run.status == .succeeded else {
             if Task.isCancelled { throw CancellationError() }
             throw WFRunError.message(run.error)
@@ -468,10 +472,10 @@ final class MacJobs {
     /// Made-up jobs, for pictures with sample data.
     func showSample() {
         let first = Workforce.shared.store.doc.coordinator?.id ?? Workforce.shared.store.doc.members.first(where: \.isAgent)?.id
-        jobs = [MacJob(id: "sample-1", name: "Email and calendar alerts", enabled: true, cron: "0 */2 * * *", memberId: first, tellsPhone: true),
+        jobs = [MacJob(id: "sample-1", name: "Email and calendar alerts", enabled: true, cron: "0 */2 * * *", memberId: first, before: ["/usr/bin/true"], tellsPhone: true),
                 MacJob(id: "sample-2", name: "Calendar sync", enabled: true, cron: "*/5 * * * *", command: ["/usr/bin/true"], tellsPhone: true),
                 MacJob(id: "sample-3", name: "Monthly stock count", cron: "0 9 1 * *", memberId: first, note: "On hold since 1 November.")]
-        samplePages = ["sample-1": "Tell the CEO what needs an answer today.\n\n1. Read the inbox: only mail from the last two hours.\n   - Skip newsletters and receipts.\n2. Check the calendar: today and tomorrow.\n   - Look for clashes and meetings without a room.\n3. Write the alert: three lines at most.\n   - Say who is waiting and since when.\n",
+        samplePages = ["sample-1": "Tell the CEO what needs an answer today.\n\n1. Read the inbox: only mail from the last two hours.\n   - Skip newsletters and receipts.\n   - If someone asks for a price, look it up in the price list first.\n2. Check the calendar: today and tomorrow.\n   - Look for clashes and meetings without a room.\n3. Write the alert: three lines at most.\n   - Say who is waiting and since when.\n",
                        "sample-3": "Count the stock in the store room and list what runs low."]
         records = ["sample-1": Record(lastRun: Date().addingTimeInterval(-3_600), text: "Two suppliers wait for an answer.", textAt: Date()),
                    "sample-2": Record(lastRun: Date().addingTimeInterval(-120))]

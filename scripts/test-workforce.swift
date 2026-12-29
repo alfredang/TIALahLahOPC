@@ -1,7 +1,7 @@
 // Tests for the Workforce engine (docs/WORKFORCE-SPEC.md, section 10): schedules, the org chart,
 // the team file, iCloud merge, the model wire formats, the MCP client and the agent run loop,
 // against a scripted network. Nothing here calls a real provider.
-// Run: xcrun swiftc -D DEBUG -parse-as-library PlannerApp/Workforce/Workforce{JSON,Models,Schedule,Providers,MCP,Store,Engine,Roster,Live,Samples,Teams,Goals,Assistant}.swift scripts/test-workforce.swift -o /tmp/lahlah-workforce-tests && /tmp/lahlah-workforce-tests   (prints "OK: N checks passed")
+// Run: xcrun swiftc -D DEBUG -parse-as-library PlannerApp/Workforce/Workforce{JSON,Models,Schedule,Providers,MCP,Store,Engine,Roster,Live,Flow,Samples,Teams,Goals,Assistant}.swift scripts/test-workforce.swift -o /tmp/lahlah-workforce-tests && /tmp/lahlah-workforce-tests   (prints "OK: N checks passed")
 import Foundation
 
 /// A network that answers from a script and remembers what it was sent.
@@ -463,6 +463,125 @@ struct WorkforceTests {
         equal(door.opened, ["Tavily for Nova", "Blender for Nova"], "local: opened for the agent that runs")
         equal(runner.got.filter { $0.token.hasPrefix("t") }.map(\.connector.url), ["http://127.0.0.1:1/mcp", "http://127.0.0.1:1/mcp"], "local: the runner gets the address on this device")
         equal(door.closed, ["t1", "t2"], "local: closed when the run ends")
+    }
+
+    /// Spec section 40: the workflow's own steps in a run, and the flowchart.
+    @MainActor
+    static func workflowSteps() async {
+        equal(WFWorkflow.steps("1. Run make.py now. If nothing waits, answer [SILENT]. Then go on."),
+              [WFWorkflowStep(title: "Run make.py now", points: ["Then go on."], decisions: [WFWorkflowDecision(question: "Nothing waits?", action: "Answer [SILENT].")])], "40: a title keeps make.py whole, and If is a decision")
+        equal(WFWorkflow.boxes("Check the inbox.\nIf access fails, say so once.", agent: "Nova"),
+              [WFWorkflowStep(title: "Nova does the work", points: ["Check the inbox."], decisions: [WFWorkflowDecision(question: "Access fails?", action: "Say so once.")])], "40: decisions without numbered lines")
+        let many = WFWorkflow.steps("1. `date`. If a, b. If c, d. If e, f. If only it had no comma.")![0]
+        check(many.title == "date" && many.decisions.map(\.question) == ["A?", "C?"] && many.points == ["If e, f. If only it had no comma."], "40: at most two decisions, the rest are points: \(many)")
+
+        let start = Date(timeIntervalSince1970: 1_800_000_000)
+        func at(_ second: Double) -> Date { start.addingTimeInterval(second) }
+        var run = WFRun()
+        (run.memberId, run.memberName, run.origin, run.startedAt, run.job) = ("n", "Nova", "job", start, "j")
+        run.flow = ["A", "B", "C"].map { WFFlowState(title: $0) }
+        func states(_ run: WFRun) -> [WFExecStep.State] { WFLive.execution(run, in: [run]).map(\.state) }
+        func ended(_ run: WFRun, _ status: WFRun.Status, output: String = "", error: String = "") -> WFRun {
+            var run = run
+            (run.status, run.output, run.error, run.endedAt) = (status, output, error, at(90))
+            return run
+        }
+        let quiet = run
+        equal(states(quiet), [.completed, .running, .notReached, .notReached, .notReached], "40: nothing reported, running")
+        equal(states(ended(quiet, .failed, error: "No key")), [.completed, .failed, .notReached, .notReached, .notReached], "40: nothing reported, failed")
+        equal(WFLive.execution(ended(quiet, .failed, error: "No key"), in: [])[1].detail, "No key", "40: the error is on the step")
+        equal(states(ended(quiet, .succeeded, output: "Yes.")), [.completed, .notReported, .notReported, .notReported, .completed], "40: nothing reported, succeeded")
+        check(WFWorkflow.report(step: 1, status: "", note: "", to: &run.flow!, at: at(1)) == "Step 1 started: A", "40: started is the default")
+        _ = WFWorkflow.report(step: 3, status: "started", note: "", to: &run.flow!, at: at(20))
+        check(run.flow!.map(\.state) == [.done, .waiting, .running] && run.flow![0].endedAt == at(20), "40: the next step ends the one before it")
+        equal(states(run), [.completed, .completed, .notReported, .running, .notReached], "40: A and C reported, running")
+        equal(WFLive.standing(WFLive.execution(run, in: [])), "Now at: C", "40: now at")
+        equal(WFLive.standing(WFLive.execution(ended(run, .failed, error: "No network"), in: [])), "Issue at: C", "40: issue at")
+        equal(WFLive.standing(WFLive.execution(ended(run, .failed, error: "Stopped."), in: [])), "Stopped at: C", "40: stopped at")
+        check(states(ended(run, .succeeded, output: "Yes."))[3] == .completed && WFLive.standing(WFLive.execution(ended(run, .succeeded, output: "Yes."), in: [])) == "Done, 1 step not reported", "40: succeeded with one silent step")
+        let before = run.flow
+        check(WFWorkflow.report(step: 4, status: "done", note: "", to: &run.flow!, at: at(30)) == nil && WFWorkflow.report(step: 0, status: "", note: "", to: &run.flow!, at: at(30)) == nil && run.flow == before, "40: a number outside the list changes nothing")
+
+        run.flow = ["A", "B", "C"].map { WFFlowState(title: $0) }
+        _ = WFWorkflow.report(step: 1, status: "started", note: "", to: &run.flow!, at: at(1))
+        _ = WFWorkflow.report(step: 2, status: "skipped", note: "Nothing waits", to: &run.flow!, at: at(10))
+        _ = WFWorkflow.report(step: 3, status: "started", note: "", to: &run.flow!, at: at(11))
+        run.steps = [WFRunStep(at: at(2), kind: .tool, title: "search", detail: "x"), WFRunStep(at: at(12), kind: .tool, title: "write", detail: "y")]
+        let silent = WFLive.execution(ended(run, .succeeded, output: "[SILENT]"), in: [])
+        equal(silent.map(\.state), [.completed, .completed, .skipped, .completed, .skipped], "40: a skipped step and nothing to tell")
+        equal(WFLive.standing(silent), "All steps done", "40: all steps done")
+        equal(silent.map(\.detail), ["Started by: Schedule", "1 tool: search", "Nothing waits", "1 tool: write", "Nothing to tell"], "40: the tools of each step's own time")
+        for step in 1...3 { _ = WFWorkflow.report(step: step, status: "done", note: "", to: &run.flow!, at: at(40)) }
+        equal(states(run), [.completed, .completed, .completed, .completed, .running], "40: all reported, it writes the report")
+        var old = ended(quiet, .succeeded, output: "Yes.")
+        old.flow = nil
+        equal(WFLive.execution(old, in: []).map(\.title), ["Trigger", "Nova does the work", "Report to the CEO"], "40: a run from before")
+        check(WFLive.execution(old, in: [])[1].state == .completed, "40: one step is as the run is")
+        check((try? JSONDecoder().decode(WFRun.self, from: JSONEncoder().encode(run)))?.flow == run.flow, "40: the steps are kept with the run")
+        equal([WFLive.duration(45), WFLive.duration(278), WFLive.duration(22_500)], ["45 s", "4 min 38 s", "6 h 15 min"], "40: durations")
+        equal([WFLive.clock(start, zone: .gmt), WFLive.clock(at(12 * 3600), seconds: false, zone: .gmt)], ["08:00:00", "20:00"], "40: times are 24 hours")
+        equal(WFLive.brief("**New lead:** run `make.py`\nnow"), "New lead: run make.py now", "40: the box of the report has no Markdown marks")
+        let program = WFProgramRun(id: "p", job: "j", at: start, seconds: 3, failed: true, text: "Down.")
+        equal([WFLive.execution(program).map(\.state), WFLive.execution(nil, since: start).map(\.state)], [[.completed, .failed, .notReached], [.completed, .running, .notReached]], "40: a program's run")
+
+        // The flowchart.
+        let facts = WFFlowFacts(agent: (id: "n", name: "Nova"), trigger: ["Every day at 7:00"], instructions: "1. A. If x, y.\n2. B\n3. C", collects: true, report: ["The answer appears in CEO Update"])
+        let chart = WFWorkflow.chart(facts)
+        equal(chart.map(\.title), ["Trigger", "Ready to start?", "Collect", "A", "X?", "B", "C", "Finished?", "Anything to tell?", "Report to the CEO"], "40: the flow in order")
+        equal(chart.compactMap(\.branch).map { "\($0.label) \($0.isAlert)" }, ["No true", "Yes false", "No true", "No false"], "40: the other ways out")
+        equal(chart.compactMap(\.onward), ["Yes", "No", "Yes", "Yes"], "40: the way down is the other answer")
+        check(chart.allSatisfy { $0.mark == .none && $0.branch?.taken != true }, "40: no marks before the first run")
+        var three = quiet
+        three.collected = true
+        _ = WFWorkflow.report(step: 1, status: "", note: "", to: &three.flow!, at: at(1))
+        _ = WFWorkflow.report(step: 2, status: "", note: "", to: &three.flow!, at: at(2))
+        equal(WFWorkflow.chart(facts, last: WFLive.execution(three, in: [])).map(\.mark), [.done, .done, .done, .done, .done, .now, .none, .none, .none, .none], "40: marks while it runs")
+        let failed = WFWorkflow.chart(facts, last: WFLive.execution(ended(three, .failed, error: "No key"), in: []))
+        check(failed.map(\.mark) == [.done, .done, .done, .done, .done, .failed, .none, .failed, .none, .none] && failed[7].branch!.taken && !failed[8].branch!.taken, "40: marks after a failure")
+        let none = WFWorkflow.chart(facts, last: WFLive.execution(ended(three, .succeeded, output: "[SILENT]"), in: []))
+        check(none[8].branch!.taken && none[9].mark == .none, "40: nothing to tell goes to the right")
+        let changed = WFWorkflow.chart(WFFlowFacts(agent: (id: "n", name: "Nova"), trigger: [], instructions: "1. New\n2. Newer", report: []), last: WFLive.execution(ended(three, .failed, error: "No key"), in: []))
+        equal(changed[2...3].map(\.mark), [.failed, .none], "40: other steps than the last run's carry the marks of section 27")
+        equal(WFWorkflow.chart(WFFlowFacts(trigger: [], report: []), last: WFLive.execution(program)).map(\.title), ["Trigger", "Run the program", "Finished?", "Anything to tell?", "Report to the CEO"], "40: a program's flow")
+
+        // The engine: the tool is there for a job with steps, and a report is not a tool call.
+        final class Stepper: WFExternalRunner {
+            var tools: [String] = [], system = "", wrong = ""
+            func canRun(_ member: WFMember) -> Bool { true }
+            func run(member: WFMember, system: String, input: String, tools: [WFToolSpec], connectors: [(connector: WFConnector, token: String)],
+                     callTool: @escaping @MainActor (WFToolCall) async -> WFToolResult, onStep: @escaping @MainActor (String, String) -> Void) async throws -> String {
+                (self.tools, self.system) = (tools.map(\.name), system)
+                _ = await callTool(WFToolCall(id: "1", name: "workflow_step", input: ["step": 1]))
+                _ = await callTool(WFToolCall(id: "2", name: "workflow_step", input: ["step": 2, "note": "Halfway"]))
+                wrong = await callTool(WFToolCall(id: "3", name: "workflow_step", input: ["step": 9])).text
+                return "Done."
+            }
+        }
+        let store = makeStore()
+        store.settings.consented = true
+        var nova = store.doc.members.first { $0.name == "Nova" }!
+        nova.runner = "claude-code"
+        let engine = WorkforceEngine(store: store, http: FakeHTTP()), stepper = Stepper()
+        engine.externalRunners = [.claudeCode: stepper]
+        let real = await engine.run(nova, input: "Scheduled job: X\n\n1. Read\n2. Write\n\n## Found\n1. Not a step", origin: "job", job: "j", workflow: "1. Read\n2. Write", collected: true)
+        check(real.flow?.map(\.state) == [.done, .running] && real.flow?[1].note == "Halfway" && real.collected == true, "40: the run keeps what was reported")
+        check(stepper.tools.contains("workflow_step") && stepper.system.contains("1. Read\n2. Write\nCall workflow_step"), "40: the tool and the prompt")
+        check(stepper.wrong == "There is no step 9. This job has 2 steps.", "40: a wrong number: \(stepper.wrong)")
+        check(real.steps.map(\.title) == ["Step 1 started: Read", "Step 2 started: Write"] && real.steps.allSatisfy { $0.kind == .note }, "40: a report is a note")
+        let plain = await engine.run(nova, input: "1. Read\n2. Write", origin: "task")
+        check(plain.flow == nil && !stepper.tools.contains("workflow_step"), "40: a task has no steps to report")
+
+        // Turns that only report do not use up the model calls, up to twice the number of steps.
+        nova.runner = ""
+        nova.model.provider = WFProvider.anthropic.rawValue
+        store.secrets.setSecret("k", for: WFSecretKey.provider(.anthropic))
+        let http = FakeHTTP(), api = WorkforceEngine(store: store, http: http)
+        http.handler = { _, _ in
+            let content: JSONValue = [["type": "tool_use", "id": "t", "name": "workflow_step", "input": ["step": 1]]]
+            return FakeHTTP.Answer(body: (["stop_reason": "tool_use", "content": content] as JSONValue).text())
+        }
+        _ = await api.run(nova, input: "1. Read\n2. Write", origin: "schedule", job: "j")
+        equal(http.requests.count, WorkforceEngine.maxModelCalls + 4, "40: reports are free up to a limit")
     }
 
     /// 4.6: groups, scheduled jobs in one list, and agents on a subscription.
@@ -1122,6 +1241,7 @@ struct WorkforceTests {
         await version41()
         await version42()
         await version46()
+        await workflowSteps()
         await version48()
         await localConnectors()
         await teams()

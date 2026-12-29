@@ -1124,6 +1124,8 @@ its policies say. It is the onboarding of every agent: each one knows which page
 
 ## 27. Agentic workflows: a scheduled job as a flow, and its executions
 
+Section 40 changes how both tabs are drawn, and lets a run record its steps.
+
 Every scheduled job is a workflow. The Schedules page lists the jobs as **Agentic workflows**; opening one shows two tabs.
 
 ### Workflow
@@ -1634,3 +1636,87 @@ assistant keeps that app's own chat (its model menu, access and terminal view), 
 - `**CEO: Schedule, risk**`, an empty line, `Two classes clash.` has the topics risk and schedule and the text `Two classes clash.`
 - `CEO: none`, `All went well.` is no entry; `CEO: risk of rain`, `Take care.` is a report of two lines without a label.
 - "Daily opportunity brief" is an opportunity, "Morning Brief" a schedule, "YouTube release slot" and "Email and calendar alerts" have no topic.
+
+## 40. A workflow as a flowchart, and executions with the workflow's own steps
+
+Both tabs of an agentic workflow (section 27) show the work the way the CEO wrote it down: its own steps, by name.
+
+### The steps of the instructions
+Section 27 finds the steps. Two changes:
+- A title ends at the first full stop or colon that has a space after it or ends the line, so `make.py` stays whole. The marks
+  `` ` `` and `**` are taken out of a title.
+- **Decisions.** A sentence in the text of a step (not in its title) that starts with `If` and has a comma is a decision, not a
+  point. The question is what stands between `If` and the first comma, with a capital and a question mark, at most 60
+  characters; what is done is the rest, with a capital, at most 140. A step has at most 2 decisions; a third stays a point.
+  Instructions without numbered lines are one step, and its decisions come from all the lines.
+
+### What a run records
+- A run of a job keeps the steps as they were when it started: `run.flow`, a list of `title`, `state` (`waiting`, `running`,
+  `done`, `skipped`, `failed`), `startedAt`, `endedAt` and `note`. It is kept on the device with the run, not in the team file. Runs of
+  every scheduled job have `run.job`.
+- With 2 steps or more the first agent of the run gets the tool `workflow_step`: `step` (from 1), `status` (`started`, the default,
+  `done`, `skipped` or `failed`) and `note` (one sentence). Its system prompt ends with:
+
+  ```
+  ## The steps of this job
+  The CEO follows this job as a workflow with these steps:
+  1. <title>
+  2. <title>
+  Call workflow_step with the number of a step when you begin it, together with your first tool call of that step when you can. That marks the step before it as done. Call it with the status skipped when a step is not needed, and with the status failed and a short note when a step could not be done; then go on as the instructions say. Use the numbers of this list. Say nothing about it in your answer.
+  ```
+- `started` ends the step that was running as `done`. A number outside the list gets `There is no step <n>. This job has <count>
+  steps.` as an error and changes nothing.
+- A report is a note of the run (`Step 2 started: <title>`), not a tool call. A model turn with nothing but reports does not
+  count towards the limit of model calls, up to twice the number of steps.
+
+### Execution
+The steps of a run of a job are **Trigger**, **Collect** (when a program ran first), the steps of `run.flow`, and **Report to the CEO**.
+- **States**: Completed (green, a tick), Processing (blue, three dots), Failed (red, a cross), Stopped (amber, a square), Not
+  needed (grey, a dash), Not reported (grey, a question mark), Not reached (a dashed or empty outline). The app never
+  shows a step as done that it has no word of.
+- **Where the run is**: the step that is running, else the first step after the last one reported, else Report to the CEO. While
+  the run runs that step is Processing; when the run failed it is Failed, with the error; when it was stopped it is Stopped.
+  A step before it without a report is Not reported; a step after it is Not reached.
+- **A run that succeeded**: the step that was running is Completed; a step without a report is Not reported. A workflow with one step
+  needs no report: it is as the run is.
+- **Report to the CEO** is Completed when the run said something, Not needed when it had nothing to tell. Its box shows the first
+  90 characters of what it said, without `**` and `` ` ``.
+- The detail of a step: its note, whom the agent asked in that time, and the tools used in that time.
+- The line under the marks: `Stopped at: <step>`, else `Issue at: <every failed step>`, else `Now at: <step>`, else `Done, <n> steps not reported`,
+  else `All steps done`.
+- A run from before this section has no `flow`: it shows Trigger, `<agent> does the work` and Report to the CEO.
+- A run of a program alone has Trigger, Run the program and Report to the CEO, in the same table.
+
+The table: filters as pills (`All (12)`), search, Refresh. Each row has a coloured edge, its status with a dot, **Stop** under it while it runs;
+the name `RUN-` and the first 6 characters of the run's id in capitals, the first line of what it said, the agent and `Started by: Schedule` or
+`Started by: Run now`; the start and the end with date and seconds, in 24 hours (`In progress`); the duration (`so far` while it runs); round marks for the
+steps, and the line. A row opens to the steps as numbered boxes that wrap over the lines, joined by arrows.
+- **Durations** everywhere: `45 s`, `4 min 38 s`, and from one hour `6 h 15 min`.
+
+### Workflow: the flowchart
+Two columns: **Automatic flow** at the left, and at the right the other ways it can go. A box has a title, its tag and its points;
+Trigger has a dashed edge and a clock. A decision is a diamond with a question. One answer goes on down; the other goes along a line with an
+arrow to a card at the right. An alert card is red and numbered `E1`, `E2` and so on from the top; any other card is grey. On a narrow
+page the card is under its diamond. The flow, in order:
+1. **Trigger**.
+2. Decision **Ready to start?** No, an alert: `It does not start`. Left out for a job that a program does alone.
+3. **Collect**, when a program runs first.
+4. Every step of the instructions, each followed by its decisions. Yes goes to the card with what is done; No goes on down.
+5. Decision **Finished?** No, an alert: `The run failed`, with where the CEO sees it.
+6. Decision **Anything to tell?** No, a grey card: `It ends quietly`.
+7. **Report to the CEO**.
+- The marks of the last run are those of its execution. When the instructions changed since, the steps carry the marks of section 27.
+- The line above a box is dashed, with a dot that travels along it, when the run got past the box before it; else it is a plain line. The card of a
+  way that the last run took has a stronger edge. With "reduce motion" on, nothing moves.
+- The status (`Active` or `Paused`) and `Workflow updated` are above both tabs.
+
+### Test vectors
+- `1. Run make.py now. If nothing waits, answer [SILENT]. Then go on.` has the title `Run make.py now`, the point `Then go on.` and the decision
+  `Nothing waits?` with `Answer [SILENT].`
+- `Check the inbox.` and `If access fails, say so once.` on two lines give one step with the point `Check the inbox.` and the decision `Access fails?`
+- Steps A, B, C. Reported: A started, C started. While it runs: Completed, Not reported, Processing, and Report is Not reached; `Now at: C`.
+  It fails: C is Failed, `Issue at: C`. It succeeds: C is Completed, `Done, 1 step not reported`.
+- Steps A, B, C with nothing reported. While it runs A is Processing; it fails and A is Failed, B and C Not reached; it succeeds and
+  all three are Not reported.
+- A started, B skipped, C started, then `[SILENT]`: Completed, Not needed, Completed, Report Not needed; `All steps done`.
+- 22500 seconds are `6 h 15 min`; 278 seconds `4 min 38 s`.

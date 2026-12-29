@@ -10,6 +10,16 @@ struct WFRunStep: Hashable, Sendable, Codable {
     var detail = ""
 }
 
+/// One step of a job's workflow in one run: what the agent reported about it (spec section 40).
+struct WFFlowState: Hashable, Sendable, Codable {
+    enum State: String, Codable, Sendable { case waiting, running, done, skipped, failed }
+    var title: String
+    var state = State.waiting
+    var startedAt: Date?
+    var endedAt: Date?
+    var note = ""
+}
+
 /// A record of one agent run, kept on this device only.
 struct WFRun: Hashable, Sendable, Codable, Identifiable {
     enum Status: String, Codable, Sendable { case running, succeeded, failed }
@@ -35,6 +45,10 @@ struct WFRun: Hashable, Sendable, Codable, Identifiable {
     var mode: String?
     /// The scheduled job it is a run of, by the job's id (spec section 27).
     var job: String?
+    /// The steps of that job as they were when the run started, and how far each got. Nil in older records.
+    var flow: [WFFlowState]?
+    /// A program gathered facts before this run started.
+    var collected: Bool?
 
     var id8: String { String(id.prefix(8)) }
 }

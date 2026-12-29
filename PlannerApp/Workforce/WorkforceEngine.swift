@@ -128,12 +128,12 @@ final class WorkforceEngine {
 
     /// Starts a run in the background and returns its id straight away.
     @discardableResult
-    func start(_ member: WFMember, input: String, origin: String, team: String? = nil, mode: WFMode? = nil, item: String? = nil, project: String? = nil) -> String {
+    func start(_ member: WFMember, input: String, origin: String, team: String? = nil, mode: WFMode? = nil, item: String? = nil, project: String? = nil, job: String? = nil) -> String {
         let id = UUID().uuidString.lowercased()
         let context = newContext(input: input, origin: origin)
         (context.teamId, context.mode, context.itemId, context.projectId) = (team, mode, item, store.doc.project(project)?.id)
         tasks[id] = Task { [weak self] in
-            _ = await self?.run(member, input: input, origin: origin, context: context, runID: id)
+            _ = await self?.run(member, input: input, origin: origin, context: context, runID: id, job: job)
             self?.tasks[id] = nil
         }
         return id
@@ -639,9 +639,11 @@ final class WorkforceEngine {
     // MARK: Running one agent
 
     /// Runs a member to an answer. Never throws: a failure is recorded on the run it returns.
+    /// A run of a scheduled job names it (`job`); `workflow` is its instructions when the input holds more than those.
     @discardableResult
     func run(_ member: WFMember, input: String, origin: String, depth: Int = 0, parent: WFRun? = nil,
-             context: WFRunContext? = nil, runID: String? = nil, project: String? = nil, job: String? = nil) async -> WFRun {
+             context: WFRunContext? = nil, runID: String? = nil, project: String? = nil, job: String? = nil,
+             workflow: String? = nil, collected: Bool = false) async -> WFRun {
         let context = context ?? newContext(input: input, origin: origin)
         if let project = store.doc.project(project) { context.projectId = project.id }
         let reviewing = origin == WorkforceEngine.reviewOrigin
@@ -656,7 +658,13 @@ final class WorkforceEngine {
         run.teamId = context.teamId
         run.projectId = context.projectId
         run.mode = context.mode?.rawValue
-        if parent == nil { run.job = job }
+        if parent == nil, let job {
+            run.job = job
+            run.flow = WFWorkflow.start(workflow ?? input, agent: member.displayName)
+            run.collected = collected ? true : nil
+        }
+        /// The agent says where it is only when there is more than one step to be at.
+        let reports = (run.flow?.count ?? 0) > 1
         run.itemId = depth == 0 ? context.itemId : nil
         store.record(run)
 
@@ -692,13 +700,24 @@ final class WorkforceEngine {
             let runner = member.runnerKind
             let external = externalRunners[runner].flatMap { $0.canRun(member) ? $0 : nil }
             let work = WFWork(doc, teamId: context.teamId, mode: context.mode, projectId: context.projectId)
-            let system = systemPrompt(for: member, doc: doc, request: depth > 0 ? context.request : "", work: work)
+            var system = systemPrompt(for: member, doc: doc, request: depth > 0 ? context.request : "", work: work)
+            if reports, let flow = run.flow { system += "\n\n" + WFWorkflow.prompt(flow) }
             // A review only touches the agent's own memory and skills: no team, no board, no connectors.
             var tools = (reviewing ? [] : builtinTools(for: member, doc: doc, work: work)) + WorkforceEngine.memoryTools + (member.knowledge.isEmpty ? [] : WorkforceEngine.knowledgeTools) + (doc.ontology.isEmpty ? [] : WorkforceEngine.ontologyTools)
+            if reports { tools.append(WFWorkflow.tool(steps: run.flow?.count ?? 0)) }
             let connectorIds = reviewing ? [] : member.connectorIds
 
             func callBuiltin(_ call: WFToolCall) async -> WFToolResult {
                 if let problem = call.parseError { return WFToolResult(call: call, text: problem, isError: true) }
+                if call.name == WFWorkflow.toolName, reports, var flow = run.flow {
+                    let step = call.input["step"].intValue ?? 0, words = call.input["note"].stringValue ?? ""
+                    guard let line = WFWorkflow.report(step: step, status: call.input["status"].stringValue ?? "", note: words, to: &flow, at: now()) else {
+                        return WFToolResult(call: call, text: "There is no step \(step). This job has \(flow.count) steps.", isError: true)
+                    }
+                    run.flow = flow
+                    note(.note, line, words)
+                    return WFToolResult(call: call, text: line)
+                }
                 let result = await self.runTool(call, member: member, run: run, depth: depth, context: context) { kind, title, detail in
                     note(kind, title, detail)
                 }
@@ -749,14 +768,18 @@ final class WorkforceEngine {
                                    system: system, input: input, tools: tools), http: http)
                 var lastText = ""
                 var finished = false
-                for _ in 0..<WorkforceEngine.maxModelCalls {
+                // A turn that only says which step the job is at is not one of the calls the agent has for its work.
+                var turns = 0, free = 2 * (run.flow?.count ?? 0)
+                while turns < WorkforceEngine.maxModelCalls {
                     try Task.checkCancellation()
+                    turns += 1
                     switch try await conversation.next() {
                     case .answer(let text):
                         run.output = text
                         finished = true
                     case .toolCalls(let calls, let text):
                         if !text.isEmpty { lastText = text }
+                        if reports, free > 0, calls.allSatisfy({ $0.name == WFWorkflow.toolName }) { (turns, free) = (turns - 1, free - 1) }
                         var results: [WFToolResult] = []
                         for call in calls {
                             try Task.checkCancellation()
@@ -1387,7 +1410,7 @@ final class WorkforceEngine {
                 // Marked before the run starts, so a slow run is not started twice.
                 store.markScheduleRan(memberId: member.id, scheduleId: schedule.id, at: moment)
                 started.append(Task { [weak self] in
-                    _ = await self?.run(member, input: schedule.prompt, origin: "schedule")
+                    _ = await self?.run(member, input: schedule.prompt, origin: "schedule", job: schedule.id)
                 })
             }
         }
