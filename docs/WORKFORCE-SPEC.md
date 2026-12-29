@@ -672,7 +672,7 @@ towards the one at work, and after the answer it points back to the one who aske
 answered but that has not finished is "checking" their answers. The person is the human the first agent reports to.
 
 ### Sample companies
-An empty team is offered two: **Kopi Kakis** (`kopi-kakis`, a coffee brand, the first) and **Drama Mama**
+An empty team is offered two: **Kopi Kaki Co.** (`kopi-kakis`, a kopi startup, the first) and **Drama Mama**
 (`drama-mama`, a micro drama studio). All their data is in `shared/workforce/samples.json` in
 `lahlahopc_windows`; the iPhone, iPad and native Mac apps carry a copy. With a team in place, Settings ▸ Team file ▸
 "Load a sample company…" replaces the company profile, members, skills, connectors and cards after a warning.
@@ -682,7 +682,7 @@ An empty team is offered two: **Kopi Kakis** (`kopi-kakis`, a coffee brand, the 
   loading; without `hour` the item is due at the end of that day.
 
 ### Test vectors
-- `kopi-kakis` gives 11 members (8 agents, 3 people), coordinator Denise, 4 skills, 2 connectors, 8 cards.
+- `kopi-kakis` gives 19 members (16 agents, 3 people), coordinator Mia, 4 skills, 2 connectors, 8 cards.
   `drama-mama` gives 17 (16 agents, 1 person), coordinator Ah Long, 4 skills, 2 connectors, 8 cards.
 - Loading one over a team without asking to replace is refused; with a planner in use the planner stays as it was.
 - You > Atlas > Muse > Quill, all running: `task you>atlas done`, `ask atlas>muse done`, `ask muse>quill done`,
@@ -1228,29 +1228,51 @@ terminate it.
 
 ## 30. A sample company fills every section
 
-Section 14 loads a sample company (Kopi Kakis, Drama Mama) in place of the team. From this version a sample fills every
+Section 14 loads a sample company (Kopi Kaki Co., Drama Mama) in place of the team. From this version a sample fills every
 page, so that a learner sees what each one is for. All names in a sample are made up.
 
-- **What a sample holds**, besides its members, departments, skills and cards: three company goals; three projects, each
-  with a goal, a description and project memory; six pages of the Company Ontology, of which the first four are
+- **What a sample holds**, besides its members, departments, skills and cards: three company goals; three projects
+  (Kopi Kaki Co.: four), each with a goal, a description and project memory; six pages of the Company Ontology, of which the first four are
   `Customers`, `Suppliers`, `Processes` and `Policies`; the CEO's memory (three standing instructions and two notes); team
   memory for its departments, under the ids `dept:<department in small letters>`; one team made by hand, of the type
-  Kanban; six CEO notes, one of each colour; one connector, given to two agents; switched-off scheduled jobs; and a
+  Kanban (Drama Mama), or a lead and a type for each department (Kopi Kaki Co., below); six CEO notes, one of each colour; one connector, given to two agents; switched-off scheduled jobs; and a
   project on every card.
 - **What loading replaces** is said in the warning before it: the company profile, goals, projects, ontology pages,
   company and team memory, CEO notes, teams, members, cards, skills and connectors.
-- **Finished work.** A sample also has five finished runs (a morning brief, task answers, one scheduled report and one
-  scheduled run that failed), so that CEO Update, Execution and a workflow's executions are not empty. They are added
-  only when the run history is empty, and never started again: no model is called.
+- **Finished work.** A sample also has five finished tasks (a morning brief, task answers, scheduled reports and one scheduled run
+  that failed), so that CEO Update, Execution and a workflow's executions are not empty. They are added only when the run history is empty, and never started again: no model is called.
+- **Kopi Kaki Co. follows the course's case.** The CEO is on top. Under the CEO are two baristas, who are people (Hui
+  Min, Head Barista; Faizal, Pop-up Barista), and Mia, the Chief of Staff and coordinator. Under Mia are the leads of three
+  departments, and each department is a team with its own type: **Social media marketing**, hub and spoke (Sasha leads
+  Rafi, Lin, Farah, Ivy and Pixel); **Video production**, Kanban (Paco leads Vik, Sam, Vera and Remy, with Hui Min);
+  **Business development**, A2A (Bella leads Cory, Poppy and Cara, with Faizal). The flagship opens and the hero drink
+  launches on 1 February 2027; the campaign runs from 15 January to 14 February 2027.
+- **A team's type and its finished task, in the sample file.** `departments` is a list of `{name, mode, lead}`: the
+  record of that department's team (id `dept:<name in small letters>`, no member list) gets the type and the lead. A
+  card with `team` (a department's name) is on that team's board (`teamId`). A run with `team` is a task of that team:
+  it carries the `teamId` and the team's type as its `mode`. A run with `card` (a card's title) is the work on that
+  card: origin `card`, the card's team, task and the input `Card <first 8 of its id>: <input>`. A run's `children` are
+  the hand-overs inside it, in order, and may have children: each is a run under the run that asked (`delegate`, or
+  `message` in an A2A team) in the same team and project, and leaves a `handoff` step `Delegated to <name>` or
+  `Message to <name>` in the asker at the time it ended. So section 24 draws the task of each Kopi Kaki Co. team in
+  its shape, on Live team and on the task's page: a ring around the lead, the board, a circle.
+- A card of a team in a sample is never one that an agent would pick up by itself: not in Triage or Running, and in
+  To do only when a person has it.
 - **Planner.** As before, the sample's lists and items go in only when the planner is empty.
 - A scheduled job of a sample is switched off. Nothing of a sample runs until the user starts it.
 
 ### Test vectors
-- Kopi Kakis loads with 11 members and Drama Mama with 17.
+- Kopi Kaki Co. loads with 19 members and Drama Mama with 17.
 - The first four ontology pages of both samples are titled Customers, Suppliers, Processes, Policies.
 - The six CEO notes of a sample have six different colours.
-- `sampleRuns` returns five runs, newest first, exactly one of them failed; given a history that is not empty, the host
-  adds none.
+- `sampleRuns` returns five top-level runs, newest first, exactly one of them failed; given a history that is not
+  empty, the host adds none. Drama Mama has no run under another; Kopi Kaki Co. has eight.
+- Kopi Kaki Co.'s teams, after Everyone: Social media marketing (hub, lead Sasha, 6 members), Video production (kanban,
+  lead Paco, 6), Business development (a2a, lead Bella, 5). Its three team tasks are drawn as `hub` (Sasha, with a
+  `delegate` run each for Rafi, Ivy, Farah, Lin and Pixel), `kanban` (Vera, origin `card`, five cards on the board:
+  done, done, review, to do with Hui Min, blocked) and `a2a` (Bella, with `message` runs for Cory, Cara under Cory, and
+  Poppy).
+- No text of the Kopi Kaki Co. sample says "1 Mar"; it says "1 February 2027" and "1 to 14 February 2027".
 
 ## 31. Tasks and appointments are apart, and a task shows its executions
 
@@ -1513,12 +1535,12 @@ A learner tries one sample company, clears it, and tries the other.
   consent, "Run agents on this device".
 
 ### Test vectors
-- Kopi Kakis loaded: `sample` is `kopi-kakis`; two loops, in `review` (three steps: plan, approval, report) and `plan`
+- Kopi Kaki Co. loaded: `sample` is `kopi-kakis`; two loops, in `review` (three steps: plan, approval, report) and `plan`
   (one step); the sidebar's CEO Goal count is 2; every planner item carries `sample: "kopi-kakis"` and there is no list.
 - Cleared: the team has one member, a person; no `sample`, `goals`, `goalLoops`, `projects`, `ontology`, `ceoNotes`; the
   run history is empty; a task the user added while the sample was loaded is still there, the sample's are not.
 - After clearing, Drama Mama loads with its 17 members without a warning about replacing a team.
-- Kopi Kakis loaded: Agentic workflows lists Agent onboarding and at least three jobs, all `Paused`; the first job's
+- Kopi Kaki Co. loaded: Agentic workflows lists Agent onboarding and at least three jobs, all `Paused`; the first job's
   Workflow tab shows Trigger, at least three step boxes and Report to the CEO, all ticked, and its Execution tab one row.
 - A team file without `sample` is written exactly as before.
 
