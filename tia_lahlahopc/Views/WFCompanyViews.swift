@@ -98,14 +98,18 @@ struct WFConnectorsView: View {
                 Text("No connectors yet. Pick one below, or add your own.").font(.ll(.callout)).foregroundStyle(LL.muted)
                     .accessibilityIdentifier("workforce.noConnectors")
             }
-            if showsGoogle { googleCard(googleLink) }
-            if let gitHubLink { gitHubCard(gitHubLink) }
-            ForEach(programs) { card($0) }
-            claudeCards(claude)
-            ForEach(remote) { card($0) }
+            // Connected or ready to connect, a connector is always a card, three in a row.
+            LazyVGrid(columns: Self.threeCards, alignment: .leading, spacing: 10) {
+                if showsGoogle { googleCard(googleLink) }
+                if let gitHubLink { gitHubCard(gitHubLink) }
+                ForEach(programs) { card($0) }
+                claudeCards(claude)
+                ForEach(remote) { card($0) }
+            }
+            .accessibilityIdentifier("workforce.connected")
 
             WFPageHeader("Ready to connect")
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 290), spacing: 10, alignment: .top)], alignment: .leading, spacing: 10) {
+            LazyVGrid(columns: Self.threeCards, alignment: .leading, spacing: 10) {
                 ready("Google Workspace", "Gmail, Calendar, Drive, Docs, Sheets and Contacts, with your own Google sign-in.", connected: showsGoogle) {
                     if google.hasClient { Task { await google.signIn() } } else { settingUpGoogle = true }
                 }
@@ -153,50 +157,60 @@ struct WFConnectorsView: View {
         } message: { Text(deleting?.isLocal == true ? "Agents that use it lose its tools. The program itself stays on this Mac." : "Agents that use it lose its tools. Its token is removed from this Mac.") }
     }
 
-    /// One card of "Ready to connect": icon, name, what it does, then Connect or a Connected tag.
+    /// Three cards in a row, each as wide as the others.
+    private static let threeCards = Array(repeating: GridItem(.flexible(minimum: 180), spacing: 10, alignment: .top), count: 3)
+    private static let cardHeight: CGFloat = 132
+
+    /// One card of "Ready to connect": icon and name, what it does, then Connect or a Connected tag at the foot.
     private func ready(_ name: String, _ about: String, connected: Bool, button: String = "Connect", id: String = "", action: @escaping () -> Void) -> some View {
-        HStack(alignment: .center, spacing: 10) {
-            LLIcon("cable", size: 18).foregroundStyle(LL.emberInk)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(name).font(.ll(.body, .semibold)).foregroundStyle(LL.ink)
-                Text(about).font(.ll(size: 12.5)).foregroundStyle(LL.muted).fixedSize(horizontal: false, vertical: true)
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 8) {
+                LLIcon("cable", size: 18).foregroundStyle(LL.emberInk)
+                Text(name).font(.ll(.body, .semibold)).foregroundStyle(LL.ink).lineLimit(2)
             }
-            Spacer(minLength: 0)
-            if connected {
-                Text("Connected").font(.ll(.caption2, .semibold)).foregroundStyle(LL.ok).fixedSize()
-                    .padding(.horizontal, 8).padding(.vertical, 2).overlay(Capsule().strokeBorder(LL.ok.opacity(0.5)))
-            } else {
-                Button(button, action: action).llButton().fixedSize()
-                    .accessibilityLabel(button == "Connect" ? "Connect \(name)" : button)
-                    .accessibilityIdentifier(id.isEmpty ? "workforce.connect.\(name)" : id)
+            Text(about).font(.ll(size: 12.5)).foregroundStyle(LL.muted).fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 4)
+            HStack {
+                Spacer(minLength: 0)
+                if connected {
+                    Text("Connected").font(.ll(.caption2, .semibold)).foregroundStyle(LL.ok).fixedSize()
+                        .padding(.horizontal, 8).padding(.vertical, 2).overlay(Capsule().strokeBorder(LL.ok.opacity(0.5)))
+                } else {
+                    Button(button, action: action).llButton().fixedSize()
+                        .accessibilityLabel(button == "Connect" ? "Connect \(name)" : button)
+                        .accessibilityIdentifier(id.isEmpty ? "workforce.connect.\(name)" : id)
+                }
             }
         }
-        .padding(.horizontal, 12).padding(.vertical, 10).frame(maxWidth: .infinity, minHeight: 64, alignment: .leading)
+        .padding(12).frame(maxWidth: .infinity, minHeight: Self.cardHeight, alignment: .topLeading)
         .background(LL.panel, in: RoundedRectangle(cornerRadius: 12))
         .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(LL.hairline))
     }
 
-    /// One connected connector, drawn as in LahLah OPC: name and tags, small lines under it, then the switch and buttons at the right.
+    /// One connected connector, as a card: icon, name and tags, small lines under them, then the switch and the buttons at the foot.
     private func row<Lines: View, Buttons: View>(_ title: String, tags: [String] = [], connector: WFConnector?,
                                                  @ViewBuilder lines: () -> Lines, @ViewBuilder buttons: () -> Buttons) -> some View {
-        HStack(alignment: .center, spacing: 10) {
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 6) {
-                    Text(title).font(.ll(.body, .semibold)).foregroundStyle(LL.ink)
-                    ForEach(tags, id: \.self) { WFTag($0) }
-                }
-                Group {
-                    lines()
-                    if let connector { users(connector) }
-                }
-                .font(.ll(size: 12.5)).foregroundStyle(LL.muted)
-                if let connector { result(connector) }
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 8) {
+                LLIcon("cable", size: 18).foregroundStyle(LL.emberInk)
+                Text(title).font(.ll(.body, .semibold)).foregroundStyle(LL.ink).lineLimit(2)
+                Spacer(minLength: 0)
+                ForEach(tags, id: \.self) { WFTag($0).fixedSize() }
             }
-            Spacer(minLength: 8)
-            if let connector { enabled(connector) }
-            buttons()
+            VStack(alignment: .leading, spacing: 2) {
+                lines()
+                if let connector { users(connector) }
+            }
+            .font(.ll(size: 12.5)).foregroundStyle(LL.muted)
+            if let connector { result(connector) }
+            Spacer(minLength: 4)
+            HStack(spacing: 8) {
+                if let connector { enabled(connector) }
+                Spacer(minLength: 0)
+                buttons()
+            }
         }
-        .padding(.horizontal, 12).padding(.vertical, 10).frame(maxWidth: .infinity, alignment: .leading)
+        .padding(12).frame(maxWidth: .infinity, minHeight: Self.cardHeight, alignment: .topLeading)
         .background(LL.panel, in: RoundedRectangle(cornerRadius: 12))
         .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(LL.hairline))
         .opacity(connector?.enabled == false ? 0.6 : 1)
@@ -207,8 +221,8 @@ struct WFConnectorsView: View {
     private func googleCard(_ connector: WFConnector?) -> some View {
         row("Google Workspace", tags: [google.isSignedIn ? "Signed in" : "Not signed in"], connector: connector) {
             if google.isSignedIn {
-                HStack(spacing: 12) {
-                    if checks.isEmpty { Text("Checking Gmail, Calendar and Drive…") }
+                if checks.isEmpty { Text("Checking Gmail, Calendar and Drive…") }
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 84), spacing: 8, alignment: .leading)], alignment: .leading, spacing: 2) {
                     ForEach(checks) { state($0.service, works: $0.works) }
                 }
                 .accessibilityIdentifier("workforce.google.services")
@@ -458,30 +472,43 @@ struct WFSkillsView: View {
                 Text("\(SkillLibrary.entries().count) in the library on this Mac").font(.ll(.footnote)).foregroundStyle(LL.muted)
             }
             if doc.skills.isEmpty { WFPageCard { Text("No skills yet. A good first one is your house style for writing.").foregroundStyle(LL.muted) } }
-            ForEach(doc.skills) { skill in
-                let count = doc.members.filter { $0.skillIds.contains(skill.id) }.count
-                WFPageCard {
-                    HStack(spacing: 8) {
-                        Text(skill.name.isEmpty ? "Skill" : skill.name).font(.ll(.body, .semibold))
-                        WFTag("\(count) agent\(count == 1 ? "" : "s")")
-                        if skill.isLearned { WFTag("Learned by \(doc.member(skill.learnedBy)?.displayName ?? "an agent")") }
-                        if !skill.source.isEmpty { WFTag(skill.source == "library" ? "Library" : "Imported") }
-                        Spacer()
-                    }
-                    if !skill.description.isEmpty { Text(skill.description).font(.ll(.callout)).foregroundStyle(LL.muted) }
-                    HStack(spacing: 8) {
-                        Button("Edit") { editing = skill }.llButton()
-                        Button("Delete") { deleting = skill }.llButton()
-                        if skill.isLearned {
-                            Spacer()
-                            Toggle("Locked", isOn: Binding(get: { skill.locked }, set: { on in
-                                var changed = skill
-                                changed.locked = on
-                                workforce.store.save(changed)
-                            }))
-                            .toggleStyle(.switch).controlSize(.small).tint(LL.ember).help("A locked skill stays as it is. An unlocked one is improved by the agent that wrote it.")
+            // A skill is a card, three in a row, like a connector.
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(minimum: 180), spacing: 10, alignment: .top), count: 3), alignment: .leading, spacing: 10) {
+                ForEach(doc.skills) { skill in
+                    let count = doc.members.filter { $0.skillIds.contains(skill.id) }.count
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack(spacing: 8) {
+                            LLIcon("sparkles", size: 18).foregroundStyle(LL.emberInk)
+                            Text(skill.name.isEmpty ? "Skill" : skill.name).font(.ll(.body, .semibold)).foregroundStyle(LL.ink).lineLimit(2)
+                        }
+                        HStack(spacing: 6) {
+                            WFTag("\(count) agent\(count == 1 ? "" : "s")")
+                            if skill.isLearned { WFTag("Learned by \(doc.member(skill.learnedBy)?.displayName ?? "an agent")") }
+                            if !skill.source.isEmpty { WFTag(skill.source == "library" ? "Library" : "Imported") }
+                        }
+                        if !skill.description.isEmpty {
+                            Text(skill.description).font(.ll(size: 12.5)).foregroundStyle(LL.muted).lineLimit(4).fixedSize(horizontal: false, vertical: true).help(skill.description)
+                        }
+                        Spacer(minLength: 4)
+                        HStack(spacing: 8) {
+                            if skill.isLearned {
+                                Toggle("Locked", isOn: Binding(get: { skill.locked }, set: { on in
+                                    var changed = skill
+                                    changed.locked = on
+                                    workforce.store.save(changed)
+                                }))
+                                .toggleStyle(.switch).controlSize(.small).tint(LL.ember).help("A locked skill stays as it is. An unlocked one is improved by the agent that wrote it.")
+                            }
+                            Spacer(minLength: 0)
+                            LLIconButton("pencil", "Edit \(skill.name)") { editing = skill }
+                            LLDeleteButton(label: "Delete \(skill.name)") { deleting = skill }
                         }
                     }
+                    .padding(12).frame(maxWidth: .infinity, minHeight: 132, alignment: .topLeading)
+                    .background(LL.panel, in: RoundedRectangle(cornerRadius: 12))
+                    .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(LL.hairline))
+                    .accessibilityElement(children: .contain)
+                    .accessibilityIdentifier("workforce.skill.\(skill.name)")
                 }
             }
         }
@@ -518,6 +545,17 @@ struct WFPage<Content: View>: View {
             .padding(.init(top: 0, leading: 20, bottom: 16, trailing: 20))
         }
         .background(Theme.bg)
+    }
+}
+
+/// Cards or a list: the switch on the pages that offer both, and the three columns the cards sit in.
+struct WFLayoutSwitch: View {
+    @Binding var layout: String
+    static let threeCards = Array(repeating: GridItem(.flexible(minimum: 180), spacing: 10, alignment: .top), count: 3)
+
+    var body: some View {
+        LLSegmented(options: [("cards", "Cards"), ("list", "List")], selection: $layout)
+            .accessibilityIdentifier("workforce.layout")
     }
 }
 

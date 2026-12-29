@@ -157,63 +157,76 @@ struct WFProjectsView: View {
 
     private var goals: [String] { items.filter { $0.isGoal && !$0.isDone }.map(\.title) }
 
+    /// Cards, three in a row, or a list: the owner's choice, remembered.
+    @AppStorage("projects.layout") private var layout = "cards"
+    /// The project whose details are open under the cards, by id.
+    @State private var open: String?
+
     var body: some View {
         let doc = workforce.store.doc
         let shown = doc.projects.filter { showsArchived || !$0.archived }
-        Form {
-            Section {
-                HStack {
-                    TextField("New project", text: $newName, prompt: Text("e.g. Spring launch")).labelsHidden().onSubmit(add).accessibilityIdentifier("workforce.projects.new")
+        let cards = layout != "list"
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(spacing: 8) {
+                    TextField("New project", text: $newName, prompt: Text("e.g. Spring launch")).labelsHidden().onSubmit(add).frame(maxWidth: 420)
+                        .accessibilityIdentifier("workforce.projects.new")
                     Button("Add project", action: add).disabled(WFGroup.clean(newName).isEmpty)
+                    Spacer(minLength: 0)
+                    WFLayoutSwitch(layout: $layout)
                 }
-            } footer: {
-                Text("A project is a piece of work that serves one of the company's goals and is made of tasks. Agents who work on its tasks read what is written here.")
-            }
-            .listRowBackground(Theme.card)
-            ForEach(shown) { project in
-                Section { ProjectFields(project: project, goals: goals) { newTaskFor = project } } header: {
-                    Text(project.name + (project.archived ? " (archived)" : ""))
-                }
-                .listRowBackground(Theme.card)
-            }
-            if doc.projects.contains(where: \.archived) {
-                Toggle("Show archived projects", isOn: $showsArchived)
-            }
-            if !folders.isEmpty {
-                Section {
-                    ForEach(folders) { folder in
-                        let open = items.filter { $0.list?.id == folder.id && $0.kind == .task && !$0.isDone }.count
-                        Button { onOpenFolder(folder.id) } label: {
-                            HStack(spacing: 8) {
-                                LLIcon("folder-kanban").foregroundStyle(LL.emberInk)
-                                Text(folder.name).foregroundStyle(LL.ink)
-                                if let parent = folder.parent, parent.parent != nil { Text(parent.name).font(.ll(.caption)).foregroundStyle(LL.muted) }
-                                Spacer()
-                                let record = doc.projects.first { $0.name.caseInsensitiveCompare(folder.name) == .orderedSame }
-                                Label(doc.assignee(of: record).name, systemImage: "person").font(.ll(.callout)).foregroundStyle(LL.muted)
-                                Text(open == 1 ? "1 open task" : "\(open) open tasks").font(.ll(.callout)).foregroundStyle(LL.muted)
-                                LLIcon("chevron-right", size: 13).foregroundStyle(LL.muted)
-                            }
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .contextMenu {
-                            // Assigning a folder makes it a project of the team file under the same name.
-                            let record = doc.projects.first { $0.name.caseInsensitiveCompare(folder.name) == .orderedSame } ?? WFProject(name: folder.name)
-                            WFProjectAssigneePicker.choices(for: record, in: workforce.store)
-                        }
-                        .help("Right-click to assign this project to a team, an agent or a person")
-                        .accessibilityIdentifier("workforce.projects.folder")
+                Text("A project is a piece of work that serves one of the company's goals and is made of tasks. Agents who work on its tasks read what is written here. Open one to change it.")
+                    .font(.ll(size: 12.5)).foregroundStyle(LL.muted).fixedSize(horizontal: false, vertical: true)
+                if shown.isEmpty && folders.isEmpty { Text("No projects yet.").foregroundStyle(LL.muted) }
+                if cards {
+                    LazyVGrid(columns: WFLayoutSwitch.threeCards, alignment: .leading, spacing: 10) {
+                        ForEach(shown) { projectCard($0, doc) }
                     }
-                } header: {
-                    Text("Project folders")
-                } footer: {
-                    Text("Folders of tasks from the planner, each with its own board. They are also under Projects in the sidebar.")
+                    .accessibilityIdentifier("workforce.projects.cards")
+                } else if !shown.isEmpty {
+                    VStack(spacing: 0) {
+                        ForEach(shown) { project in
+                            projectRow(project, doc)
+                            if project.id != shown.last?.id { Rectangle().fill(LL.hairline).frame(height: 1) }
+                        }
+                    }
+                    .llRows()
+                    .accessibilityIdentifier("workforce.projects.list")
                 }
-                .listRowBackground(Theme.card)
+                if let project = shown.first(where: { $0.id == open }) {
+                    WFPageHeader(project.name + (project.archived ? " (archived)" : ""))
+                    WFPageCard { ProjectFields(project: project, goals: goals) { newTaskFor = project } }
+                        .id(project.id)
+                        .accessibilityIdentifier("workforce.project.details")
+                }
+                if doc.projects.contains(where: \.archived) {
+                    Toggle("Show archived projects", isOn: $showsArchived)
+                }
+                if !folders.isEmpty {
+                    WFPageHeader("Project folders")
+                    if cards {
+                        LazyVGrid(columns: WFLayoutSwitch.threeCards, alignment: .leading, spacing: 10) {
+                            ForEach(folders) { folderCard($0, doc) }
+                        }
+                    } else {
+                        VStack(spacing: 0) {
+                            ForEach(folders) { folder in
+                                folderRow(folder, doc).padding(.horizontal, 12).padding(.vertical, 9)
+                                if folder.id != folders.last?.id { Rectangle().fill(LL.hairline).frame(height: 1) }
+                            }
+                        }
+                        .llRows()
+                    }
+                    Text("Folders of tasks from the planner, each with its own board. They are also under Projects in the sidebar. Right-click one to assign it.")
+                        .font(.ll(size: 12.5)).foregroundStyle(LL.muted)
+                }
             }
+            .buttonStyle(LLButtonStyle())
+            .toggleStyle(LLToggleStyle())
+            .textFieldStyle(LLFieldStyle())
+            .padding(.init(top: 0, leading: 20, bottom: 16, trailing: 20))
         }
-        .formStyle(.ll)
+        .onAppear { if UserDefaults.standard.bool(forKey: "debugProjectOpen") { open = shown.first?.id } }
         .llPage("Projects", subtitle: "Goals → Projects → Tasks. \(doc.openProjects.count) open")
         .sheet(item: $newTaskFor) { project in
             VStack(alignment: .leading, spacing: 12) {
@@ -224,6 +237,114 @@ struct WFProjectsView: View {
             .padding(20).frame(width: 620)
         }
         .accessibilityIdentifier("workforce.projects")
+    }
+
+    private func tasks(of project: WFProject) -> Int {
+        workforce.store.topLevelRuns.filter { $0.projectId == project.id && $0.origin != WorkforceEngine.reviewOrigin }.count
+    }
+
+    /// A project as a card: what it is, who has it, and how much was done in it.
+    private func projectCard(_ project: WFProject, _ doc: WorkforceDoc) -> some View {
+        let count = tasks(of: project), on = open == project.id
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 8) {
+                LLIcon("folder-kanban", size: 18).foregroundStyle(LL.emberInk)
+                Text(project.name).font(.ll(.body, .semibold)).foregroundStyle(LL.ink).lineLimit(2)
+            }
+            HStack(spacing: 6) {
+                WFTag(doc.assignee(of: project).name)
+                WFTag("\(count) task\(count == 1 ? "" : "s")")
+                if project.archived { WFTag("Archived") }
+            }
+            if !project.goal.isEmpty { Text("Goal: \(project.goal)").font(.ll(size: 12.5)).foregroundStyle(LL.muted).lineLimit(1) }
+            if !project.about.isEmpty {
+                Text(project.about).font(.ll(size: 12.5)).foregroundStyle(LL.muted).lineLimit(3).fixedSize(horizontal: false, vertical: true).help(project.about)
+            }
+            Spacer(minLength: 4)
+            HStack(spacing: 8) {
+                Button(on ? "Hide details" : "Details") { open = on ? nil : project.id }.llButton()
+                    .accessibilityIdentifier("workforce.project.open.\(project.name)")
+                Spacer(minLength: 0)
+                if !project.archived { Button("New task") { newTaskFor = project }.llButton() }
+            }
+        }
+        .padding(12).frame(maxWidth: .infinity, minHeight: 132, alignment: .topLeading)
+        .background(LL.panel, in: RoundedRectangle(cornerRadius: 12))
+        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(on ? LL.ember : LL.hairline))
+        .contentShape(Rectangle())
+        .onTapGesture { open = on ? nil : project.id }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("workforce.project.\(project.name)")
+    }
+
+    /// The same project as one line of the list.
+    private func projectRow(_ project: WFProject, _ doc: WorkforceDoc) -> some View {
+        let count = tasks(of: project), on = open == project.id
+        return Button { open = on ? nil : project.id } label: {
+            HStack(spacing: 8) {
+                LLIcon("folder-kanban").foregroundStyle(LL.emberInk)
+                Text(project.name + (project.archived ? " (archived)" : "")).font(.ll(size: 14, weight: .semibold)).foregroundStyle(LL.ink).lineLimit(1)
+                if !project.goal.isEmpty { Text(project.goal).font(.ll(.caption)).foregroundStyle(LL.muted).lineLimit(1) }
+                Spacer()
+                Label(doc.assignee(of: project).name, systemImage: "person").font(.ll(.callout)).foregroundStyle(LL.muted)
+                Text("\(count) task\(count == 1 ? "" : "s")").font(.ll(.callout)).foregroundStyle(LL.muted)
+                LLIcon(on ? "chevron-down" : "chevron-right", size: 13).foregroundStyle(LL.muted)
+            }
+            .padding(.horizontal, 12).padding(.vertical, 9)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("workforce.project.\(project.name)")
+    }
+
+    private func openTasks(in folder: PlannerList) -> Int { items.filter { $0.list?.id == folder.id && $0.kind == .task && !$0.isDone }.count }
+    private func record(of folder: PlannerList, _ doc: WorkforceDoc) -> WFProject? { doc.projects.first { $0.name.caseInsensitiveCompare(folder.name) == .orderedSame } }
+
+    /// A planner folder of tasks as a card; a click opens its board.
+    private func folderCard(_ folder: PlannerList, _ doc: WorkforceDoc) -> some View {
+        let count = openTasks(in: folder)
+        return Button { onOpenFolder(folder.id) } label: {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 8) {
+                    LLIcon("folder-kanban", size: 18).foregroundStyle(LL.emberInk)
+                    Text(folder.name).font(.ll(.body, .semibold)).foregroundStyle(LL.ink).lineLimit(2).multilineTextAlignment(.leading)
+                }
+                HStack(spacing: 6) {
+                    WFTag(doc.assignee(of: record(of: folder, doc)).name)
+                    WFTag(count == 1 ? "1 open task" : "\(count) open tasks")
+                }
+                if let parent = folder.parent, parent.parent != nil { Text(parent.name).font(.ll(size: 12.5)).foregroundStyle(LL.muted).lineLimit(1) }
+                Spacer(minLength: 0)
+            }
+            .padding(12).frame(maxWidth: .infinity, minHeight: 96, alignment: .topLeading)
+            .background(LL.panel, in: RoundedRectangle(cornerRadius: 12))
+            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(LL.hairline))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .contextMenu { WFProjectAssigneePicker.choices(for: record(of: folder, doc) ?? WFProject(name: folder.name), in: workforce.store) }
+        .help("Open the board. Right-click to assign this project to a team, an agent or a person")
+        .accessibilityIdentifier("workforce.projects.folder")
+    }
+
+    private func folderRow(_ folder: PlannerList, _ doc: WorkforceDoc) -> some View {
+        let count = openTasks(in: folder)
+        return Button { onOpenFolder(folder.id) } label: {
+            HStack(spacing: 8) {
+                LLIcon("folder-kanban").foregroundStyle(LL.emberInk)
+                Text(folder.name).foregroundStyle(LL.ink)
+                if let parent = folder.parent, parent.parent != nil { Text(parent.name).font(.ll(.caption)).foregroundStyle(LL.muted) }
+                Spacer()
+                Label(doc.assignee(of: record(of: folder, doc)).name, systemImage: "person").font(.ll(.callout)).foregroundStyle(LL.muted)
+                Text(count == 1 ? "1 open task" : "\(count) open tasks").font(.ll(.callout)).foregroundStyle(LL.muted)
+                LLIcon("chevron-right", size: 13).foregroundStyle(LL.muted)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .contextMenu { WFProjectAssigneePicker.choices(for: record(of: folder, doc) ?? WFProject(name: folder.name), in: workforce.store) }
+        .help("Right-click to assign this project to a team, an agent or a person")
+        .accessibilityIdentifier("workforce.projects.folder")
     }
 
     private func add() {
@@ -274,9 +395,15 @@ private struct ProjectFields: View {
     var project: WFProject
     var goals: [String]
     var newTask: () -> Void
-    @State private var name = ""
-    @State private var about = ""
+    @State private var name: String
+    @State private var about: String
     @State private var showsTasks = false
+
+    /// The fields start with what the project holds; the page gives each project its own identity.
+    init(project: WFProject, goals: [String], newTask: @escaping () -> Void) {
+        (self.project, self.goals, self.newTask) = (project, goals, newTask)
+        (_name, _about) = (State(initialValue: project.name), State(initialValue: project.about))
+    }
 
     var body: some View {
         let store = workforce.store
@@ -322,7 +449,6 @@ private struct ProjectFields: View {
                 }
             }
         }
-        EmptyView().onAppear { (name, about) = (project.name, project.about) }
     }
 
     private func change(_ edit: (inout WFProject) -> Void) {

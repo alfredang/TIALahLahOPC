@@ -421,6 +421,21 @@ Spec sections 25 to 28. Checks: `scripts/test-workforce.swift` (551) and the new
   beside Telegram and WhatsApp. **Not tried against the live services yet**: only what they send was tested, from
   their documented shapes. Services that need a public webhook (LINE, Teams, Google Chat…) are listed as not possible.
 
+## 4.17: cards, three in a row, and a Cards/List switch
+
+Spec section 35. Display only, so no new engine checks (593). Seen on sample data only (the check copy).
+
+- **Connectors, Skills, Channels** are always cards in a three-column grid (`WFLayoutSwitch.threeCards` in
+  `Views/WFCompanyViews.swift`). A channel card has **Details**, which opens "Agents connected" and the channel's setup
+  under the grid (`Views/WFChannelsView.swift`; `-debugChannel telegram` opens one for a picture).
+- **Projects** (`Views/WFMemoryView.swift`) and **Agentic workflows** (`Views/WFJobsView.swift`) have `WFLayoutSwitch`
+  (Cards or List), remembered in `projects.layout` and `workflows.layout` (UserDefaults, not the team file). A project
+  opens under the cards (`-debugProjectOpen YES` opens the first one). A job's switch and buttons are one function
+  (`controls(_:spread:)`) used by the row and the card.
+- Fixed: a project's Name and About fields were empty when its section appeared (state set in `onAppear` of an
+  `EmptyView`, which never ran); `ProjectFields` now takes them in `init`.
+- The starter-team sample (`-workforceStarterTeam YES`) also seeds two skills and two projects.
+
 ## 4.16: the Tasks list in time order, a task's own page, and projects assigned to a team or a member
 
 Spec sections 33 and 34. Checks: `scripts/test-workforce.swift` (593). Seen on sample data only (the check copy).

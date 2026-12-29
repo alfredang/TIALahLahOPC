@@ -764,6 +764,24 @@ extension WorkforceMacSupport {
                 connector.url = WFReadyConnector.firecrawl.url
                 store.save(connector)
             }
+            // Two projects, so the Projects page shows its cards.
+            if store.doc.projects.isEmpty {
+                for (name, about) in [("Second shop opening", "Open the Tanjong Pagar shop by March: lease, fit-out, hiring and the opening week."),
+                                      ("Office coffee subscriptions", "Sign ten offices to a weekly delivery by June.")] {
+                    var project = WFProject(name: name)
+                    project.about = about
+                    store.save(project)
+                }
+            }
+            // Two skills, so the Skills page shows its cards.
+            if store.doc.skills.isEmpty {
+                for (name, about) in [("House style", "How Kaki Kopi writes: short sentences, plain words, prices in Singapore dollars."),
+                                      ("Weekly sales summary", "Turns the week's takings of both shops into one page for the owner.")] {
+                    var skill = WFSkill()
+                    (skill.name, skill.description, skill.instructions) = (name, about, about)
+                    store.save(skill)
+                }
+            }
             // A board of notes and three pages of the ontology to look at.
             if store.doc.ceoNotes.isEmpty {
                 var notes = [("Ask the landlord about the second unit before March", "yellow"), ("Idea: a loyalty card that works at both shops", "pink"),

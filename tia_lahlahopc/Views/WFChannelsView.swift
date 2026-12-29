@@ -11,21 +11,55 @@ struct WFChannelsView: View {
     @State private var number = ""
     @State private var sharedValues: [String: String] = [:]
     @State private var endingShared: SharedChannelKind?
+    /// The channel whose details are open under the cards: "telegram", "whatsapp" or a shared kind's raw value.
+    @State private var open: String? = UserDefaults.standard.string(forKey: "debugChannel")
 
     private var channels: AgentChannels { .shared }
     private var agents: [WFMember] { workforce.store.doc.members.filter { $0.isAgent && $0.enabled } }
 
     var body: some View {
         WFPage(intro: "Chat with your agents from your phone. They answer only you, use the same memory and tools as here, and ask in the chat before they send, change or delete something. This Mac must be on and awake.") {
-            WFPageHeader("Telegram")
-            Text("Every agent gets its own bot, so each one is a separate chat. You can send text, photos and files.").font(.ll(.callout)).foregroundStyle(LL.muted)
-            if agents.isEmpty { WFPageCard { Text("No agents yet. Add one on the Agent page first.").foregroundStyle(LL.muted) } }
-            ForEach(agents) { telegram($0) }
-            WFPageHeader("WhatsApp")
-            whatsApp
-            WFPageHeader("More channels")
-            Text("One bot in each service, which the agents you choose share. Start a message with a name to choose the agent. Text only.").font(.ll(.callout)).foregroundStyle(LL.muted)
-            ForEach(SharedChannelKind.allCases) { shared($0) }
+            // A channel is a card, three in a row, like a connector. Details opens it under the cards, with every agent connected there.
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(minimum: 180), spacing: 10, alignment: .top), count: 3), alignment: .leading, spacing: 10) {
+                channelCard("telegram", "Telegram", about: "Every agent gets its own bot, so each one is a separate chat.",
+                            tag: telegramMembers.isEmpty ? nil : "\(telegramMembers.count) connected", members: telegramMembers)
+                channelCard("whatsapp", "WhatsApp", about: "One linked number that the agents you choose share.",
+                            tag: channels.settings.whatsApp.isOn ? "Connected" : nil, members: members(channels.settings.whatsApp.memberIds, on: channels.settings.whatsApp.isOn))
+                ForEach(SharedChannelKind.allCases) { kind in
+                    let own = channels.shared(kind)
+                    channelCard(kind.rawValue, kind.title, about: "One bot that the agents you choose share. Text only.",
+                                tag: own.map { _ in sharedTag(kind) }, members: members(own?.memberIds ?? [], on: own != nil))
+                }
+            }
+            .accessibilityIdentifier("channels.cards")
+            if let open {
+                let connected = open == "telegram" ? telegramMembers : open == "whatsapp" ? members(channels.settings.whatsApp.memberIds, on: channels.settings.whatsApp.isOn)
+                    : members(SharedChannelKind(rawValue: open).flatMap { channels.shared($0) }?.memberIds ?? [], on: true)
+                WFPageHeader(open == "telegram" ? "Telegram" : open == "whatsapp" ? "WhatsApp" : SharedChannelKind(rawValue: open)?.title ?? "")
+                WFPageCard {
+                    Text("Agents connected").font(.ll(.callout, .semibold))
+                    if connected.isEmpty { Text("No agent is connected here yet.").font(.ll(.callout)).foregroundStyle(LL.muted) }
+                    WFFlow(spacing: 12) {
+                        ForEach(connected) { member in
+                            HStack(spacing: 6) {
+                                WFAvatar(member: member, size: 22)
+                                Text(member.displayName).font(.ll(.callout))
+                            }
+                        }
+                    }
+                }
+                .accessibilityIdentifier("channels.connectedAgents")
+                if open == "telegram" {
+                    Text("You can send text, photos and files.").font(.ll(.callout)).foregroundStyle(LL.muted)
+                    if agents.isEmpty { WFPageCard { Text("No agents yet. Add one on the Agent page first.").foregroundStyle(LL.muted) } }
+                    ForEach(agents) { telegram($0) }
+                } else if open == "whatsapp" {
+                    whatsApp
+                } else if let kind = SharedChannelKind(rawValue: open) {
+                    Text("Start a message with a name to choose the agent.").font(.ll(.callout)).foregroundStyle(LL.muted)
+                    shared(kind)
+                }
+            }
             WFPageCard {
                 Text("Not possible from a desk computer").font(.ll(.body, .semibold))
                 Text("\(WebhookOnlyChannels.names.joined(separator: ", ")) deliver messages only to a public web address, which this Mac does not have. They would need a server of your own on the internet.")
@@ -43,6 +77,43 @@ struct WFChannelsView: View {
         .confirmationDialog("Disconnect WhatsApp?", isPresented: $endingWhatsApp, titleVisibility: .visible) {
             Button("Disconnect", role: .destructive) { Task { await channels.stopWhatsApp() } }
         } message: { Text("This Mac is removed from the linked devices of your WhatsApp account.") }
+    }
+
+    // MARK: Cards
+
+    private var telegramMembers: [WFMember] { agents.filter { channels.settings.telegram[$0.id] != nil } }
+    private func members(_ ids: [String], on: Bool) -> [WFMember] { on ? agents.filter { ids.contains($0.id) } : [] }
+    private func sharedTag(_ kind: SharedChannelKind) -> String {
+        switch channels.sharedStates[kind] {
+        case .on: channels.shared(kind)?.owner == nil ? "Waiting for you" : "Connected"
+        case .failed: "Not working"
+        default: "Connecting…"
+        }
+    }
+
+    /// One channel: icon and name, whether it is connected, who is on it, and Details.
+    private func channelCard(_ id: String, _ title: String, about: String, tag: String?, members: [WFMember]) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 8) {
+                LLIcon("message-square", size: 18).foregroundStyle(LL.emberInk)
+                Text(title).font(.ll(.body, .semibold)).foregroundStyle(LL.ink).lineLimit(1)
+                Spacer(minLength: 0)
+                WFTag(tag ?? "Not connected").fixedSize()
+            }
+            Text(about).font(.ll(size: 12.5)).foregroundStyle(LL.muted).fixedSize(horizontal: false, vertical: true)
+            Text(members.isEmpty ? "No agent connected." : members.count > 3 ? "\(members.count) agents connected." : "Connected: \(members.map(\.displayName).joined(separator: ", ")).")
+                .font(.ll(size: 12.5)).foregroundStyle(LL.muted).lineLimit(2)
+            Spacer(minLength: 4)
+            HStack {
+                Spacer(minLength: 0)
+                Button(open == id ? "Hide details" : "Details") { open = open == id ? nil : id }.llButton(prominent: open == id)
+                    .accessibilityLabel("\(open == id ? "Hide details of" : "Details of") \(title)")
+                    .accessibilityIdentifier("channels.details.\(id)")
+            }
+        }
+        .padding(12).frame(maxWidth: .infinity, minHeight: 132, alignment: .topLeading)
+        .background(LL.panel, in: RoundedRectangle(cornerRadius: 12))
+        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(open == id ? LL.ember : LL.hairline, lineWidth: open == id ? 1.5 : 1))
     }
 
     // MARK: Telegram

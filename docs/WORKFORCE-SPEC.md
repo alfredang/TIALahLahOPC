@@ -1333,3 +1333,21 @@ Executions. They meet at the project.
 - A project assigned to the agent Atlas: its only member is Atlas; its task may go to Atlas and to no team.
 - A project with no assignee: every member of the company is a member, and its task may go to any team or agent.
 - A project saved with both `teamId` and `memberId` is read with the team only. One whose team was deleted has no assignee.
+
+## 35. Cards, three in a row, and a list where there are many
+
+Things the CEO picks from are drawn as cards, three in a row on a desktop window, so every page of that kind looks alike.
+- **Always cards**: Connectors (connected or ready to connect, the same card), Skills and Channels. A card has an icon and
+  a name at the top, short tags, one to four lines of text, and its switch and buttons at the foot.
+- A **channel** card says how many agents are connected and has a **Details** button. Details opens, under the cards, the
+  list "Agents connected" and then that channel's setup. "Hide details" closes it.
+- **Cards or a list**: Projects and Agentic workflows have a switch with two choices, **Cards** and **List**. Cards is the
+  first choice; the app remembers the choice on that device, one choice a page, and it is not part of the team file.
+- A **project** card shows the assignee (section 34), the number of tasks, the goal and the first lines of what the project
+  is about. **Details** opens the project under the cards to change it; the list opens it the same way.
+- A **workflow** card shows the agent (or "This Mac"), when it runs, the next run and the last run, a failure in red, and
+  the switch, run, edit and delete at the foot. A click on the card opens the workflow, as a click on its row does.
+
+### Test vectors
+- Nothing here changes data, so there are no vectors for the engine. Each app checks its own pages: three cards share one
+  row at a window 1440 wide; the switch set to List is still List after the app is closed and opened again.

@@ -31,6 +31,8 @@ private struct WFTeamJobs: View {
     @State private var waiting: Job?
     @State private var editingMac: MacJob?
     @State private var deletingMac: MacJob?
+    /// Cards, three in a row, or a list: the owner's choice, remembered.
+    @AppStorage("workflows.layout") private var layout = "cards"
 
     private enum Entry: Identifiable {
         case team(Job), mac(MacJob, next: Date?)
@@ -81,6 +83,7 @@ private struct WFTeamJobs: View {
                         Text("Work your agents do on a timetable. Open one to see its steps and its runs. They run while TIA LahLah OPC is open or in the menu bar.")
                             .font(.ll(size: 14)).foregroundStyle(LL.muted)
                         Spacer(minLength: 0)
+                        WFLayoutSwitch(layout: $layout)
                         if let first = store.doc.coordinator ?? agents.first {
                             Button("New scheduled job") { editing = Editing(memberID: first.id, schedule: WFSchedule()) }
                                 .llButton(prominent: true)
@@ -102,6 +105,16 @@ private struct WFTeamJobs: View {
                     if jobs.isEmpty {
                         Text("No scheduled jobs yet. Try a morning brief: every day at 7:00, “List today's appointments and the three tasks that matter most.”")
                             .foregroundStyle(LL.muted)
+                    } else if layout != "list" {
+                        LazyVGrid(columns: WFLayoutSwitch.threeCards, alignment: .leading, spacing: 10) {
+                            ForEach(jobs) { job in
+                                switch job {
+                                case .team(let job): card(job)
+                                case .mac(let job, let next): card(job, next: next)
+                                }
+                            }
+                        }
+                        .accessibilityIdentifier("workforce.jobs.cards")
                     } else {
                         VStack(spacing: 0) {
                             ForEach(jobs) { job in
@@ -198,7 +211,6 @@ private struct WFTeamJobs: View {
 
     private func row(_ job: Job) -> some View {
         let name = name(job.schedule)
-        let edit = { editing = Editing(memberID: job.agent.id, schedule: job.schedule) }
         return HStack(spacing: 8) {
             Button { opened = job.id } label: {
                 HStack(spacing: 10) {
@@ -217,18 +229,7 @@ private struct WFTeamJobs: View {
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("workforce.job.\(name)")
-            Toggle("\(name) on", isOn: Binding(get: { job.schedule.enabled }, set: { on in
-                var changed = job.schedule
-                changed.enabled = on
-                store.saveJob(changed, for: job.agent.id)
-            }))
-            .toggleStyle(.switch).controlSize(.small).tint(LL.ember).labelsHidden()
-            LLIconButton("play", "Run \(name) now") {
-                if store.settings.consented { start(job) } else { waiting = job; asking = true }
-            }
-            .disabled(!job.agent.enabled)
-            LLIconButton("pencil", "Edit \(name)", action: edit)
-            LLDeleteButton(label: "Delete \(name)") { deleting = job.schedule }
+            controls(job, spread: false)
         }
         .padding(.leading, 12)
         .padding(.trailing, 10)
@@ -257,21 +258,88 @@ private struct WFTeamJobs: View {
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("workforce.job.\(job.name)")
-            if running { ProgressView().controlSize(.small) }
-            Toggle("\(job.name) on", isOn: Binding(get: { job.enabled }, set: { on in
-                var changed = job
-                changed.enabled = on
-                mac.save(changed)
-            }))
-            .toggleStyle(.switch).controlSize(.small).tint(LL.ember).labelsHidden()
-            if running { LLIconButton("square", "Stop \(job.name)") { mac.stop(job) } }
-            else { LLIconButton("play", "Run \(job.name) now") { if job.memberId == nil || store.settings.consented { mac.run(job) } else { asking = true } } }
-            LLIconButton("pencil", "Edit \(job.name)") { editingMac = job }
-            LLDeleteButton(label: "Delete \(job.name)") { deletingMac = job }
+            controls(job, running: running, spread: false)
         }
         .padding(.leading, 12)
         .padding(.trailing, 10)
         .padding(.vertical, 8)
+    }
+
+    /// A job's switch and buttons; on a card the switch sits at the left and the buttons at the right.
+    @ViewBuilder private func controls(_ job: Job, spread: Bool) -> some View {
+        let name = name(job.schedule)
+        Toggle("\(name) on", isOn: Binding(get: { job.schedule.enabled }, set: { on in
+            var changed = job.schedule
+            changed.enabled = on
+            store.saveJob(changed, for: job.agent.id)
+        }))
+        .toggleStyle(.switch).controlSize(.small).tint(LL.ember).labelsHidden()
+        if spread { Spacer(minLength: 0) }
+        LLIconButton("play", "Run \(name) now") {
+            if store.settings.consented { start(job) } else { waiting = job; asking = true }
+        }
+        .disabled(!job.agent.enabled)
+        LLIconButton("pencil", "Edit \(name)") { editing = Editing(memberID: job.agent.id, schedule: job.schedule) }
+        LLDeleteButton(label: "Delete \(name)") { deleting = job.schedule }
+    }
+
+    @ViewBuilder private func controls(_ job: MacJob, running: Bool, spread: Bool) -> some View {
+        if running { ProgressView().controlSize(.small) }
+        Toggle("\(job.name) on", isOn: Binding(get: { job.enabled }, set: { on in
+            var changed = job
+            changed.enabled = on
+            mac.save(changed)
+        }))
+        .toggleStyle(.switch).controlSize(.small).tint(LL.ember).labelsHidden()
+        if spread { Spacer(minLength: 0) }
+        if running { LLIconButton("square", "Stop \(job.name)") { mac.stop(job) } }
+        else { LLIconButton("play", "Run \(job.name) now") { if job.memberId == nil || store.settings.consented { mac.run(job) } else { asking = true } } }
+        LLIconButton("pencil", "Edit \(job.name)") { editingMac = job }
+        LLDeleteButton(label: "Delete \(job.name)") { deletingMac = job }
+    }
+
+    /// A workflow as a card: its name and agent, when it runs, and its switch and buttons at the foot.
+    private func jobCard<Controls: View>(id: String, name: String, tag: String, facts: String, note: String?, failed: Bool, dim: Bool,
+                                         @ViewBuilder controls: () -> Controls) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Button { opened = id } label: {
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(spacing: 8) {
+                        LLIcon("calendar-clock", size: 18).foregroundStyle(LL.emberInk)
+                        Text(name).font(.ll(.body, .semibold)).foregroundStyle(LL.ink).lineLimit(2).multilineTextAlignment(.leading)
+                    }
+                    LLTag(tag)
+                    ForEach(facts.components(separatedBy: "   "), id: \.self) { Text($0).font(.ll(size: 12.5)).foregroundStyle(LL.muted).lineLimit(1) }
+                    if let note { Text(note).font(.ll(size: 12.5)).foregroundStyle(failed ? LL.danger : LL.muted).lineLimit(2).multilineTextAlignment(.leading) }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+                .opacity(dim ? 0.55 : 1)
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("workforce.job.\(name)")
+            Spacer(minLength: 4)
+            HStack(spacing: 8) { controls() }
+        }
+        .padding(12).frame(maxWidth: .infinity, minHeight: 150, alignment: .topLeading)
+        .background(LL.panel, in: RoundedRectangle(cornerRadius: 12))
+        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(LL.hairline))
+    }
+
+    private func card(_ job: Job) -> some View {
+        jobCard(id: job.id, name: name(job.schedule), tag: job.agent.displayName, facts: facts(job), note: nil, failed: false, dim: job.next == nil) {
+            controls(job, spread: true)
+        }
+    }
+
+    private func card(_ job: MacJob, next: Date?) -> some View {
+        let record = mac.records[job.id], running = mac.running.contains(job.id)
+        let failed = !running && record?.failed == true
+        return jobCard(id: job.id, name: job.name, tag: job.memberId == nil ? "This Mac" : store.doc.member(job.memberId)?.displayName ?? "No agent",
+                       facts: facts(job, record, next: next, running: running), note: failed ? record?.text : job.enabled ? nil : job.note,
+                       failed: failed, dim: next == nil && !running) {
+            controls(job, running: running, spread: true)
+        }
     }
 
     private func facts(_ job: MacJob, _ record: MacJobs.Record?, next: Date?, running: Bool) -> String {
