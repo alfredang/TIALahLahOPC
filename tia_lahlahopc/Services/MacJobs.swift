@@ -188,13 +188,13 @@ final class MacJobs {
         let out = Set(some.isEmpty ? [] : runs.filter { run in
             some.contains { !$0.telling.shows(failed: run.status == .failed) && Self.belongs(run, to: $0) }
         }.map(\.id))
-        return WFUpdate.all(runs).filter { !out.contains($0.id) } + programUpdates
+        return WFUpdate.newestFirst(WFUpdate.all(runs).filter { !out.contains($0.runId) } + programUpdates)
     }
 
     private var programUpdates: [WFUpdate] {
         let telling = Dictionary(jobs.map { ($0.id, $0.telling) }, uniquingKeysWith: { first, _ in first })
         return Entry.told(entries) { telling[$0] ?? .problems }.map { entry in
-            WFUpdate(id: entry.id, at: entry.ended, name: Self.logName,
+            WFUpdate(id: entry.id, runId: entry.id, at: entry.ended, name: Self.logName,
                      title: jobs.first { $0.id == entry.job }?.name ?? entry.job, text: entry.text, failed: entry.failed, kind: .report,
                      topics: entry.failed ? [.risk] : [])
         }
@@ -341,6 +341,10 @@ final class MacJobs {
         let last = (try? String(contentsOf: place.appendingPathComponent("\(job.id).last.md"), encoding: .utf8)) ?? ""
         if !last.isEmpty, let at = record.textAt {
             input += "\n\n## Your last report (\(at.formatted(.dateTime.day().month().hour().minute())))\n\(last.prefix(8_000))"
+        }
+        if job.telling.shows(failed: false) {
+            let told = WFUpdate.toldBefore(Workforce.shared.store.runs.filter { Self.belongs($0, to: job) })
+            if !told.isEmpty { input += "\n\n" + told }
         }
         input += "\n\n## Your notes from the runs before\n\(((try? String(contentsOf: notes, encoding: .utf8)) ?? "").suffix(20_000))"
         let access = MacJobAccess(folder: job.folder.map { URL(fileURLWithPath: $0) },

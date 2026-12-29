@@ -786,9 +786,9 @@ struct WorkforceTests {
             check(WFTelling.of("execution", agent: false) == .execution && WFTelling.of("execution", agent: true) == .execution && !WFTelling.execution.shows(failed: true) && !WFTelling.execution.phones, "23: Execution only, a failure too")
             equal(WFProgramRun.told(programRuns) { _ in .execution }.count, 0, "23: a program with Execution only is never in CEO Update")
             // Spec section 39: what a report is about.
-            check(WFTopic.read("**CEO: Schedule, risk**\n\nTwo classes clash.") == (topics: [.risk, .schedule], text: "Two classes clash."), "39: the line is read and taken off")
-            check(WFTopic.read("CEO: none\nAll went well.") == (topics: [], text: "All went well."), "39: nothing for the CEO")
-            check(WFTopic.read("CEO: risk of rain\nTake care.") == (topics: nil, text: "CEO: risk of rain\nTake care."), "39: a sentence is not the line")
+            check(WFTopic.read("**CEO: Schedule, risk**\n\nTwo classes clash.") == (points: [.init(topics: [.risk, .schedule])], text: "Two classes clash."), "39: the line is read and taken off")
+            check(WFTopic.read("CEO: none\nAll went well.") == (points: [], text: "All went well."), "39: nothing for the CEO")
+            check(WFTopic.read("CEO: risk of rain\nTake care.") == (points: nil, text: "CEO: risk of rain\nTake care."), "39: a sentence is not the line")
             equal(WFTopic.named("Daily opportunity brief"), [.opportunity], "39: by name, an opportunity")
             equal(WFTopic.named("Morning Brief"), [.schedule], "39: by name, a schedule")
             equal(WFTopic.named("YouTube release slot") + WFTopic.named("Email and calendar alerts"), [], "39: by name, none")
@@ -802,6 +802,31 @@ struct WorkforceTests {
             equal(reported("CEO: opportunity\nA new lead.")?.topics, [.opportunity], "39: an entry has the topics")
             check(reported("CEO: none\nAll went well.") == nil, "39: a report that is not for the CEO is no entry")
             check(reported("CEO: risk\n[SILENT]") == nil, "39: silent stays silent")
+            // One entry for each thing, titled with it.
+            let twoThings = "CEO: risk: The hall is not confirmed; call [the venue](https://example.com) today.\n- **CEO: opportunity** — Quote GASCA_RFQ_1 is due on Friday.\n\n**Report**\n1. The hall."
+            check(WFTopic.read(twoThings) == (points: [.init(topics: [.risk], text: "The hall is not confirmed; call the venue today."), .init(topics: [.opportunity], text: "Quote GASCA_RFQ_1 is due on Friday.")], text: "**Report**\n1. The hall."), "39: a line for each thing")
+            check(WFTopic.read("CEO: schedule: Two classes clash.") == (points: [.init(topics: [.schedule], text: "Two classes clash.")], text: "Two classes clash."), "39: only the lines: they are the report")
+            check(WFTopic.read("CEO: none.\nCEO: risk: Late.\nMore.").points == [.init(topics: [.risk], text: "Late.")], "39: none beside a thing does not count")
+            var several = WFRun()
+            (several.id, several.origin, several.input, several.output, several.status) = ("r1", "job", "Scheduled job: Alerts\n\nLook.", twoThings, .succeeded)
+            let things = WFUpdate.all([several])
+            equal(things.map(\.title), ["The hall is not confirmed; call the venue today.", "Quote GASCA_RFQ_1 is due on Friday."], "39: an entry for each thing")
+            check(things.map(\.id) == ["r1", "r1#2"] && things.allSatisfy { $0.runId == "r1" && $0.source == "Alerts" && $0.summary.isEmpty && $0.text.hasPrefix("**Report**") }, "39: each opens the whole report")
+            several.endedAt = clockStart
+            check(WFUpdate.toldBefore([several], now: clockStart.addingTimeInterval(3_600)).hasSuffix("is today.\n- The hall is not confirmed; call the venue today.\n- Quote GASCA_RFQ_1 is due on Friday."), "39: the next run knows what was told")
+            check(WFUpdate.toldBefore([several], now: clockStart.addingTimeInterval(200_000)).isEmpty, "39: for two days")
+            var again = several, moved = several, later = several
+            (again.id, again.endedAt) = ("r2", clockStart.addingTimeInterval(7_200))
+            (moved.id, moved.output, moved.endedAt) = ("r3", "CEO: opportunity: Quote GASCA_RFQ_1 is due on Monday.\nx", clockStart.addingTimeInterval(9_000))
+            (later.id, later.endedAt) = ("r4", clockStart.addingTimeInterval(180_000))
+            equal(WFUpdate.all([again, several, later, moved]).map(\.id), ["r4", "r4#2", "r3", "r1", "r1#2"], "39: the same sentence within two days is told once, a changed one again")
+            // A report without the lines is titled with its first finding.
+            let old = "Checks done.\n\n**New since the 12:00 run**\n\n1. **The [hall](https://example.com/a) is not confirmed.** ([Gmail](https://example.com/#all/1))\n   - Asked twice.\n2. **An invoice is late.**\n\n**Still open:**\n- One more."
+            check(WFHeadline.of(old).map { $0 == ("The hall is not confirmed.", 1) } == true, "39: the first finding, and one more")
+            check(WFHeadline.of("## Today\n🧭 Sales, Tue 29 Dec\n**Summary**\nSales were flat.\nMore.").map { $0 == ("Sales were flat.", 0) } == true, "39: without a list the first line that is no heading")
+            check(WFHeadline.of("**Nothing**") == nil && reported("**Nothing**")?.title == "Alerts", "39: only a heading: the job's name")
+            check(reported(old)?.source == "Alerts" && reported(old)?.more == 1 && reported(old)?.topics == [], "39: an older report")
+            check(reported(old, origin: "task")?.source == "", "39: a task keeps its own title")
             equal(reported("", failed: true)?.topics, [.risk], "39: a run that failed is a risk")
             equal(reported("CEO: none\nHi", origin: "task")?.text, "CEO: none\nHi", "39: a task's answer has no such line")
             check(WFUpdate.all([{ var run = WFRun(); run.origin = "onboarding"; run.status = .succeeded; run.output = "CONFIRMED"; return run }()]).isEmpty, "29: an onboarding is not a CEO Update")

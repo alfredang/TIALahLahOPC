@@ -60,20 +60,30 @@ struct WFLogFilter: Equatable {
 struct WFUpdate: Identifiable, Equatable {
     enum Kind: String { case report, task }
     var id: String
+    /// Its run. A report with several things for the CEO has one entry for each.
+    var runId = ""
     var at: Date
     var memberId = ""
     var name: String
+    /// The thing itself for a report (spec section 39), the task for a task.
     var title: String
+    /// The job the report comes from, when the title is what it found.
+    var source = ""
+    /// The title is a `CEO:` line of the report.
+    var isPoint = false
+    /// How many more findings a report without `CEO:` lines has.
+    var more = 0
     var text: String
     var failed = false
     var kind = Kind.task
     /// What it is about (spec section 39). A run that failed is a risk.
     var topics: [WFTopic] = []
 
-    /// The first two lines of the answer.
+    /// The first two lines of the answer. Empty when the title says it already.
     var summary: String {
+        guard source.isEmpty else { return "" }
         // A link shows its words only: cut in the middle of its address it would show as code.
-        let plain = text.replacingOccurrences(of: #"\[([^\]\n]+)\]\([^)\s]*\)"#, with: "$1", options: .regularExpression)
+        let plain = WFHeadline.linkless(text)
         let lines = plain.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
         let two = lines.prefix(2).joined(separator: " ")
         return two.count > 240 ? two.prefix(240) + "…" : two
@@ -81,24 +91,60 @@ struct WFUpdate: Identifiable, Equatable {
 
     /// The ends of the top-level runs, the newest first. A chat, a look back and a report with nothing to tell are left out.
     static func all(_ runs: [WFRun]) -> [WFUpdate] {
-        runs.compactMap { run -> WFUpdate? in
-            guard run.parentRunId == nil, run.status != .running, !["chat", "review", WFOnboarding.origin].contains(run.origin) else { return nil }
-            let failed = run.status == .failed
-            let isReport = ["job", "jobnow", "schedule"].contains(run.origin)
-            let (label, said) = isReport ? WFTopic.read(run.output) : (nil, run.output.trimmingCharacters(in: .whitespacesAndNewlines))
-            // `CEO: none`: nothing in it is for the CEO. It stays with the job's executions.
-            if !failed, label == [] { return nil }
-            if !failed, said.isEmpty || said.hasPrefix("[SILENT]") || said.hasSuffix("[SILENT]") { return nil }
-            let first = run.input.split(whereSeparator: \.isNewline).first.map(String.init) ?? ""
-            let job = "Scheduled job: "
-            let goal = run.origin == WFGoalLoop.origin ? WFGoalLoop.name(inTask: run.input).map { "Goal: " + WFUpdate.short($0, 74) } : nil
-            let title = goal ?? (run.origin.hasPrefix("job") && first.hasPrefix(job) ? String(first.dropFirst(job.count)) : WFUpdate.short(run.input, 80))
-            return WFUpdate(id: run.id, at: run.endedAt ?? run.startedAt, memberId: run.memberId, name: run.memberName, title: title,
-                            text: failed ? (run.error.isEmpty ? "It did not finish." : run.error) : said, failed: failed,
-                            kind: isReport ? .report : .task,
-                            topics: failed ? [.risk] : isReport ? label ?? WFTopic.named(title) : [])
+        // The same sentence again from the same job within two days is told once: the first time.
+        var shown: [String: Date] = [:]
+        let told = runs.flatMap(entries).enumerated().sorted { $0.element.at != $1.element.at ? $0.element.at < $1.element.at : $0.offset < $1.offset }.map(\.element).filter { entry in
+            guard entry.isPoint else { return true }
+            let key = "\(entry.memberId)|\(entry.source)|" + entry.title.lowercased().split { !$0.isLetter && !$0.isNumber }.joined(separator: " ")
+            if let before = shown[key], entry.at.timeIntervalSince(before) < repeatAfter { return false }
+            shown[key] = entry.at
+            return true
         }
-        .sorted { $0.at > $1.at }
+        return newestFirst(told)
+    }
+    static let repeatAfter: TimeInterval = 2 * 86_400
+
+    /// Of one time, in the order of the report.
+    static func newestFirst(_ updates: [WFUpdate]) -> [WFUpdate] {
+        updates.enumerated().sorted { $0.element.at != $1.element.at ? $0.element.at > $1.element.at : $0.offset < $1.offset }.map(\.element)
+    }
+
+    private static func entries(_ run: WFRun) -> [WFUpdate] {
+        guard run.parentRunId == nil, run.status != .running, !["chat", "review", WFOnboarding.origin].contains(run.origin) else { return [] }
+        let failed = run.status == .failed
+        let isReport = ["job", "jobnow", "schedule"].contains(run.origin)
+        let (points, said) = isReport ? WFTopic.read(run.output) : (nil, run.output.trimmingCharacters(in: .whitespacesAndNewlines))
+        // `CEO: none`: nothing in it is for the CEO. It stays with the job's executions.
+        if !failed, points == [] { return [] }
+        if !failed, said.isEmpty || said.hasPrefix("[SILENT]") || said.hasSuffix("[SILENT]") { return [] }
+        let first = run.input.split(whereSeparator: \.isNewline).first.map(String.init) ?? ""
+        let job = "Scheduled job: "
+        let goal = run.origin == WFGoalLoop.origin ? WFGoalLoop.name(inTask: run.input).map { "Goal: " + WFUpdate.short($0, 74) } : nil
+        let name = goal ?? (run.origin.hasPrefix("job") && first.hasPrefix(job) ? String(first.dropFirst(job.count)) : WFUpdate.short(run.input, 80))
+        var entry = WFUpdate(id: run.id, runId: run.id, at: run.endedAt ?? run.startedAt, memberId: run.memberId, name: run.memberName, title: name,
+                             text: failed ? (run.error.isEmpty ? "It did not finish." : run.error) : said, failed: failed,
+                             kind: isReport ? .report : .task, topics: failed ? [.risk] : [])
+        guard isReport, !failed else { return [entry] }
+        let told = (points ?? []).filter { !$0.text.isEmpty }
+        guard told.isEmpty else {
+            return told.enumerated().map { index, point in
+                var one = entry
+                one.isPoint = true
+                (one.id, one.title, one.source, one.topics) = (index == 0 ? run.id : "\(run.id)#\(index + 1)", point.text, name, point.topics)
+                return one
+            }
+        }
+        entry.topics = points.map { all in WFTopic.allCases.filter { topic in all.contains { $0.topics.contains(topic) } } } ?? WFTopic.named(name)
+        if let headline = WFHeadline.of(said) { (entry.title, entry.more, entry.source) = (headline.text, headline.more, name) }
+        return [entry]
+    }
+
+    /// What a job told the CEO in the last two days, for its next run: the agent gives a line again only when something changed (spec section 39).
+    static func toldBefore(_ runs: [WFRun], now: Date = Date()) -> String {
+        let told = all(runs).filter { !$0.failed && !$0.source.isEmpty && now.timeIntervalSince($0.at) < repeatAfter }.prefix(20)
+        guard !told.isEmpty else { return "" }
+        return "## What the CEO already has from this job\nGive none of these a `CEO:` line again, also not in other words, unless something about it changed or its deadline is today.\n"
+            + told.map { "- \($0.title)" }.joined(separator: "\n")
     }
 
     static func short(_ text: String, _ limit: Int) -> String {
@@ -126,20 +172,43 @@ enum WFTopic: String, CaseIterable {
 
     var name: String { switch self { case .opportunity: "Opportunity"; case .risk: "Risk"; case .schedule: "Schedule" } }
 
-    /// Goes with a job's instructions when its reports show in CEO Update.
-    static let rule = "Begin the report with one line that says what in it is for the CEO: `CEO:` and then every word that fits of opportunity (a lead, an enquiry, a quote or a sale), risk (a deadline, a complaint, money, security or something that went wrong) and schedule (an important or clashing appointment), with commas between them. When none fits, write `CEO: none`. The app takes this line off."
+    /// One thing a report has for the CEO.
+    struct Point: Equatable {
+        var topics: [WFTopic]
+        /// One plain sentence. Empty when the line names the topics only.
+        var text = ""
+    }
 
-    /// The topics on the first line of a report, and the report without that line. Nil when there is no such line; empty for `CEO: none`.
-    static func read(_ report: String) -> (topics: [WFTopic]?, text: String) {
-        let text = report.trimmingCharacters(in: .whitespacesAndNewlines)
-        let end = text.firstIndex(where: \.isNewline) ?? text.endIndex
-        let line = text[..<end].filter { !"*_`".contains($0) }.trimmingCharacters(in: .whitespaces).lowercased()
-        guard line.hasPrefix("ceo:") else { return (nil, text) }
-        let words = line.dropFirst(4).split { !$0.isLetter }.map(String.init)
+    /// Goes with a job's instructions when its reports show in CEO Update.
+    static let rule = "Begin the report with what in it is for the CEO: one line for each thing, the most important first, five lines at most. A line is `CEO:`, one word, a colon and one plain sentence of at most 18 words that says who or what it is and what the CEO has to do. The word is opportunity (a lead, an enquiry, a quote or a sale), risk (a deadline, a complaint, money, security or something that went wrong) or schedule (an important or clashing appointment). For example: `CEO: risk: The hall is not confirmed for Friday; call the venue today.` Give a line only to what is new in this report or has become urgent since the last one, and that the CEO can act on now. So no line for what is still open from before, for what is settled, or for what waits for somebody else; those stay in the full report. When nothing is left, write the one line `CEO: none`. After these lines comes the full report. The app shows the lines in CEO Update and takes them off the report."
+
+    /// The `CEO:` lines at the start of a report, and the report without them. Nil when there are none; empty for `CEO: none`.
+    static func read(_ report: String) -> (points: [Point]?, text: String) {
+        var rest = report.trimmingCharacters(in: .whitespacesAndNewlines)
+        var points: [Point]?
+        while true {
+            let end = rest.firstIndex(where: \.isNewline) ?? rest.endIndex
+            guard let point = point(String(rest[..<end])) else { break }
+            points = (points ?? []) + (point.topics.isEmpty ? [] : [point])
+            rest = rest[end...].trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        // Only the lines: they are the report.
+        if rest.isEmpty, let points { rest = points.map(\.text).filter { !$0.isEmpty }.joined(separator: "\n") }
+        return (points, rest)
+    }
+
+    /// One line; nil when it is part of the report, such as a sentence that happens to start so.
+    private static func point(_ line: String) -> Point? {
+        let plain = WFHeadline.plain(line)
+        guard plain.lowercased().hasPrefix("ceo:") else { return nil }
+        let said = plain.dropFirst(4).trimmingCharacters(in: .whitespaces)
+        let label = said.prefix { $0.isLetter || $0 == "," || $0 == "&" || $0 == " " }
+        let words = label.lowercased().split { !$0.isLetter }.map(String.init).filter { $0 != "and" }
+        let after = said[label.endIndex...].drop { ":.–—- ".contains($0) }
+        if words == ["none"] { return after.isEmpty ? Point(topics: []) : nil }
         let topics = words.compactMap(WFTopic.init(rawValue:))
-        // Any other word: a sentence that happens to start so, not the label.
-        guard !words.isEmpty, words == ["none"] || topics.count == words.count else { return (nil, text) }
-        return (allCases.filter(topics.contains), text[end...].trimmingCharacters(in: .whitespacesAndNewlines))
+        guard !words.isEmpty, topics.count == words.count else { return nil }
+        return Point(topics: allCases.filter(topics.contains), text: String(after))
     }
 
     /// The topics of a report without the line, by its job's or page's name.
@@ -151,6 +220,45 @@ enum WFTopic: String, CaseIterable {
         if has("risk", "project update") { topics.append(.risk) }
         if has("morning brief", "daily brief") { topics.append(.schedule) }
         return topics
+    }
+}
+
+/// The title of a report that has no `CEO:` lines (spec section 39): its first finding.
+enum WFHeadline {
+    static let limit = 140
+
+    /// A link's words without its address; one that stands in brackets at the end of a sentence, a source, goes.
+    static func linkless(_ text: String) -> String {
+        text.replacingOccurrences(of: #"\[([^\]\n]+)\]\([^)\s]*\)"#, with: "$1", options: .regularExpression)
+    }
+
+    /// A line without its Markdown marks, list mark and sources.
+    static func plain(_ line: String) -> String {
+        let bare = line.replacingOccurrences(of: #"\s*\(\[[^\]\n]+\]\([^)\s]*\)\)"#, with: "", options: .regularExpression)
+            .replacingOccurrences(of: #"^\s*(?:[-*•]|\d+[.)])\s+"#, with: "", options: .regularExpression)
+        return linkless(bare).filter { $0 != "*" && $0 != "`" }.trimmingCharacters(in: CharacterSet(charactersIn: "_ \t"))
+    }
+
+    private static func mark(_ line: Substring) -> String? {
+        guard let found = line.range(of: #"^(?:[-*•]|\d+[.)])\s+"#, options: .regularExpression) else { return nil }
+        return line[found].first!.isNumber ? "1" : String(line[found].first!)
+    }
+
+    /// The first point of the first list and how many more points the list has; without a list the first line that is not a heading.
+    static func of(_ report: String) -> (text: String, more: Int)? {
+        let lines = report.split(whereSeparator: \.isNewline).filter { !$0.allSatisfy(\.isWhitespace) }
+        guard let first = lines.firstIndex(where: { mark($0) != nil }), !plain(String(lines[first])).isEmpty else {
+            let prose = lines.filter { line in
+                let bare = line.trimmingCharacters(in: .whitespaces)
+                return !(bare.hasPrefix("#") || bare.hasSuffix(":") || (bare.hasPrefix("**") && bare.hasSuffix("**"))) && !plain(bare).isEmpty
+            }
+            // A line without a sentence, such as the report's own name and date, only when there is no other.
+            let line = prose.first { $0.range(of: #"[.!?](\W|$)"#, options: .regularExpression) != nil } ?? prose.first
+            return line.map { (WFUpdate.short(plain(String($0)), limit), 0) }
+        }
+        // Indented lines belong to the point above them; the next heading ends the list.
+        let more = lines[(first + 1)...].filter { $0.first?.isWhitespace != true }.prefix { mark($0) == mark(lines[first]) }.count
+        return (WFUpdate.short(plain(String(lines[first])), limit), more)
     }
 }
 

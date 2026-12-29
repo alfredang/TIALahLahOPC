@@ -71,7 +71,7 @@ the workspace `memory/` folder.
   use it, not `.font(.caption)`, in views the Mac compiles (it is the system font on iPhone).
   Buttons and switches: `llButton()`, `LLSegmented`. Icons: `swift scripts/icon/make_icon.swift`.
 - Bundle id `com.tertiaryinfotech.plannerapp` (same as iOS), team `GU9WTSTX9M`, macOS 14+.
-- Mac overrides `CURRENT_PROJECT_VERSION` (currently "105") and `MARKETING_VERSION` ("4.27")
+- Mac overrides `CURRENT_PROJECT_VERSION` (currently "106") and `MARKETING_VERSION` ("4.27.1")
   separately from the iOS base values.
 - SwiftTerm is pinned `exactVersion: 1.11.2` — 1.12+ needs the Xcode Metal toolchain. Don't bump.
 
@@ -422,14 +422,24 @@ Spec sections 25 to 28. Checks: `scripts/test-workforce.swift` (551) and the new
   beside Telegram and WhatsApp. **Not tried against the live services yet**: only what they send was tested, from
   their documented shapes. Services that need a public webhook (LINE, Teams, Google Chat…) are listed as not possible.
 
+## 4.27.1: each thing for the CEO is its own row, titled with the thing itself
+
+Owner's request, 30 Dec 2026 ("clean up the CEO updates": every row was titled "Email and calendar alerts"). Spec section 39.
+
+- The label line of 4.27 became up to five lines `CEO: risk: <one sentence>` (`WFTopic.rule`, `WFTopic.read`). Each is an entry
+  (`WFUpdate.isPoint`; id `<run>`, `<run>#2`, …; use `runId` to find the run). `source` is the job's name, under the title.
+- Older reports, and reports without the lines, are titled with their first finding (`WFHeadline`).
+- Not twice: `WFUpdate.toldBefore` gives the next run what the CEO already has, and `WFUpdate.all` hides an exact repeat within two
+  days. Tried with claude-sonnet-5-5 on real reports: it keeps the format, but now and then copies an old line word for word, hence the second.
+
 ## 4.27: CEO Update by topic, and one Execution list for all workflows
 
 Owner's request, 30 Dec 2026. Spec section 39. Checks: `scripts/test-workforce.swift` (668); pages seen on sample data and in the installed app.
 
 - **Topics** (`WFTopic` in `WorkforceLive.swift`): opportunity, risk, schedule. The filters of CEO Update are All, Opportunities, Risks,
   Schedules and Tasks. `MacJobs.runAgent` asks the agent for a first line `CEO: risk, schedule` or `CEO: none`; the line is
-  taken off for the page and the phone and stays in the run's record. Older reports go by the job's name. **The line was not
-  tried with a real model yet.** Schedules kept in the team file are not asked for the line and go by their name.
+  taken off for the page and the phone and stays in the run's record. Older reports go by the job's name. **4.27.1 changed the
+  line.** Schedules kept in the team file are not asked for the line and go by their name.
 - **`tells: execution`** is new: the job never shows in CEO Update, not even a failure (that still goes to the phone).
 - **Report pages** on CEO Update are the briefs with a topic (`MacUpdatesPane.isForCEO`); the Weekly HR Brief and the AI News are
   under Logs. The phone still goes by `ReportPresentation.isUpdate`.

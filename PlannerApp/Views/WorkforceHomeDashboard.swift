@@ -194,15 +194,15 @@ struct WFHomeView: View {
                         .frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 10)
                 }
                 ForEach(updates) { update in
-                    Button { openRun = WFRunLink(id: update.id) } label: {
+                    Button { openRun = WFRunLink(id: update.runId) } label: {
                         VStack(alignment: .leading, spacing: 3) {
                             HStack {
                                 Text(update.name).font(.ll(.caption, .semibold)).foregroundStyle(update.failed ? Color.red : Theme.accent)
                                 Spacer()
                                 Text(update.at.formatted(date: .abbreviated, time: .shortened)).font(.ll(.caption2)).foregroundStyle(Theme.faintText)
                             }
-                            Text(update.title).font(.ll(.callout, .semibold)).foregroundStyle(.primary).lineLimit(1)
-                            Text(update.summary).font(.ll(.caption)).foregroundStyle(Theme.secondaryText).lineLimit(3).multilineTextAlignment(.leading)
+                            Text(update.title).font(.ll(.callout, .semibold)).foregroundStyle(.primary).lineLimit(update.source.isEmpty ? 1 : 3).multilineTextAlignment(.leading)
+                            Text(update.source.isEmpty ? update.summary : update.source).font(.ll(.caption)).foregroundStyle(Theme.secondaryText).lineLimit(3).multilineTextAlignment(.leading)
                         }
                         .frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 10).contentShape(Rectangle())
                     }

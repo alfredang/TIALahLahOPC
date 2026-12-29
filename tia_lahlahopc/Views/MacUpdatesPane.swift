@@ -35,10 +35,8 @@ struct MacUpdatesPane: View {
             case .tasks: update.kind == .task
             }
         }
-        .filter { q.isEmpty || "\($0.title) \($0.name) \($0.text)".lowercased().contains(q) }
-        .sorted { $0.at > $1.at }
+        .filter { q.isEmpty || "\($0.title) \($0.source) \($0.name) \($0.text)".lowercased().contains(q) }
     }
-
 
     private func isExpanded(_ key: String) -> Bool {
         // A search shows every match; otherwise today is open and past days are closed.
@@ -158,7 +156,7 @@ struct MacUpdatesPane: View {
           }
         }
         .llPage(feed == .updates ? "CEO Update" : "Logs",
-                subtitle: feed == .updates ? "Opportunities, risks and important schedules: \(entries.count) from tasks and jobs, \(feedReports.count) report page\(feedReports.count == 1 ? "" : "s")"
+                subtitle: feed == .updates ? "Opportunities, risks, schedules"
                     : "\(feedReports.count) report\(feedReports.count == 1 ? "" : "s")") {
             let search = HStack(spacing: 8) {
                 LLSearchField(prompt: feed == .updates ? "Search updates" : "Search logs", text: $search)
@@ -195,14 +193,17 @@ struct MacUpdatesPane: View {
                             if entry.failed {
                                 Text("Problem").font(.ll(.caption2, .bold)).foregroundStyle(.white).padding(.horizontal, 6).padding(.vertical, 1.5).background(LL.danger, in: Capsule())
                             }
-                            Text(entry.title).font(.ll(.body, .semibold)).foregroundStyle(.primary).multilineTextAlignment(.leading)
+                            Text(entry.title).font(.ll(.body, .semibold)).foregroundStyle(.primary).lineLimit(3).multilineTextAlignment(.leading)
                         }
-                        Text(Self.rich(entry.summary)).font(.ll(.callout)).foregroundStyle(entry.failed ? LL.danger : Theme.secondaryText).lineLimit(2).multilineTextAlignment(.leading)
+                        if !entry.summary.isEmpty {
+                            Text(Self.rich(entry.summary)).font(.ll(.callout)).foregroundStyle(entry.failed ? LL.danger : Theme.secondaryText).lineLimit(2).multilineTextAlignment(.leading)
+                        }
                         HStack(spacing: 8) {
-                            Text(member?.displayName ?? entry.name).font(.ll(.caption, .medium)).foregroundStyle(Theme.accent)
-                            Text(entry.kind == .report ? "Scheduled report" : "Task").font(.ll(.caption)).foregroundStyle(Theme.secondaryText)
                             ForEach(entry.topics, id: \.self) { LLTag($0.name) }
-                            Text(entry.at.formatted(date: .omitted, time: .shortened)).font(.ll(.caption)).foregroundStyle(Theme.secondaryText)
+                            Text(member?.displayName ?? entry.name).font(.ll(.caption, .medium)).foregroundStyle(Theme.accent).fixedSize()
+                            Text(entry.source.isEmpty ? entry.kind == .report ? "Scheduled report" : "Task" : entry.source).font(.ll(.caption)).foregroundStyle(Theme.secondaryText).lineLimit(1)
+                            Text(entry.at.formatted(date: .omitted, time: .shortened)).font(.ll(.caption)).foregroundStyle(Theme.secondaryText).fixedSize()
+                            if entry.more > 0 { Text("+\(entry.more) more").font(.ll(.caption)).foregroundStyle(Theme.faintText).fixedSize() }
                         }
                     }
                     Spacer(minLength: 6)
@@ -226,7 +227,7 @@ struct MacUpdatesPane: View {
                 if let entry = entries.first(where: { $0.id == id }) ?? MacJobs.shared.updates(workforce.store.runs).first(where: { $0.id == id }) {
                     let member = workforce.store.doc.member(entry.memberId)
                     panelHead(title: entry.title,
-                              detail: "\(member?.displayName ?? entry.name) · \(entry.at.formatted(date: .abbreviated, time: .shortened))\(entry.kind == .report ? " · Report" : "")") {
+                              detail: "\(member?.displayName ?? entry.name) · \(entry.source.isEmpty ? "" : entry.source + " · ")\(entry.at.formatted(date: .abbreviated, time: .shortened))") {
                         if let member { WFAvatar(member: member, size: 28) }
                     }
                     ScrollView {
@@ -255,7 +256,7 @@ struct MacUpdatesPane: View {
             HStack(alignment: .center, spacing: 10) {
                 lead()
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(title).font(.ll(.body, .semibold)).lineLimit(2)
+                    Text(title).font(.ll(.body, .semibold)).lineLimit(3)
                     if !detail.isEmpty { Text(detail).font(.ll(.caption)).foregroundStyle(Theme.secondaryText) }
                 }
                 Spacer(minLength: 6)
