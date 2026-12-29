@@ -20,8 +20,8 @@ packages:
 
 settings:
   base:
-    MARKETING_VERSION: "4.23"
-    CURRENT_PROJECT_VERSION: "100"
+    MARKETING_VERSION: "4.24"
+    CURRENT_PROJECT_VERSION: "101"
     SWIFT_VERSION: "5.0"
     DEVELOPMENT_TEAM: GU9WTSTX9M
     CODE_SIGN_STYLE: Automatic
@@ -41,6 +41,10 @@ targets:
         type: folder
         buildPhase: resources
       - path: Resources/whatsapp-bridge
+        type: folder
+        buildPhase: resources
+      # The twenty built-in skills, the same as LahLah OPC's (shared/workforce/library.json there).
+      - path: Resources/skill-library
         type: folder
         buildPhase: resources
       # Shared with the iPhone and iPad app. A change here changes both apps.

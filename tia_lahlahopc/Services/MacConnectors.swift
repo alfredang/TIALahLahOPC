@@ -756,5 +756,9 @@ struct WFReadyConnector: Identifiable {
         WFReadyConnector(name: "Neon", url: "https://mcp.neon.tech/mcp", key: "A Neon API key", about: "Postgres databases: projects, branches and queries."),
         WFReadyConnector(name: "Supabase", url: "https://mcp.supabase.com/mcp", key: "A Supabase access token", about: "Databases, sign-in and storage for your apps."),
         WFReadyConnector(name: "Apify", url: "https://mcp.apify.com", key: "An Apify API token", about: "Ready-made scrapers for websites and social media."),
+        // LahLah OPC signs in to these three in the browser; this app takes a key as the bearer token.
+        WFReadyConnector(name: "Tavily", url: "https://mcp.tavily.com/mcp/", key: "A Tavily API key", about: "Searches the web and reads pages."),
+        WFReadyConnector(name: "Linear", url: "https://mcp.linear.app/mcp", key: "A Linear API key", about: "Works with your Linear issues, projects and comments."),
+        WFReadyConnector(name: "Airtable", url: "https://mcp.airtable.com/mcp", key: "An Airtable personal access token", about: "Reads and changes the records in your Airtable bases."),
     ]
 }

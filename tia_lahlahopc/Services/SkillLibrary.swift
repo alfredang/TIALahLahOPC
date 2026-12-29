@@ -20,8 +20,20 @@ enum SkillLibrary {
     static let textLimit = 40_000
     private static var cache: (at: Date, entries: [Entry])?
 
-    static func entries(in root: URL = folder) -> [Entry] {
-        if root == folder, let cache, Date().timeIntervalSince(cache.at) < 30 { return cache.entries }
+    /// The skills that come with the app, the same twenty as LahLah OPC's library.
+    static var builtInFolder: URL? { Bundle.main.resourceURL?.appendingPathComponent("skill-library", isDirectory: true) }
+    static let builtInGroup = "Built in"
+
+    /// The built-in skills first, then the ones in this Mac's own folder.
+    static func entries() -> [Entry] {
+        if let cache, Date().timeIntervalSince(cache.at) < 30 { return cache.entries }
+        let builtIn = builtInFolder.map { entries(in: $0).map { Entry(name: $0.name, description: $0.description, group: builtInGroup, file: $0.file) } } ?? []
+        let all = builtIn + entries(in: folder)
+        cache = (Date(), all)
+        return all
+    }
+
+    static func entries(in root: URL) -> [Entry] {
         var found: [Entry] = []
         let files = FileManager.default.enumerator(at: root, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles])
         while let url = files?.nextObject() as? URL {
@@ -32,7 +44,6 @@ enum SkillLibrary {
                                group: parts.count > 1 ? String(parts[0]) : "", file: url))
         }
         found.sort { ($0.group, $0.name.lowercased()) < ($1.group, $1.name.lowercased()) }
-        if root == folder { cache = (Date(), found) }
         return found
     }
 

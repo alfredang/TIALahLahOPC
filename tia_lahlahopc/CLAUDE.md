@@ -421,6 +421,19 @@ Spec sections 25 to 28. Checks: `scripts/test-workforce.swift` (551) and the new
   beside Telegram and WhatsApp. **Not tried against the live services yet**: only what they send was tested, from
   their documented shapes. Services that need a public webhook (LINE, Teams, Google Chat…) are listed as not possible.
 
+## 4.24: the same skills and connectors as LahLah OPC
+
+Owner's request, 29 Dec 2026: both apps offer as many Channels, Connectors and Skills as each other.
+
+- **Built-in skills**: the twenty skills of LahLah OPC's library (`shared/workforce/library.json` there) are in
+  `Resources/skill-library/<id>/SKILL.md` and listed first in "Add from library…", group "Built in"
+  (`SkillLibrary.entries()`), before the skills of this Mac's own folder. Change both apps together.
+- **Ready-made connectors**: Tavily, Linear and Airtable, each with a key as the bearer token (LahLah OPC signs in to
+  them in the browser; this app has no browser sign-in for remote servers). Each address answered 401 to a wrong token;
+  **not tried with a real key**. Canva is not here: it has no key, only browser sign-in.
+- **Channels**: LahLah OPC 4.13.0 got Matrix, Mattermost, Signal and shared Discord and Slack bots from here. WhatsApp
+  stays only here (an unofficial library; not put into the training edition).
+
 ## 4.23: the CEO section, and a goal that runs as a loop
 
 Spec section 36. Checks: `scripts/test-workforce.swift` (637). Seen on sample data only (the check copy); **the loop was
