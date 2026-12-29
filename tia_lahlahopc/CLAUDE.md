@@ -422,6 +422,18 @@ Spec sections 25 to 28. Checks: `scripts/test-workforce.swift` (551) and the new
   beside Telegram and WhatsApp. **Not tried against the live services yet**: only what they send was tested, from
   their documented shapes. Services that need a public webhook (LINE, Teams, Google Chat…) are listed as not possible.
 
+## 4.28: a workflow is a flowchart, and its executions show the workflow's own steps
+
+Owner's request, 30 Dec 2026 (as in the TMS). Spec section 40. The logic is `PlannerApp/Workforce/WorkforceFlow.swift`, with no views.
+
+- **Workflow tab** (`Views/WFFlowChart.swift`, drawn from `WFWorkflow.chart`): decisions are diamonds, the other ways are cards at the
+  right, alerts are red and numbered. A sentence `If …, …` in a numbered step becomes a decision. Under a narrow page the cards go below.
+- **Execution tab** (`Views/WFExecutionView.swift`, `Views/WFStepBoxes.swift`): agent runs and program runs in one table.
+- **How the app knows the step**: the agent calls the tool `workflow_step`, and the run keeps it in `WFRun.flow`. A step it did not report
+  shows "Not reported", never as done. Runs from before 4.28 have no `flow` and show one step.
+- **Not tried with a real model yet**: how faithfully each model reports its steps. The checks use a scripted agent.
+- Pictures: `-debugWorkflow sample-1`, with `-debugWorkflowTab execution`, `-debugExecOpen YES` or `-debugFlow running`.
+
 ## 4.27.1: each thing for the CEO is its own row, titled with the thing itself
 
 Owner's request, 30 Dec 2026 ("clean up the CEO updates": every row was titled "Email and calendar alerts"). Spec section 39.

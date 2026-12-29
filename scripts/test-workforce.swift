@@ -523,6 +523,8 @@ struct WorkforceTests {
         check((try? JSONDecoder().decode(WFRun.self, from: JSONEncoder().encode(run)))?.flow == run.flow, "40: the steps are kept with the run")
         equal([WFLive.duration(45), WFLive.duration(278), WFLive.duration(22_500)], ["45 s", "4 min 38 s", "6 h 15 min"], "40: durations")
         equal([WFLive.clock(start, zone: .gmt), WFLive.clock(at(12 * 3600), seconds: false, zone: .gmt)], ["08:00:00", "20:00"], "40: times are 24 hours")
+        equal(WFLive.said(ended(quiet, .succeeded, output: "CEO: risk: The hall is not confirmed.\n\nThe hall has not answered.")), "The hall has not answered.", "40: the CEO lines are not what a run said")
+        equal(states(ended(quiet, .succeeded, output: "CEO: none\nTwelve newsletters were filed.")).last, .skipped, "40: nothing for the CEO is nothing to tell")
         equal(WFLive.brief("**New lead:** run `make.py`\nnow"), "New lead: run make.py now", "40: the box of the report has no Markdown marks")
         let program = WFProgramRun(id: "p", job: "j", at: start, seconds: 3, failed: true, text: "Down.")
         equal([WFLive.execution(program).map(\.state), WFLive.execution(nil, since: start).map(\.state)], [[.completed, .failed, .notReached], [.completed, .running, .notReached]], "40: a program's run")
