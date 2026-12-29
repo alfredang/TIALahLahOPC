@@ -682,8 +682,8 @@ An empty team is offered two: **Kopi Kakis** (`kopi-kakis`, a coffee brand, the 
   loading; without `hour` the item is due at the end of that day.
 
 ### Test vectors
-- `kopi-kakis` gives 11 members (8 agents, 3 people), coordinator Denise, 1 skill, 1 connector, 3 cards.
-  `drama-mama` gives 17 (16 agents, 1 person), coordinator Ah Long, 1 skill, 1 connector, 3 cards.
+- `kopi-kakis` gives 11 members (8 agents, 3 people), coordinator Denise, 4 skills, 2 connectors, 8 cards.
+  `drama-mama` gives 17 (16 agents, 1 person), coordinator Ah Long, 4 skills, 2 connectors, 8 cards.
 - Loading one over a team without asking to replace is refused; with a planner in use the planner stays as it was.
 - You > Atlas > Muse > Quill, all running: `task you>atlas done`, `ask atlas>muse done`, `ask muse>quill done`,
   `back quill>muse running`, `back muse>atlas running`, `answer atlas>you running`.
