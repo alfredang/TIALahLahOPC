@@ -43,3 +43,40 @@ enum ReportPresentation {
         return formatter.string(from: date)
     }
 }
+
+/// The report index is written by scripts. One odd entry (a time with a fraction, a missing
+/// field) must not hide every page, so entries are read one by one and a bad one is left out.
+struct ReportIndexList<Entry: Decodable>: Decodable {
+    var entries: [Entry] = []
+
+    private struct Skipped: Decodable {}
+
+    init(from decoder: Decoder) throws {
+        var list = try decoder.unkeyedContainer()
+        while !list.isAtEnd {
+            if let entry = try? list.decode(Entry.self) { entries.append(entry) } else { _ = try? list.decode(Skipped.self) }
+        }
+    }
+}
+
+extension ReportPresentation {
+    /// A time in whole seconds, written as a whole number or with a fraction.
+    static func seconds<Key: CodingKey>(_ box: KeyedDecodingContainer<Key>, _ key: Key) -> Int? {
+        if let whole = try? box.decodeIfPresent(Int.self, forKey: key) { return whole }
+        if let part = try? box.decodeIfPresent(Double.self, forKey: key), part.isFinite { return Int(part) }
+        return nil
+    }
+
+    /// The day a page belongs to: its date, else the `yyyy-MM-dd` its file name starts with, else nil.
+    static func day(date: String?, file: String) -> String? {
+        if let date, isDay(date) { return date }
+        let start = String(file.drop { $0 == "." }.prefix(10))
+        return isDay(start) ? start : nil
+    }
+
+    private static func isDay(_ text: String) -> Bool {
+        let parts = text.split(separator: "-", omittingEmptySubsequences: false)
+        return text.count == 10 && parts.count == 3 && parts[0].count == 4 && parts[1].count == 2
+            && parts.allSatisfy { !$0.isEmpty && $0.allSatisfy(\.isNumber) }
+    }
+}

@@ -40,6 +40,23 @@ final class AgentBrowser: NSObject, ObservableObject, Identifiable, WKNavigation
         var modified: Int?
         var id: String { file }
         var displayTitle: String { ReportPresentation.title(title ?? file.replacingOccurrences(of: ".html", with: "")) }
+        /// The day it is listed under, nil when neither the entry nor the file name says.
+        var day: String? { ReportPresentation.day(date: date, file: file) }
+
+        init(file: String) { self.file = file }
+
+        private enum Keys: String, CodingKey { case file, title, agent, date, summary, url, modified }
+
+        init(from decoder: Decoder) throws {
+            let box = try decoder.container(keyedBy: Keys.self)
+            file = try box.decode(String.self, forKey: .file)
+            title = try? box.decodeIfPresent(String.self, forKey: .title)
+            agent = try? box.decodeIfPresent(String.self, forKey: .agent)
+            date = try? box.decodeIfPresent(String.self, forKey: .date)
+            summary = try? box.decodeIfPresent(String.self, forKey: .summary)
+            url = try? box.decodeIfPresent(String.self, forKey: .url)
+            modified = ReportPresentation.seconds(box, .modified)
+        }
     }
 
     private var observations: [NSKeyValueObservation] = []
@@ -403,7 +420,7 @@ final class AgentBrowser: NSObject, ObservableObject, Identifiable, WKNavigation
     func reloadReports() {
         let dir = Self.reportsURL
         if let data = try? Data(contentsOf: dir.appendingPathComponent("index.json")),
-           let list = try? JSONDecoder().decode([Report].self, from: data) {
+           let list = (try? JSONDecoder().decode(ReportIndexList<Report>.self, from: data))?.entries, !list.isEmpty {
             reports = list.filter { FileManager.default.fileExists(atPath: dir.appendingPathComponent($0.file).path) }
                 + localReports()
             return

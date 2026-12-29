@@ -421,6 +421,16 @@ Spec sections 25 to 28. Checks: `scripts/test-workforce.swift` (551) and the new
   beside Telegram and WhatsApp. **Not tried against the live services yet**: only what they send was tested, from
   their documented shapes. Services that need a public webhook (LINE, Teams, Google Chat…) are listed as not possible.
 
+## 4.21: CEO Update lists the newest day first again, and the phone gets the pages again
+
+- **Cause:** some entries of `reports/index.json` had `modified` with a fraction. `Int?` did not decode, the whole index
+  was rejected, and the page fell back to the bare files: every page "Undated", oldest first, above today's updates.
+  `UpdatesSync` read the index the same way, so no new page reached iCloud or the iPhone.
+- The index is now read entry by entry (`ReportIndexList`, a bad entry is left out) and a time may have a fraction
+  (`ReportPresentation.seconds`). A page's day is its date, else the date its file name starts with
+  (`ReportPresentation.day`). Pages with no day come last (`MacUpdatesPane.newerDay`).
+- Checked against the live index (929 entries read, 2 without a day); the page itself was not looked at on live data.
+
 ## 4.20: a copied picture pastes into the chats
 
 - **Cause:** a plain-text `NSTextView` reads only text types, so with a screenshot on the clipboard AppKit switched Paste

@@ -44,6 +44,18 @@ final class UpdatesSync {
         var date: String?
         var summary: String?
         var modified: Int?
+
+        private enum Keys: String, CodingKey { case file, title, agent, date, summary, modified }
+
+        init(from decoder: Decoder) throws {
+            let box = try decoder.container(keyedBy: Keys.self)
+            file = try box.decode(String.self, forKey: .file)
+            title = try? box.decodeIfPresent(String.self, forKey: .title)
+            agent = try? box.decodeIfPresent(String.self, forKey: .agent)
+            date = try? box.decodeIfPresent(String.self, forKey: .date)
+            summary = try? box.decodeIfPresent(String.self, forKey: .summary)
+            modified = ReportPresentation.seconds(box, .modified)
+        }
     }
 
     /// Runs off the main thread with its own context: this reads every report file and loads
@@ -64,7 +76,7 @@ final class UpdatesSync {
 
     nonisolated private static func uploadReports(_ context: ModelContext, dir: URL) {
         guard let data = try? Data(contentsOf: dir.appendingPathComponent("index.json")),
-              let entries = try? JSONDecoder().decode([IndexEntry].self, from: data) else { return }
+              let entries = (try? JSONDecoder().decode(ReportIndexList<IndexEntry>.self, from: data))?.entries else { return }
         let existing = (try? context.fetch(FetchDescriptor<AgentReport>())) ?? []
         var byFile: [String: AgentReport] = [:]
         for report in existing { byFile[report.file] = report }
@@ -83,7 +95,7 @@ final class UpdatesSync {
             guard report.contentHash != hash || report.title != title else { continue }
             report.title = title
             report.agent = entry.agent ?? ""
-            report.dateKey = entry.date ?? String(entry.file.prefix(10))
+            report.dateKey = ReportPresentation.day(date: entry.date, file: entry.file) ?? String(entry.file.prefix(10))
             report.summary = entry.summary ?? ""
             report.html = displayHTML
             report.contentHash = hash

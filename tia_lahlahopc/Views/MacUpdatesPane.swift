@@ -64,11 +64,19 @@ struct MacUpdatesPane: View {
         }
     }
 
+    private static let undated = "Undated"
+
+    /// Newest day first; pages with no day come last (as text, "Undated" sorted above every date).
+    private static func newerDay(_ first: String, _ second: String) -> Bool {
+        if (first == undated) != (second == undated) { return second == undated }
+        return first > second
+    }
+
     /// Days newest first; each day's Morning Brief precedes its other reports.
     private var groups: [(String, [AgentBrowser.Report])] {
         var byDay: [String: [AgentBrowser.Report]] = [:]
-        for report in filtered { byDay[report.date ?? "Undated", default: []].append(report) }
-        return byDay.keys.sorted(by: >).map { key in
+        for report in filtered { byDay[report.day ?? Self.undated, default: []].append(report) }
+        return byDay.keys.sorted(by: Self.newerDay).map { key in
             (key, (byDay[key] ?? []).sorted {
                 let firstPinned = ReportPresentation.isPinnedMorningBrief(file: $0.file, title: $0.displayTitle)
                 let secondPinned = ReportPresentation.isPinnedMorningBrief(file: $1.file, title: $1.displayTitle)
@@ -87,7 +95,7 @@ struct MacUpdatesPane: View {
             return String(format: "%04d-%02d-%02d", parts.year ?? 0, parts.month ?? 0, parts.day ?? 0)
         }
         let pages = Dictionary(uniqueKeysWithValues: groups.map { ($0.0, $0.1) })
-        let days = Set(told.keys).union(pages.keys).sorted(by: >).map { ($0, pages[$0] ?? []) }
+        let days = Set(told.keys).union(pages.keys).sorted(by: Self.newerDay).map { ($0, pages[$0] ?? []) }
         return HStack(spacing: 0) {
           List {
             ForEach(days, id: \.0) { day, reports in
