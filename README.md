@@ -262,7 +262,8 @@ The iPhone and iPad apps share one private iCloud database. A team moves between
   below are about it. In both, Connectors, Skills and Channels are cards, three in a row, Projects and Agentic workflows
   have a Cards or List switch, tasks are apart from appointments, and each task shows its executions. In the Mac edition
   the side-panel assistant (Claude Code or Codex) reads the Company Ontology as files, so it looks where a page says
-  before it searches mail, calendar or disk.
+  before it searches mail, calendar or disk, and a Company systems connector lets agents read the company's own
+  systems (LMS/TMS, storefront, HRMS) over their APIs: read only, on the paths the owner lists, keys in the Keychain.
 - 💚 **WhatsApp digests (Mac)** — today's appointments at 8 am and tomorrow's at 3 pm (times
   adjustable), sent automatically over the app's own WhatsApp link (else Telegram) or opened in WhatsApp
   for you to send. Set the recipient number in Settings — none is built in.

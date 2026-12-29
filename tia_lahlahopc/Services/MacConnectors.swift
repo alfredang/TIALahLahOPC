@@ -294,6 +294,8 @@ final class MacConnectors: WFLocalConnectors {
         var seen = Set(UserDefaults.standard.stringArray(forKey: Self.seenKey) ?? [])
         let before = seen, store = Workforce.shared.store
         var found = [Self.connector(Self.google, "Google Workspace"), Self.connector(Self.github, "GitHub")] + programs.map { Self.connector($0.id, $0.title) }
+        // The company's own systems, once one of them has a key.
+        if !CompanySystems.ready.isEmpty { found.append(Self.connector(CompanySystems.connector, CompanySystems.title)) }
         // One that is already in the team keeps its own id; so does one that was there and was deleted.
         found = found.map { made in
             var made = made
@@ -363,7 +365,7 @@ final class MacConnectors: WFLocalConnectors {
                 RemoteTools($0, token: store.secrets.secret(WFSecretKey.connector(id)), http: Workforce.shared.engine.http)
             }
         }
-        let made: MacToolSource? = name == Self.google ? GoogleTools() : name == Self.github ? GitHubTools() : programs.first { $0.id == name }.map(ProgramTools.init)
+        let made: MacToolSource? = name == Self.google ? GoogleTools() : name == Self.github ? GitHubTools() : name == CompanySystems.connector ? CompanySystemTools() : programs.first { $0.id == name }.map(ProgramTools.init)
         sources[name] = made
         return made
     }

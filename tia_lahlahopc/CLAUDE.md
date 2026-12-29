@@ -421,6 +421,22 @@ Spec sections 25 to 28. Checks: `scripts/test-workforce.swift` (551) and the new
   beside Telegram and WhatsApp. **Not tried against the live services yet**: only what they send was tested, from
   their documented shapes. Services that need a public webhook (LINE, Teams, Google Chat…) are listed as not possible.
 
+## 4.19: Company systems (this edition only): the LMS/TMS, storefront and HRMS APIs for the agents
+
+- `Services/CompanySystems.swift`. Settings ▸ Company systems (and the pencil on the connector's card) holds, for each of
+  the three systems, an address, an API key and the paths agents may read. Address and paths are per Mac (UserDefaults
+  `system.<id>.address` / `.paths`); the key is in the Keychain (`system.<id>.key`), never in the team file, a log or a
+  tool answer (an answer that echoes the key has it replaced).
+- The connector is `mac://company_systems` ("Company systems"), a `MacToolSource` like GitHub: it joins the team once one
+  system has a key (`MacConnectors.link`), and gives two read-only tools, `company_systems_list` and
+  `company_system_get {system, path}`.
+- **It can only read.** `CompanySystems.get` sends GET and nothing else, to the system's own https host only, and
+  `CompanySystems.refusal` allows a path only when it is on that system's list and none of its words does something
+  (run, cron, send, sync, update, delete, import… as whole words, so `approved-trainer-ranking` passes). Before adding a
+  path to a default list, read the route: a GET that writes (a backfill, a job) must stay off it. Checked with 14
+  path cases; **not yet tried from the installed app with real keys**.
+- Not in the training edition and not in the spec: it is a customization of this app.
+
 ## 4.18: the side-panel assistant reads the Company Ontology
 
 - `HermesBridge.writeOntology()` writes the ontology pages as Markdown files into the assistant workspace, folder

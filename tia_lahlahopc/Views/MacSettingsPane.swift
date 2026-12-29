@@ -101,6 +101,8 @@ struct MacSettingsPane: View {
                     .foregroundStyle(backfilled != nil ? .green : Theme.secondaryText)
             }
 
+            CompanySystemsSection()
+
             Section("Agent safety") {
                 Toggle("Allow agent to delete", isOn: $allowsAgentDeletion)
                 Text(allowsAgentDeletion

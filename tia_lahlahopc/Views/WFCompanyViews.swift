@@ -75,6 +75,7 @@ struct WFConnectorsView: View {
     @State private var program: MacProgram?
     @State private var settingUpGoogle = false
     @State private var settingUpGitHub = false
+    @State private var settingUpSystems = false
     @State private var checks: [MacConnectors.Check] = []
     @State private var gitHub: (works: Bool, text: String)?
     @State private var deleting: WFConnector?
@@ -87,7 +88,8 @@ struct WFConnectorsView: View {
         let connectors = workforce.store.doc.connectors
         let googleLink = connectors.first { $0.isLocal && MacConnectors.name($0) == MacConnectors.google }
         let gitHubLink = connectors.first { $0.isLocal && MacConnectors.name($0) == MacConnectors.github }
-        let programs = connectors.filter { $0.isLocal && !$0.isClaude && ![MacConnectors.google, MacConnectors.github].contains(MacConnectors.name($0)) }
+        let systemsLink = connectors.first { $0.isLocal && MacConnectors.name($0) == CompanySystems.connector }
+        let programs = connectors.filter { $0.isLocal && !$0.isClaude && ![MacConnectors.google, MacConnectors.github, CompanySystems.connector].contains(MacConnectors.name($0)) }
         let claude = connectors.filter(\.isClaude)
         let remote = connectors.filter { !$0.isLocal }
         let showsGoogle = googleLink != nil || google.isSignedIn || google.signingIn
@@ -102,6 +104,7 @@ struct WFConnectorsView: View {
             LazyVGrid(columns: Self.threeCards, alignment: .leading, spacing: 10) {
                 if showsGoogle { googleCard(googleLink) }
                 if let gitHubLink { gitHubCard(gitHubLink) }
+                systemsCard(systemsLink)
                 ForEach(programs) { card($0) }
                 claudeCards(claude)
                 ForEach(remote) { card($0) }
@@ -144,6 +147,7 @@ struct WFConnectorsView: View {
         .sheet(item: $program) { MacProgramEditor(program: $0) }
         .sheet(isPresented: $settingUpGoogle) { GoogleClientEditor() }
         .sheet(isPresented: $settingUpGitHub, onDismiss: { Task { await checkGitHub() } }) { GitHubTokenEditor() }
+        .sheet(isPresented: $settingUpSystems) { CompanySystemsEditor() }
         .task(id: google.isSignedIn) { await checkGoogle() }
         .task { await checkGitHub() }
         .confirmationDialog("Delete \(deleting?.name ?? "this connector")?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), titleVisibility: .visible) {
@@ -267,6 +271,19 @@ struct WFConnectorsView: View {
         if Workforce.isDemo { gitHub = (true, "Signed in as sam-lee, with the GitHub app on this Mac."); return }
         gitHub = nil
         gitHub = await GitHubTools.check()
+    }
+
+    /// The company's own systems (this edition only): always a card, so the owner finds where the keys go.
+    private func systemsCard(_ connector: WFConnector?) -> some View {
+        let ready = CompanySystems.ready.map(\.title)
+        return row(CompanySystems.title, tags: ["\(ready.count) of \(CompanySystems.all.count) set up"], connector: connector) {
+            Text(ready.isEmpty ? "LMS/TMS, storefront and HRMS: live facts for your agents, read only. Give each its key to start."
+                 : "Agents read live from: \(ready.joined(separator: ", ")). They can only read, and only the paths you list.")
+                .foregroundStyle(LL.muted).fixedSize(horizontal: false, vertical: true)
+        } buttons: {
+            if let connector { test(button: connector) }
+            LLIconButton("pencil", "Set up") { settingUpSystems = true }
+        }
     }
 
     private func gitHubCard(_ connector: WFConnector?) -> some View {
