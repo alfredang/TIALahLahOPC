@@ -124,6 +124,7 @@ struct WFSyncState: Equatable {
             out.doc.teams = remote.doc.teams
             out.doc.projects = remote.doc.projects
             out.doc.ceoNotes = remote.doc.ceoNotes
+            out.doc.goalLoops = remote.doc.goalLoops
             out.doc.ontology = remote.doc.ontology
             out.doc.teamMemory = remote.doc.teamMemory
             out.doc.extra = remote.doc.extra
@@ -624,6 +625,14 @@ final class WorkforceStore {
 
     /// The CEO's sticky notes, whole: the board keeps their order, places and colours.
     func setNotes(_ notes: [WFCEONote]) { update(meta: true) { $0.ceoNotes = Array(notes.prefix(WFCEONote.limit)) } }
+
+    /// Saves a goal's loop, or removes it (nil) when the goal is removed.
+    func setGoalLoop(_ loop: WFGoalLoop?, goal: String) {
+        update(meta: true) { doc in
+            doc.goalLoops.removeAll { $0.goal == goal }
+            if let loop { doc.goalLoops.append(loop) }
+        }
+    }
 
     /// Saves a page of the Company Ontology. False when another page has its title, or there are too many.
     @discardableResult

@@ -1,7 +1,7 @@
 // Tests for the Workforce engine (docs/WORKFORCE-SPEC.md, section 10): schedules, the org chart,
 // the team file, iCloud merge, the model wire formats, the MCP client and the agent run loop,
 // against a scripted network. Nothing here calls a real provider.
-// Run: xcrun swiftc -D DEBUG -parse-as-library PlannerApp/Workforce/Workforce{JSON,Models,Schedule,Providers,MCP,Store,Engine,Roster,Live,Samples,Teams}.swift scripts/test-workforce.swift -o /tmp/lahlah-workforce-tests && /tmp/lahlah-workforce-tests   (prints "OK: N checks passed")
+// Run: xcrun swiftc -D DEBUG -parse-as-library PlannerApp/Workforce/Workforce{JSON,Models,Schedule,Providers,MCP,Store,Engine,Roster,Live,Samples,Teams,Goals}.swift scripts/test-workforce.swift -o /tmp/lahlah-workforce-tests && /tmp/lahlah-workforce-tests   (prints "OK: N checks passed")
 import Foundation
 
 /// A network that answers from a script and remembers what it was sent.
@@ -612,6 +612,87 @@ struct WorkforceTests {
             equal(steps[3].detail, "No key", "steps: the error is the detail")
             top.status = .succeeded
             equal(WFLive.standing(WFLive.steps(top, in: [child, top])), "All steps done", "steps: all done")
+        }
+
+        // Section 36: a goal that runs as a loop.
+        do {
+            let day = at("2026-12-29T00:00:00Z")
+            func step(_ loop: WFGoalLoop?, _ event: WFGoalEvent) -> WFGoalLoop? { WFGoalLoop.apply(event, to: loop, goal: "g1", name: "Open a second shop", now: day) }
+            check(WorkforceDoc().json["goalLoops"] == .null, "36: a team without loops is written as before")
+            let started = step(nil, .start(agent: "a1"))!
+            if case .object(let object) = started.json {
+                equal(Set(object.keys), ["goal", "name", "agent", "state", "phase", "steps"], "36: the fields of a new loop")
+                check(object["state"] == .string("evaluating") && object["phase"] == .string("evaluate") && object["steps"] == .array([]), "36: a new loop is evaluating, with no steps")
+            }
+            let plan = step(started, .answer("Plan A", run: "r1"))!
+            check(plan.state == .plan && plan.steps.count == 1 && plan.steps[0].kind == .plan && plan.steps[0].text == "Plan A" && plan.steps[0].run == "r1", "36: an answer while evaluating is the plan")
+            check(step(plan, .comment("  ")) == nil, "36: an empty comment changes nothing")
+            let again = step(plan, .comment("Cheaper"))!
+            check(again.state == .evaluating && again.phase == .evaluate && again.steps.last?.kind == .comment, "36: a comment on the plan asks for a new one")
+            let acting = step(plan, .approve(""))!
+            check(acting.state == .acting && acting.phase == .act && acting.steps.last?.kind == .approval && acting.steps.last?.text == "", "36: approving starts the work")
+            let failed = step(acting, .failure("No key", run: "r2"))!
+            check(failed.state == .problem && failed.steps.last?.kind == .problem && failed.steps.last?.text == "No key", "36: a failed run is a problem")
+            equal(step(failed, .retry)?.state, .acting, "36: trying again repeats the phase")
+            let review = step(acting, .answer("Did it", run: "r2"))!
+            check(review.state == .review && review.steps.last?.kind == .report, "36: an answer while acting is the report")
+            equal(step(review, .comment("Go on"))?.state, .acting, "36: a comment on the report continues the work")
+            equal(step(review, .replan("Rethink"))?.state, .evaluating, "36: or asks for a new plan")
+            check(step(review, .approve("")) == nil, "36: there is nothing to approve in review")
+            equal(step(review, .reached)?.state, .reached, "36: the CEO says it is reached")
+            let stopped = step(acting, .stop)!
+            check(stopped.state == .stopped && step(stopped, .answer("Late", run: "r2")) == nil && step(stopped, .stop) == nil, "36: after a stop a late answer changes nothing")
+            equal(step(stopped, .start(agent: "a2"))?.steps.count, stopped.steps.count, "36: starting again keeps the steps")
+            check(step(started, .start(agent: "a2")) == nil && step(nil, .approve("")) == nil, "36: no second start, and nothing without a loop")
+            equal(step(started, .lost)?.steps.last?.text, WFGoalLoop.lostText, "36: a loop the app left behind is a problem")
+
+            equal(started.task, [WFGoalLoop.evaluateHead, WFGoalLoop.evaluateAsk, "Goal: Open a second shop"].joined(separator: "\n\n"), "36: the evaluate task with no history")
+            var history = again; history.steps[0].text = "P"
+            check(history.task.contains("History of this goal, oldest first:\n\n[plan] P\n\n[comment] Cheaper") && history.task.hasSuffix("The CEO's newest comment, which you must follow: Cheaper"), "36: the history and the newest comment")
+            check(acting.task.hasPrefix(WFGoalLoop.actHead) && acting.task.contains("[plan] Plan A\n\n[approval]") && !acting.task.contains("[approval] "), "36: the act task, and an approval without words")
+            var long = started; long.steps = (1...15).map { WFGoalStep(.report, "R\($0)") }
+            check(long.task.contains("(3 earlier steps left out)") && long.task.components(separatedBy: "[report]").count == 13 && !long.task.contains("R3\n"), "36: only the newest 12 steps are sent")
+            var many = started; many.state = .review
+            for index in 1...205 { many = step(many, .comment("C\(index)"))!; many.state = .review }
+            equal(many.steps.count, 200, "36: a loop keeps its newest 200 steps")
+            equal(WFGoalLoop.name(inTask: acting.task), "Open a second shop", "36: the goal's name is read out of the task")
+
+            check(WFGoalLoop.boxes(plan) == [.done, .done, .now, .idle, .idle], "36: plan marks the third box")
+            check(WFGoalLoop.boxes(failed) == [.done, .done, .done, .failed, .idle], "36: a problem while acting marks the fourth as failed")
+            check(WFGoalLoop.boxes(step(review, .reached)) == Array(repeating: .done, count: 5) && WFGoalLoop.boxes(nil) == Array(repeating: .idle, count: 5), "36: reached is all done, no loop is none")
+            equal(WFGoalLoop.words(review), "Report waits for your review", "36: the state in words")
+
+            var team = WorkforceDoc()
+            var second = plan; second.goal = "g2"
+            var third = acting; third.goal = "g3"
+            team.goalLoops = [review, second, third]
+            equal(team.goalsWaiting, 2, "36: two goals wait for the CEO")
+            let back = try? WorkforceDoc(json: team.json)
+            check(back?.goalLoops == team.goalLoops, "36: loops are read back as written")
+
+            // The engine: a start runs the agent, and the answer is the plan.
+            let http = FakeHTTP(), store = makeStore()
+            store.settings.agentsLearn = false
+            let engine = WorkforceEngine(store: store, http: http)
+            let atlas = store.doc.coordinator!
+            http.handler = { _, _ in chat("Evaluation: clear. Recommended plan: 1. Find a site.") }
+            equal(engine.goal(.start(agent: "nobody"), goal: "g1", name: "Open a second shop"), WFGoalLoop.noAgent, "36: a loop needs an active agent")
+            check(store.doc.goalLoops.isEmpty, "36: a refused start saves nothing")
+            check(engine.goal(.start(agent: atlas.id), goal: "g1", name: "Open a second shop") == nil && store.doc.goalLoop("g1")?.state == .evaluating, "36: the start is saved as evaluating")
+            for _ in 0..<400 where store.doc.goalLoop("g1")?.state == .evaluating { try? await Task.sleep(nanoseconds: 10_000_000) }
+            let made = store.doc.goalLoop("g1")
+            check(made?.state == .plan && made?.steps.last?.text.contains("Find a site") == true, "36: the agent's answer is the plan that waits")
+            let run = store.runs.first { $0.id == made?.steps.last?.run }
+            check(run?.origin == "goal" && run?.input.hasPrefix(WFGoalLoop.evaluateHead) == true, "36: the run has the origin goal and the evaluate task")
+            equal(WFUpdate.all(store.runs).first?.title, "Goal: Open a second shop", "36: its CEO Update is titled with the goal")
+            http.handler = { _, _ in chat("What I did: signed the lease.") }
+            engine.goal(.approve("Go"), goal: "g1", name: "Open a second shop")
+            engine.goal(.stop, goal: "g1", name: "Open a second shop")
+            try? await Task.sleep(nanoseconds: 300_000_000)
+            check(store.doc.goalLoop("g1")?.state == .stopped && store.doc.goalLoop("g1")?.steps.last?.kind == .stopped, "36: an answer after a stop is thrown away")
+            store.update(meta: true) { $0.goalLoops[0].state = .acting }
+            engine.recoverGoalLoops()
+            equal(store.doc.goalLoop("g1")?.state, .problem, "36: a loop with no run going is a problem at opening")
         }
 
         // Sections 25 to 27: sticky notes, the ontology and workflows.

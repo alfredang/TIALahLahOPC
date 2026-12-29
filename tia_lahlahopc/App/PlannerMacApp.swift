@@ -96,6 +96,12 @@ struct PlannerMacApp: App {
         _ = add("Sample Client One Pte Ltd", under: ato, items: 3)
         _ = add("Courses", under: projects, items: 1)
         _ = add("Reading", items: 2)
+        // Three goals with fixed ids, so the sample loops (`-workforceStarterTeam`) can belong to them.
+        for (title, id) in WorkforceMacSupport.sampleGoals {
+            let goal = PlannerItem(title: title, kind: .goal)
+            goal.id = id
+            context.insert(goal)
+        }
     }
 
     /// DEBUG-only: create/update the CloudKit **development** schema for the SwiftData models

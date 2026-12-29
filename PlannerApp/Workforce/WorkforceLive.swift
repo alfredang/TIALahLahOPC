@@ -84,7 +84,8 @@ struct WFUpdate: Identifiable, Equatable {
             if !failed, said.isEmpty || said.hasPrefix("[SILENT]") || said.hasSuffix("[SILENT]") { return nil }
             let first = run.input.split(whereSeparator: \.isNewline).first.map(String.init) ?? ""
             let job = "Scheduled job: "
-            let title = run.origin.hasPrefix("job") && first.hasPrefix(job) ? String(first.dropFirst(job.count)) : WFUpdate.short(run.input, 80)
+            let goal = run.origin == WFGoalLoop.origin ? WFGoalLoop.name(inTask: run.input).map { "Goal: " + WFUpdate.short($0, 74) } : nil
+            let title = goal ?? (run.origin.hasPrefix("job") && first.hasPrefix(job) ? String(first.dropFirst(job.count)) : WFUpdate.short(run.input, 80))
             return WFUpdate(id: run.id, at: run.endedAt ?? run.startedAt, memberId: run.memberId, name: run.memberName, title: title,
                             text: failed ? (run.error.isEmpty ? "It did not finish." : run.error) : said, failed: failed,
                             kind: ["job", "jobnow", "schedule"].contains(run.origin) ? .report : .task)

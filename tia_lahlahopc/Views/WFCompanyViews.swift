@@ -10,8 +10,8 @@ struct WFCompanyView: View {
     var body: some View {
         Form {
             Section {
-                // The same order as LahLah OPC: name, mission, vision, goals, about the business.
-                WFCompanyFields(saved: { saved = true }, middle: AnyView(LLField("Goals") { WFGoalsRows() }))
+                // The same order as LahLah OPC: name, mission, vision, about the business. The goals are on CEO ▸ CEO Goal.
+                WFCompanyFields(saved: { saved = true })
             } header: {
                 Text("Who the company is. Every AI agent reads this before each task, so its plans, research, products and replies fit your business. It is saved as you go, in the team file.")
                     .font(.ll(.callout)).foregroundStyle(LL.muted).fixedSize(horizontal: false, vertical: true).padding(.bottom, 6)

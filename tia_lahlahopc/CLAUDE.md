@@ -421,6 +421,27 @@ Spec sections 25 to 28. Checks: `scripts/test-workforce.swift` (551) and the new
   beside Telegram and WhatsApp. **Not tried against the live services yet**: only what they send was tested, from
   their documented shapes. Services that need a public webhook (LINE, Teams, Google Chat…) are listed as not possible.
 
+## 4.23: the CEO section, and a goal that runs as a loop
+
+Spec section 36. Checks: `scripts/test-workforce.swift` (637). Seen on sample data only (the check copy); **the loop was
+not run against a real model yet**.
+
+- **Sidebar order**: Company (Company Profile, Settings, Company Ontology, Company Memory), CEO (CEO Update, CEO Goal,
+  CEO Notes), Workforce, Work, Schedules, Workflows, Plugins. Settings has no button at the foot any more; the version
+  line stays there.
+- **CEO Goal** (`Views/WFGoalView.swift`): the goals left Company Profile. A goal is still the planner's goal item; its
+  loop is in the team file (`goalLoops`, keyed by the item's id in lower case), so no CloudKit change. The second look,
+  "Researched pages", is the old Goals pane.
+- **The loop** (`PlannerApp/Workforce/WorkforceGoals.swift`, pure and tested; `WorkforceEngine.goal`): the CEO sets the
+  goal, the agent evaluates it and recommends a plan, the CEO approves or asks for changes, the agent acts and reports,
+  the CEO comments and the agent goes on, until the CEO says the goal is reached or stops it. Each agent turn is one run
+  with the origin `goal`, shown in CEO Update as `Goal: <name>`. A loop whose run was lost (the app quit) becomes
+  `problem` at the next start (`recoverGoalLoops`). The sidebar count is the loops that wait for the CEO.
+- Pictures: `-debugSidebar goals -debugGoalOpen YES` with `-seedSampleData -workforceStarterTeam YES` (three sample
+  goals, two with a loop).
+- Not here: the sample companies with "Clear sample data" (spec 37) are for the training edition, because this app holds
+  the owner's live company; the AI assistant panel (spec 38) is this app's side panel, which it already had.
+
 ## 4.22: the top bar is black
 
 - The main window's top bar is black (#1c1c1e) with the title in light grey, in light and dark, the same as LahLah OPC's

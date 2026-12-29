@@ -750,6 +750,10 @@ extension WorkforceMacSupport {
     static let sampleTasks: [String: UUID] = ["Courses": UUID(uuidString: "5A3C0000-0000-4000-8000-000000000001")!,
                                               "Sample Client One Pte Ltd": UUID(uuidString: "5A3C0000-0000-4000-8000-000000000002")!]
 
+    static let sampleGoals: [(String, UUID)] = [("Open the second shop by 31 March", UUID(uuidString: "60A10000-0000-4000-8000-000000000001")!),
+                                                ("Ten office subscriptions by 30 June", UUID(uuidString: "60A10000-0000-4000-8000-000000000002")!),
+                                                ("Weekend market stall that pays for itself by May", UUID(uuidString: "60A10000-0000-4000-8000-000000000003")!)]
+
     func runSelfTestIfRequested() {
         NSLog("WF-SELFTEST demo=%d path=%@", Workforce.isDemo ? 1 : 0, UserDefaults.standard.string(forKey: "workforceSelfTest") ?? "none")
         // `-workforceStarterTeam YES` on sample data: the starter team, for pictures of the pages.
@@ -772,6 +776,20 @@ extension WorkforceMacSupport {
                     project.about = about
                     store.save(project)
                 }
+            }
+            // Two goals with a loop, so CEO Goal shows a report to review and a plan to approve.
+            if store.doc.goalLoops.isEmpty, let lead = store.doc.coordinator {
+                let ids = Self.sampleGoals.map { $0.1.uuidString.lowercased() }, names = Self.sampleGoals.map(\.0)
+                var first = WFGoalLoop(goal: ids[0], name: names[0], agent: lead.id)
+                first.steps = [WFGoalStep(.plan, "Evaluation: the goal is clear and dated. The lease is the risk.\n\nRecommended plan:\n1. Nova shortlists three units in Tanjong Pagar by 10 January.\n2. You view them and pick one by 17 January.\n3. Atlas books the fit-out for February.\n\nHow we will know: the shop takes its first order by 31 March."),
+                               WFGoalStep(.approval, "Go ahead. Keep the rent under $9,000."),
+                               WFGoalStep(.report, "What I did: Nova shortlisted three units, all under $9,000 a month.\n\nResults: the unit at Tras Street is the best fit, 620 sq ft, free from 1 February.\n\nWhat is left: your viewing, the lease, the fit-out.\n\nIs the goal reached: no.\n\nWhat I need from the CEO: a date to view Tras Street.")]
+                (first.state, first.phase) = (.review, .act)
+                var second = WFGoalLoop(goal: ids[1], name: names[1], agent: lead.id)
+                second.steps = [WFGoalStep(.plan, "Evaluation: ten offices by June needs about forty conversations.\n\nRecommended plan:\n1. Muse writes a one-page offer by Friday.\n2. Mercury lists sixty offices within 1 km of the shop.\n3. A free tasting week for the first five that answer.")]
+                (second.state, second.phase) = (.plan, .evaluate)
+                store.setGoalLoop(first, goal: ids[0])
+                store.setGoalLoop(second, goal: ids[1])
             }
             // Two skills, so the Skills page shows its cards.
             if store.doc.skills.isEmpty {

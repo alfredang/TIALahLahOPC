@@ -1120,6 +1120,8 @@ struct WorkforceDoc: Hashable, Sendable {
     var projects: [WFProject] = []
     /// The CEO's sticky notes (spec section 25).
     var ceoNotes: [WFCEONote] = []
+    /// The loops of the goals, one a goal (spec section 36). Left out when empty.
+    var goalLoops: [WFGoalLoop] = []
     /// The Company Ontology: the company in pages (spec section 26).
     var ontology: [WFKnowledge] = []
     /// What each team knows, by team id. Left out when empty.
@@ -1155,6 +1157,8 @@ struct WorkforceDoc: Hashable, Sendable {
         projects = reader.array("projects").compactMap(WFProject.init(json:)).filter { projectIDs.insert($0.id).inserted }
         var noteIDs = Set<String>()
         ceoNotes = Array(reader.array("ceoNotes").compactMap(WFCEONote.init(json:)).filter { noteIDs.insert($0.id).inserted }.prefix(WFCEONote.limit))
+        var loopGoals = Set<String>()
+        goalLoops = reader.array("goalLoops").compactMap(WFGoalLoop.init(json:)).filter { loopGoals.insert($0.goal).inserted }
         var pageTitles = Set<String>()
         ontology = Array(reader.array("ontology").map(WFKnowledge.init(json:)).filter { !$0.title.isEmpty && pageTitles.insert($0.title.lowercased()).inserted }.prefix(WFOntology.limit))
         for (id, entries) in reader.take("teamMemory").objectValue ?? [:] {
@@ -1196,6 +1200,7 @@ struct WorkforceDoc: Hashable, Sendable {
         if !teams.isEmpty { object["teams"] = .array(teams.map(\.json)) }
         if !projects.isEmpty { object["projects"] = .array(projects.map(\.json)) }
         if !ceoNotes.isEmpty { object["ceoNotes"] = .array(ceoNotes.map(\.json)) }
+        if !goalLoops.isEmpty { object["goalLoops"] = .array(goalLoops.map(\.json)) }
         if !ontology.isEmpty { object["ontology"] = .array(ontology.map(\.json)) }
         if !teamMemory.isEmpty { object["teamMemory"] = .object(teamMemory.mapValues { .array($0.map(\.json)) }) }
         object["members"] = .array(members.map(\.json))

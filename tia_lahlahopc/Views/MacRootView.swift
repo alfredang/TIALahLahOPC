@@ -25,7 +25,7 @@ enum SidebarItem: String, CaseIterable, Identifiable, Hashable {
         case .todos:        return "Tasks"
         case .appointments: return "Appointments"
         case .pages:        return "All documents"
-        case .goals:        return "Goals"
+        case .goals:        return "CEO Goal"
         case .ideas:        return "CEO Notes"
         case .calendar:     return "Calendar"
         case .jobs:         return "Agentic workflows"
@@ -531,30 +531,19 @@ struct MacRootView: View {
             let counts = subtreeActiveCounts
             let allRows = ListHierarchy.rows(lists, collapsed: collapsed)
             category("Company") {
-                // The order the CEO reads a company in: what it is, how it works, what it has learned, what it reports.
+                // What the company is, how the app is set up, how the company works, what it has learned.
                 categoryRow(.company)
+                categoryRow(.settings)
                 categoryRow(.ontology)
                 categoryRow(.memory)
+            }
+            // What the CEO reads, wants and writes (spec section 36).
+            category("CEO") {
                 // The agents' reports (Morning Brief etc.), opened in the page window.
                 categoryRow(.updates, count: todaysUpdates)
+                // The number of goals that wait for the CEO: a plan to approve, a report to review, a problem.
+                categoryRow(.goals, count: Workforce.shared.store.doc.goalsWaiting)
                 categoryRow(.ideas, count: Workforce.shared.store.doc.ceoNotes.count)
-            }
-            // What is done: the company's goals (on the Company page) → projects → tasks.
-            category("Work") {
-                // The planner's project folders belong to Projects: they sit under its row, which folds them.
-                if let projects = rootList(Self.projectsRoot) {
-                    let tree = Array(treeRows(projects, in: allRows).dropFirst())
-                    projectsRow(under: projects)
-                    if !projectsFolded {
-                        ForEach(tree) { row in
-                            listRows(row, depth: row.depth, collapsed: collapsed, counts: counts)
-                        }
-                        .onMove { moveRows(tree, in: allRows, from: $0, to: $1) }
-                    }
-                } else {
-                    categoryRow(.projects, count: workforceProjects)
-                }
-                categoryRow(.work, count: count(for: .all))
             }
             // Who does it: the org chart → teams → people → agents.
             category("Workforce") {
@@ -574,10 +563,22 @@ struct MacRootView: View {
                     groupRows(.agent)
                 }
             }
-            category("Plugins") {
-                categoryRow(.connectors)
-                categoryRow(.skills)
-                categoryRow(.channels)
+            // What is done: the CEO's goals → projects → tasks.
+            category("Work") {
+                // The planner's project folders belong to Projects: they sit under its row, which folds them.
+                if let projects = rootList(Self.projectsRoot) {
+                    let tree = Array(treeRows(projects, in: allRows).dropFirst())
+                    projectsRow(under: projects)
+                    if !projectsFolded {
+                        ForEach(tree) { row in
+                            listRows(row, depth: row.depth, collapsed: collapsed, counts: counts)
+                        }
+                        .onMove { moveRows(tree, in: allRows, from: $0, to: $1) }
+                    }
+                } else {
+                    categoryRow(.projects, count: workforceProjects)
+                }
+                categoryRow(.work, count: count(for: .all))
             }
             category("Schedules") {
                 ForEach(SidebarItem.schedules.filter { $0 != .jobs }) { item in
@@ -588,6 +589,11 @@ struct MacRootView: View {
             // The scheduled workflows and their executions have a part of their own, after Schedules.
             category("Workflows") {
                 categoryRow(.jobs, count: 0)
+            }
+            category("Plugins") {
+                categoryRow(.connectors)
+                categoryRow(.skills)
+                categoryRow(.channels)
             }
         }
         .listStyle(.plain)
@@ -697,15 +703,9 @@ struct MacRootView: View {
     /// The icon column a child row leaves empty.
     private static let childGutter: CGFloat = 25
 
-    /// Settings, then the version and the iCloud state, always in view under the list.
+    /// The version and the iCloud state, always in view under the list. Settings is a row of Company.
     private var sidebarFooter: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Button { selection = .category(.settings) } label: {
-                let open = selection == .category(.settings)
-                LLNavRow(selected: open) { LLNavLabel(title: SidebarItem.settings.title, icon: SidebarItem.settings.icon, selected: open) }
-            }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("sidebar.settings")
             HStack(spacing: 6) {
                 Text(Self.versionLabel)
                 Spacer(minLength: 0)
@@ -1048,6 +1048,7 @@ struct MacRootView: View {
         switch selection {
         case .category(.work): TasksLook.isShown(.todo)
         case .category(.ideas): WFNotesPage<EmptyView>.showsIdeas
+        case .category(.goals): WFGoalsPage<EmptyView>.showsPages
         case .category(let item): [.all, .today, .scheduled, .pinned, .todos, .appointments, .pages, .goals].contains(item)
         case .userList, .digitalStaff: true
         case .group: false
@@ -1080,6 +1081,12 @@ struct MacRootView: View {
             WFMemoryView().environment(Workforce.shared)
         case .category(.ontology):
             WFOntologyView().environment(Workforce.shared)
+        case .category(.goals):
+            WFGoalsPage {
+                MacPlannerPane(selection: selection,
+                               onOpenList: { selection = .userList($0) },
+                               onOpenAgent: { selection = .digitalStaff($0) })
+            }
         case .category(.ideas):
             WFNotesPage {
                 MacPlannerPane(selection: selection,

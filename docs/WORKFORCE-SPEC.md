@@ -1364,3 +1364,198 @@ Things the CEO picks from are drawn as cards, three in a row on a desktop window
 ### Test vectors
 - Nothing here changes data, so there are no vectors for the engine. Each app checks its own pages: three cards share one
   row at a window 1440 wide; the switch set to List is still List after the app is closed and opened again.
+
+## 36. The CEO section, and a goal that runs as a loop
+
+What the CEO reads, wants and writes has its own part of the sidebar, and a goal is no longer only a line on the Company
+page: an agent works on it in rounds, and the CEO decides after every round.
+
+**Sidebar.** **Company** holds, in this order: Company Profile, **Settings**, Company Ontology, Company Memory. Settings
+is the same page as before; it no longer has a row of its own at the foot of the sidebar, where only the version line
+stays. After Company comes **CEO**, in this order: CEO Update (section 23), **CEO Goal**, CEO Notes (section 25). Goals leave the Company Profile page: they are added, renamed, ticked
+as reached and removed on CEO Goal. Where the goals are stored does not change (section 24), and the prompt names them as
+before.
+
+The parts of the sidebar come in this order: Company, CEO, Workforce, Work (Projects, Tasks), Schedules, **Workflows**,
+Plugins. Workflows has one row, **Agentic workflows** (section 27): Agent onboarding first (section 29), then every
+scheduled job, each opening to its Workflow and Execution tabs. Schedules keeps the page where jobs are made and timed.
+
+
+**No Lists.** The sidebar has no Lists part: work is grouped by project, and by nothing else. An app that kept planner
+lists turns them into projects once, when it opens with lists still there:
+- each list becomes the project with the same name (case ignored), which is made when there is none;
+- a task of the list that has no project gets that project; a task that already has a project keeps it;
+- an appointment of the list just leaves the list (appointments are found under Schedules);
+- the lists are then removed, the task and appointment forms no longer ask for a list, and nothing makes a new one. A
+  sample company makes projects, not lists.
+A list with no name becomes no project; its items just leave it. An app whose lists already are its project folders
+(the Mac and phone planner) leaves them as they are.
+
+**The loop.** Each goal can have one loop. Top-level `goalLoops`, left out when empty:
+`[{"goal", "name", "agent", "state", "phase"?, "steps": [{"id", "kind", "at", "text", "run"?}]}]`.
+- `goal` is the goal's id, `name` the goal's name when the loop last started a run, `agent` the id of the agent that works on it.
+- `state` is one of `evaluating`, `plan`, `acting`, `review`, `problem`, `reached`, `stopped`. `phase` is `evaluate` or
+  `act`: what the last run was for; left out before the first run.
+- A step's `kind` is one of `plan` (the agent's evaluation and recommended plan), `approval` (the CEO approved the plan),
+  `report` (what the agent did), `comment` (the CEO's words), `problem` (a run failed; the text is the error),
+  `reached`, `stopped`. `run` is the id of the run that wrote a `plan`, `report` or `problem`; left out otherwise.
+  Steps are in the order they happened, oldest first.
+
+How the state moves. Anything not in this table changes nothing.
+
+| State | What happens | New state | Step added |
+|---|---|---|---|
+| no loop, `stopped`, `reached` | the CEO starts the loop with an agent | `evaluating` | none (the steps of an earlier loop stay) |
+| `evaluating` | the run ends with an answer | `plan` | `plan` |
+| `evaluating`, `acting` | the run fails | `problem` | `problem` |
+| `plan` | the CEO approves | `acting` | `approval` (text: the comment, or empty) |
+| `plan` | the CEO comments | `evaluating` | `comment` |
+| `acting` | the run ends with an answer | `review` | `report` |
+| `review` | the CEO comments | `acting` | `comment` |
+| `review` | the CEO asks for a new plan, with a comment | `evaluating` | `comment` |
+| `problem` | the CEO tries again | `evaluating` when `phase` is `evaluate`, else `acting` | none |
+| `plan`, `review`, `problem` | the CEO says the goal is reached | `reached` | `reached` |
+| any state but `reached` and `stopped` | the CEO stops the goal | `stopped` | `stopped` |
+
+- Entering `evaluating` or `acting` starts one run of the loop's agent with the origin `goal`; `phase` is set to
+  `evaluate` or `act`. Nothing else starts a run: after a plan and after a report the loop waits for the CEO, however long.
+- A comment must have text (4 000 characters at most). A step's text is cut at 8 000 characters. A loop keeps its
+  newest 200 steps.
+- `reached` also ticks the goal as reached. Unticking the goal, or starting the loop again, does not remove steps.
+- Stopping while a run is going leaves the run to end; its answer is thrown away, because the state is no longer
+  `evaluating` or `acting` when it comes back. An answer is also thrown away when its run is not the loop's newest.
+- Removing a goal removes its loop. A loop whose agent is gone, stopped or not an agent cannot start a run: starting,
+  approving, commenting and trying again are refused with "Choose an active agent for this goal." The CEO can change
+  the loop's agent in any state that is not `evaluating` or `acting`.
+- The app must be open for the run, as for every task. If the app closes during a run, the loop is found in `evaluating`
+  or `acting` with no run going when it opens again, and is then moved to `problem` with the text
+  "The app closed before the agent finished."
+
+**The task the agent gets.** It starts with one of these lines, then the same blocks.
+- `evaluate`: `GOAL LOOP — EVALUATE AND PLAN`, then: `Evaluate this company goal and recommend a plan. Do not act on it yet:
+  the CEO must approve the plan first. Answer with these headings: Evaluation (is the goal clear, measurable and
+  reachable, and what is missing), Where we stand, Recommended plan (numbered steps, each with who does it and by when),
+  What I need from the CEO, How we will know the goal is reached.`
+- `act`: `GOAL LOOP — ACT AND REPORT`, then: `The CEO approved the plan for this company goal. Do the next part of it now
+  with your tools and your team, as far as you can in one run. Answer with these headings: What I did, Results, What is
+  left, Is the goal reached (yes or no, and why), What I need from the CEO.`
+- Then `Goal: <name>`, then, when there are steps, `History of this goal, oldest first:` and one block a step:
+  `[<kind>] <text>`, with `[approval]` alone when the approval has no comment. Only the newest 12 steps are sent, each cut
+  at 2 000 characters; when steps were left out the first line under the heading is `(<n> earlier steps left out)`.
+- When the newest step is a `comment`, the task ends with `The CEO's newest comment, which you must follow: <text>`.
+
+**CEO Goal page.** A box to add a goal, then the goals: reached ones last. A goal shows its name, a tick for reached, and
+its loop's state in words: "Not started", "Agent is evaluating", "Plan waits for your approval", "Agent is working",
+"Report waits for your review", "Problem", "Reached", "Stopped". A goal opens to its loop:
+- a row of five boxes, **Goal → Evaluate and plan → Approve → Act → Review**, with the box of the present state marked
+  (`evaluating`: the second; `plan`: the third; `acting`: the fourth; `review`: the fifth; `problem`: the box of `phase`
+  in red; `reached`: all five done; `stopped` or no loop: none);
+- the agent, chosen from the active agents (the coordinator of section 5 to begin with);
+- the steps, newest first, each with its kind in words, when, and its text; a plan and a report open to the run in Tasks;
+- the buttons the state allows, and a comment box: **Start the loop**; **Approve the plan** and **Ask for changes**;
+  **Continue with my comment**, **Ask for a new plan** and **Goal reached**; **Try again**; **Stop the goal** in every
+  state that is not ended; **Start again** when it is.
+- A run with the origin `goal` is an entry of CEO Update like any task, titled `Goal: <name>`.
+- The sidebar's CEO Goal row shows how many goals wait for the CEO (`plan`, `review` or `problem`).
+
+### Test vectors
+- A team file without `goalLoops` is written exactly as before.
+- Start on a goal with no loop gives `{"goal","name","agent","state":"evaluating","phase":"evaluate","steps":[]}`.
+- From `evaluating`, an answer "Plan A" from run `r1` gives state `plan` and the step `{"kind":"plan","text":"Plan A","run":"r1"}`.
+- From `plan`: approve with no comment gives `acting`, phase `act`, and an `approval` step with empty text; a comment
+  "Cheaper" gives `evaluating`, phase `evaluate`, and a `comment` step. An empty comment changes nothing.
+- From `acting`: an answer gives `review` and a `report` step; a failure "No key" gives `problem` and a `problem` step, and
+  trying again gives `acting`.
+- From `review`: a comment gives `acting`; "Goal reached" gives `reached` and ticks the goal; approve changes nothing.
+- Stop from `acting` gives `stopped`; an answer that arrives afterwards changes nothing.
+- The evaluate task for the goal "Open a second shop" with no steps is the first line, the instruction, and
+  `Goal: Open a second shop`, with no history heading. With the steps plan "P" and comment "Cheaper" it has
+  `[plan] P`, `[comment] Cheaper` and ends with `The CEO's newest comment, which you must follow: Cheaper`.
+- With 15 steps the task has `(3 earlier steps left out)` and 12 blocks.
+- The boxes: `plan` marks the third; `problem` with phase `act` marks the fourth as failed; `reached` marks none as
+  present and all five as done.
+- Two goals in `plan` and `review` and one in `acting` give the sidebar count 2.
+- Lists "Shop" (two tasks, one already in the project "Launch", and one appointment) and "shop" with no project named
+  so: one project "Shop" is made, the task without a project gets it, the other keeps "Launch", the appointment has no
+  list and no project, and no list is left. Opening the app again changes nothing.
+
+## 37. A sample fills the new pages too, and can be cleared
+
+A learner tries one sample company, clears it, and tries the other.
+
+- **What a sample holds more** than section 30 says: a loop (section 36) on two of its three goals. The first goal's loop
+  is in `review` with the steps `plan`, `approval`, `report`; the second's is in `plan` with one `plan` step; the third
+  goal has no loop. The agent of both is the sample's coordinator. No run belongs to these steps (`run` is left out)
+  and no model is called. A sample makes no lists: what were its lists are projects, and its tasks belong to them.
+  A sample has at least three skills and two connectors, each given to at least one agent; the connectors point at
+  made-up addresses and are switched off. So these pages all show data: Projects, Tasks, Human, Agent, Teams, Org
+  Chart, Scheduled jobs, CEO Update, CEO Goal, CEO Notes, Connectors and Skills. Channels stay empty: a chat link needs
+  the user's own account.
+- **Workflows of a sample.** A sample has at least three scheduled jobs, each given to one of its agents, with
+  instructions written as numbered steps (at least three), so that Agentic workflows draws a box a step. They are
+  paused: a sample never runs by itself. The first one has a finished run in the history, so its boxes are ticked and
+  its Execution tab has a row.
+- **Tasks and appointments of a sample.** They go in when the planner has no items, as before, and each carries the mark
+  `sample: "<sample id>"`, so that they can be found again. An item the user made has no mark.
+- **Which sample is loaded** is kept in the team file: top-level `sample`, the sample's id, left out when none is loaded.
+- **Clear sample data.** While `sample` is set, Settings ▸ Team file shows the line "Sample company loaded: <name>" and
+  the button **Clear sample data**. It asks first and says what goes: "This removes the sample company: its profile,
+  goals and their loops, projects, pages, memory, CEO notes, teams, members, cards, skills, connectors, scheduled jobs,
+  the finished work and the sample's tasks and appointments. Your settings, API keys and default model stay."
+  After a yes:
+  - the team is what a new, empty team is: no company profile, no goals, loops, projects, ontology pages, memory, notes,
+    teams, groups, skills, connectors or cards, and one member, the CEO (a person, named as the device's owner is);
+  - the run history is emptied, and the planner loses the items that carry the sample's mark, and no others;
+  - `sample` is left out again, the line and the button go, and "Load a sample company…" is offered as on a new team.
+- Loading a sample over a loaded sample is allowed as before, after the same warning as section 30; the items of the
+  earlier sample are removed first, by their mark.
+- Device settings are never touched by loading or clearing: API keys, AI models and the default model, the theme, the
+  consent, "Run agents on this device".
+
+### Test vectors
+- Kopi Kakis loaded: `sample` is `kopi-kakis`; two loops, in `review` (three steps: plan, approval, report) and `plan`
+  (one step); the sidebar's CEO Goal count is 2; every planner item carries `sample: "kopi-kakis"` and there is no list.
+- Cleared: the team has one member, a person; no `sample`, `goals`, `goalLoops`, `projects`, `ontology`, `ceoNotes`; the
+  run history is empty; a task the user added while the sample was loaded is still there, the sample's are not.
+- After clearing, Drama Mama loads with its 17 members without a warning about replacing a team.
+- Kopi Kakis loaded: Agentic workflows lists Agent onboarding and at least three jobs, all `Paused`; the first job's
+  Workflow tab shows Trigger, at least three step boxes and Report to the CEO, all ticked, and its Execution tab one row.
+- A team file without `sample` is written exactly as before.
+
+## 38. The AI assistant: a panel beside the pages
+
+The CEO can talk to the company from every page, without leaving it. On an app that starts command-line assistants (the
+native Mac app, with Claude Code and Codex) the panel holds those. On every other app it is a chat with one of the
+company's own agents, as follows.
+
+- **Opening.** A button with the sparkle icon, at the right of the top bar and named "AI assistant", opens and closes a
+  panel at the right of the window; so does Ctrl+J (⌘J on a Mac). The panel is 380 points wide, the pages take the rest,
+  and at a window narrower than 1 000 points it lies over the pages. Open or closed is remembered on the device. On
+  Windows the button stands left of the window's three buttons.
+- **Who answers.** At the top of the panel, a menu of the active agents, the coordinator (section 5) first and chosen to
+  begin with; the choice is remembered on the device. Beside it, **New chat**, and a button that closes the panel.
+  With no active agent the panel says "Add an AI agent first (Workforce ▸ Agent)." and has no box.
+- **An empty chat** shows "What should the team work on?" and, under it, "Ask for advice on the business, or about your
+  plan. <agent> answers with its tools and can ask its team." Then nine starters in three groups; a click on one puts it
+  in the box, without sending:
+  - RUN THE COMPANY: `Propose this quarter's strategy` · `Research my market and competitors` · `Plan a new product` ·
+    `Draft replies to customer questions`
+  - MANAGE THE TEAM: `Which AI agent should I add for marketing, and what should its role be?` · `Suggest the roles a
+    one person company needs, and who reports to whom` · `Summarise what got done this week from my tasks`
+  - PLAN MY DAY: `What needs me today?` · `What is overdue, and what should I chase first?`
+- **Sending.** Enter sends, Shift+Enter makes a new line. A message is one run of the chosen agent with the origin
+  `chat`; its input is the message followed by what was said before, in the form a chat app's messages have
+  (section 28: the mark, then `Owner: …` and `You: …`, at most 24 turns). While it runs the panel shows the newest
+  step of the run and a **Stop** button, and the box takes no second message. The answer is drawn as Markdown. A run
+  that fails shows its error in red, with the same hint as on Tasks.
+- Nothing is sent before the AI data notice is accepted: sending then opens that notice first.
+- **Kept on the device**, not in the team file: the turns of the present chat (the newest 50), so the chat is still there
+  after the app is closed. New chat empties it; changing the agent starts a new chat too.
+- A chat run is not an entry of CEO Update (section 23) and shows under Tasks ▸ History like every run.
+
+### Test vectors
+- The input for "And the price?" after the turns Owner "Plan a new drink" and You "A pandan latte." is
+  `And the price?`, the mark, `Owner: Plan a new drink`, an empty line, `You: A pandan latte.`
+- 60 turns are kept as the newest 50; the input carries at most 24 of them.
+- A click on a starter puts its text in the box and sends nothing.
+- With the notice not accepted, sending starts no run.

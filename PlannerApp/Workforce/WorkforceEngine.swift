@@ -157,6 +157,55 @@ final class WorkforceEngine {
         return id
     }
 
+    // MARK: Goals that run as a loop (spec section 36)
+
+    /// The run now working on each goal. An answer from any other run is thrown away.
+    private(set) var goalRuns: [String: String] = [:]
+
+    /// The CEO does something to a goal's loop. Returns why it was refused, or nil. A loop that enters
+    /// `evaluating` or `acting` starts one run of its agent; its end comes back into the loop.
+    @discardableResult
+    func goal(_ event: WFGoalEvent, goal id: String, name: String) -> String? {
+        let before = store.doc.goalLoop(id)
+        guard let next = WFGoalLoop.apply(event, to: before, goal: id, name: name, now: now()) else { return nil }
+        if next.isWorking {
+            guard let member = store.doc.member(next.agent), store.doc.canWorkOnGoal(next.agent) else { return WFGoalLoop.noAgent }
+            store.setGoalLoop(next, goal: id)
+            let runID = UUID().uuidString.lowercased()
+            goalRuns[id] = runID
+            let input = next.task
+            tasks[runID] = Task { [weak self] in
+                guard let self else { return }
+                let run = await self.run(member, input: input, origin: WFGoalLoop.origin, runID: runID)
+                self.tasks[runID] = nil
+                guard self.goalRuns[id] == runID else { return }
+                self.goalRuns[id] = nil
+                let end: WFGoalEvent = run.status == .succeeded ? .answer(run.output, run: runID) : .failure(run.error, run: runID)
+                let loop = self.store.doc.goalLoop(id)
+                if let after = WFGoalLoop.apply(end, to: loop, goal: id, name: loop?.name ?? name, now: self.now()) {
+                    self.store.setGoalLoop(after, goal: id)
+                }
+            }
+        } else {
+            store.setGoalLoop(next, goal: id)
+        }
+        return nil
+    }
+
+    /// Changes the agent of a loop that is not working.
+    func setGoalAgent(_ agent: String, goal id: String) {
+        guard var loop = store.doc.goalLoop(id), !loop.isWorking else { return }
+        loop.agent = agent
+        store.setGoalLoop(loop, goal: id)
+    }
+
+    /// At opening: a loop left in `evaluating` or `acting` with no run going becomes a problem.
+    func recoverGoalLoops() {
+        for loop in store.doc.goalLoops where loop.isWorking && goalRuns[loop.goal] == nil {
+            if let after = WFGoalLoop.apply(.lost, to: loop, goal: loop.goal, name: loop.name, now: now()) { store.setGoalLoop(after, goal: loop.goal) }
+        }
+    }
+
     func stop(_ runID: String) { tasks[runID]?.cancel() }
     func isActive(_ runID: String) -> Bool { tasks[runID] != nil }
 
@@ -533,7 +582,7 @@ final class WorkforceEngine {
     ]
 
     /// Runs the owner started with their own words. Only these can give an agent a standing instruction.
-    static let ownerOrigins: Set<String> = ["task", "chat", "telegram", "whatsapp", "discord", "slack", "matrix", "mattermost", "signal"]
+    static let ownerOrigins: Set<String> = ["task", "chat", WFGoalLoop.origin, "telegram", "whatsapp", "discord", "slack", "matrix", "mattermost", "signal"]
 
     /// The connectors' tools for this member, named `<slug>__<tool>`, and where each name leads.
     private func connectorTools(for member: WFMember, doc: WorkforceDoc, context: WFRunContext, runID: String,
