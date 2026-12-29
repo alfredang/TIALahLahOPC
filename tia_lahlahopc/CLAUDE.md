@@ -421,6 +421,23 @@ Spec sections 25 to 28. Checks: `scripts/test-workforce.swift` (551) and the new
   beside Telegram and WhatsApp. **Not tried against the live services yet**: only what they send was tested, from
   their documented shapes. Services that need a public webhook (LINE, Teams, Google Chat…) are listed as not possible.
 
+## 4.16: the Tasks list in time order, a task's own page, and projects assigned to a team or a member
+
+Spec sections 33 and 34. Checks: `scripts/test-workforce.swift` (593). Seen on sample data only (the check copy).
+
+- **Two structures** (section 34): CEO → Human → Agent → Team, and Company → Project → Task → Execution. They meet at
+  the project: a project is assigned to one team, or one agent, or one person (`WFProject.teamId` or `memberId`, never
+  both), and a task of that project goes only to that team or its members (`WorkforceDoc.members(of:)`,
+  `project(_:takes:)`, `outsideProject`). A person is named on the task and no execution starts.
+- **Tasks list** (`Views/MacPlannerPane.swift`): newest first by creation time (`WFLive.tasksInOrder`); each row shows
+  status (To do, In progress, Failed, To review, Done), assignee and project or "No project" (`WFTaskMarks`).
+- **A task's page** (`Views/WFTaskPage.swift`): a click on a task opens it: the task as the CEO gave it, who works on
+  it drawn as the team (`WFLiveTeamView(show:only:)`), then the execution history. Edit is a button there.
+- **Projects page** (`Views/WFMemoryView.swift`): "Assigned to" picker on a project (`WFProjectAssigneePicker`); a
+  project folder shows its assignee and is assigned from its context menu. A folder's project is the `WFProject` with
+  the same name (case ignored); no planner data changes.
+- **Give menu** (`WFGiveTask`): for a task of an assigned project it lists only that project's team or members.
+
 ## 4.15: tasks apart from appointments, executions per task, CEO Update side panel, Connectors and Projects as in LahLah OPC
 
 Spec sections 30 to 32. Checks: `scripts/test-workforce.swift` (565). Seen on sample data only (the check copy).

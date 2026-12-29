@@ -9,7 +9,12 @@ struct WFLiveTeamView: View {
     @State private var picked: String?
 
     /// `show` is a task picked in History, to open on it.
-    init(show: String? = nil) { _picked = State(initialValue: show) }
+    /// `only`: the page is about that one task (a task's own page), so there is no choice of another.
+    init(show: String? = nil, only: Bool = false) {
+        _picked = State(initialValue: show)
+        self.only = only
+    }
+    private var only = false
 
     /// A step picked in this task; nil shows whoever is working, then the answer.
     @State private var chosen: String?
@@ -26,7 +31,7 @@ struct WFLiveTeamView: View {
             content(tops, top, tree, time.date)
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
-        .onChange(of: tops.first?.id) { picked = nil; chosen = nil }
+        .onChange(of: tops.first?.id) { if !only { picked = nil; chosen = nil } }
         .sheet(item: $reporting) { run in
             FeedbackView(title: "Problem with an AI answer (run \(run.id8))", message: "Agent: \(run.memberName)\nWhat was wrong: ").wfSheetSize()
         }
@@ -43,7 +48,7 @@ struct WFLiveTeamView: View {
                 WFLiveDot(on: !live.isEmpty)
                 Text(headline(top, tree, live, now)).font(.ll(.callout, .semibold)).accessibilityIdentifier("workforce.live.headline")
                 Spacer(minLength: 12)
-                if tops.count > 1, let top {
+                if !only, tops.count > 1, let top {
                     Picker("Task shown", selection: Binding(get: { top.id }, set: { picked = $0; chosen = nil })) {
                         ForEach(tops) { Text("\($0.startedAt.formatted(date: .omitted, time: .shortened)) · \(Self.short($0.input, 48))").tag($0.id) }
                     }

@@ -19,16 +19,20 @@ struct WFTasksView: View {
     @State private var shown: String?
     /// A task whose log is to be shown.
     @State private var logged: String?
+    /// A task whose own page is open.
+    @State private var opened: UUID?
 
     var body: some View {
         VStack(spacing: 0) {
             LLPageHeader(title: "Tasks") {
                 LLSegmented(options: [(.todo, "Tasks"), (.live, "Live team"), (.board, "Board"), (.execution, "Execution"), (.history, "History")],
-                            selection: Binding(get: { look }, set: { (shown, logged, look) = (nil, nil, $0) }))
+                            selection: Binding(get: { look }, set: { (shown, logged, opened, look) = (nil, nil, nil, $0) }))
                     .accessibilityIdentifier("tasks.look")
             }
-            if look == .todo {
-                MacPlannerPane(selection: .category(pinnedOnly ? .pinned : .all), pinnedOnly: $pinnedOnly)
+            if look == .todo, let opened {
+                WFTaskPage(task: opened) { self.opened = nil }.id(opened)
+            } else if look == .todo {
+                MacPlannerPane(selection: .category(pinnedOnly ? .pinned : .all), pinnedOnly: $pinnedOnly, onOpenTask: { opened = $0 })
             } else {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 14) {
@@ -63,6 +67,8 @@ struct WFTasksView: View {
 /// The task stays the owner's: it is not ticked off by itself.
 struct WFGiveTask: View {
     var item: PlannerItem
+    /// On the Tasks list the status has a pill of its own, so the menu is only the paper plane.
+    var iconOnly = false
     @State private var asking: (() -> Void)?
 
     var body: some View {
@@ -72,16 +78,35 @@ struct WFGiveTask: View {
             if let run { Button("Show its log") { MacCommands.shared.taskLog = run.id } }
             if card != nil { Button("Show the board") { TasksLook.show(.board); MacCommands.shared.page = .work } }
             if run != nil || card != nil { Divider() }
-            Section("Give to a team") {
-                ForEach(store.doc.allTeams) { team in Button(team.name) { give { engine in engine.submit(text, team: team.id, item: id) } } }
+            // A task of a project goes to the project: its team, or one of its members (spec section 34).
+            let doc = store.doc, project = WFTaskFacts.record(for: item, in: doc), assignee = doc.assignee(of: project)
+            let teams = doc.allTeams.filter { doc.project(project, takes: $0) }
+            let agents = doc.members.filter { $0.isAgent && $0.enabled && doc.project(project, takes: $0) }
+            if let project, assignee != .none { Text("Project \(project.name): \(assignee.name)") }
+            if !teams.isEmpty {
+                Section(assignee == .none ? "Give to a team" : "Give to the project's team") {
+                    ForEach(teams) { team in Button(team.name) { give { engine in engine.submit(text, team: team.id, item: id) } } }
+                }
             }
-            Section("Give to an agent") {
-                ForEach(store.doc.members.filter { $0.isAgent && $0.enabled }) { agent in
-                    Button(agent.displayName) { give { $0.start(agent, input: text, origin: "task", item: id) } }
+            if !agents.isEmpty {
+                Section(assignee == .none ? "Give to an agent" : "Give to an agent of the project") {
+                    ForEach(agents) { agent in
+                        Button(agent.displayName) { give { $0.start(agent, input: text, origin: "task", item: id) } }
+                    }
+                }
+            }
+            if assignee != .none {
+                let people = doc.members(of: project).filter { !$0.isAgent }
+                if !people.isEmpty {
+                    Section("Name a person of the project") {
+                        ForEach(people) { person in Button(person.displayName) { item.assignedTo = person.displayName } }
+                    }
                 }
             }
         } label: {
-            if let run {
+            if iconOnly {
+                Image(systemName: "paperplane").foregroundStyle(.secondary)
+            } else if let run {
                 Text(status(run)).foregroundStyle(run.status == .failed ? LL.danger : run.status == .running ? LL.emberInk : LL.muted)
             } else if let card {
                 Text(card.status == .done ? "Done on the board" : "On the board").foregroundStyle(LL.muted)

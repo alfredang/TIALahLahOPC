@@ -746,6 +746,10 @@ struct WFClaudeAgentImportView: View {
 /// Claude Code and Codex CLIs, the loopback tool bridge, the webhook listener and a public MCP server, on a
 /// throwaway in-memory team. Writes what happened to the file as JSON, then quits.
 extension WorkforceMacSupport {
+    /// The first sample task of these lists, by a fixed id: the sample executions belong to them.
+    static let sampleTasks: [String: UUID] = ["Courses": UUID(uuidString: "5A3C0000-0000-4000-8000-000000000001")!,
+                                              "Sample Client One Pte Ltd": UUID(uuidString: "5A3C0000-0000-4000-8000-000000000002")!]
+
     func runSelfTestIfRequested() {
         NSLog("WF-SELFTEST demo=%d path=%@", Workforce.isDemo ? 1 : 0, UserDefaults.standard.string(forKey: "workforceSelfTest") ?? "none")
         // `-workforceStarterTeam YES` on sample data: the starter team, for pictures of the pages.
@@ -795,6 +799,8 @@ extension WorkforceMacSupport {
                 going.mode = UserDefaults.standard.string(forKey: "debugMode")
                 var waiting = run(agents[3 % agents.count], "List what each shop sold this week", 60, parent: going)
                 waiting.steps = [WFRunStep(kind: .tool, title: "read")]
+                done.itemId = Self.sampleTasks["Courses"]?.uuidString
+                going.itemId = Self.sampleTasks["Sample Client One Pte Ltd"]?.uuidString
                 for one in [done, part, failed, going, waiting] { store.record(one) }
             }
         }

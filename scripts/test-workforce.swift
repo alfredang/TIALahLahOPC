@@ -946,6 +946,8 @@ struct WorkforceTests {
         await engineA2AAndSchedules()
         await mcpClient()
         roster()
+        taskPage()
+        projectMembers()
         await version41()
         await version42()
         await version46()
@@ -1950,5 +1952,76 @@ struct WorkforceTests {
         var nothing = Set<String>()
         equal(untouched.mirror(WFRoster(), seen: &nothing), [], "mirror: an empty roster removes no one")
         check(untouched == before, "mirror: an empty roster changes nothing")
+    }
+
+    /// Spec section 33: the order of the Tasks list, a task's status and its assignee.
+    static func taskPage() {
+        let nine = Date(timeIntervalSince1970: 1_800_000_000), hour: TimeInterval = 3600
+        struct T { var name: String; var at: Date; var pinned = false }
+        let listed = WFLive.tasksInOrder([T(name: "a", at: nine, pinned: true), T(name: "b", at: nine + hour), T(name: "c", at: nine + 2 * hour)]) { $0.at }
+        equal(listed.map(\.name), ["c", "b", "a"], "tasks: newest first, a pin does not move a task")
+
+        func run(_ status: WFRun.Status, at: Date, team: String? = nil, by: String = "Atlas") -> WFRun {
+            var run = WFRun(); run.status = status; run.startedAt = at; run.teamId = team; run.memberName = by; run.itemId = "t"; return run
+        }
+        func card(_ status: WFCardStatus, at: Date, team: String? = nil) -> WFCard {
+            var card = WFCard(); card.status = status; card.createdAt = at; card.teamId = team; return card
+        }
+        equal(WFLive.taskStatus(done: true, runs: [run(.failed, at: nine)], card: nil), .done, "tasks: a ticked task is Done whatever its executions")
+        equal(WFLive.taskStatus(done: false, runs: [run(.failed, at: nine)], card: nil), .failed, "tasks: an open task whose newest execution failed is Failed")
+        equal(WFLive.taskStatus(done: false, runs: [run(.failed, at: nine), run(.running, at: nine + hour)], card: nil), .working, "tasks: given again and running is In progress")
+        equal(WFLive.taskStatus(done: false, runs: [run(.failed, at: nine + hour), run(.succeeded, at: nine)], card: nil), .failed, "tasks: the newest execution decides")
+        equal(WFLive.taskStatus(done: false, runs: [run(.succeeded, at: nine)], card: nil), .review, "tasks: a finished execution is To review")
+        equal(WFLive.taskStatus(done: false, runs: [], card: card(.todo, at: nine)), .working, "tasks: a card that waits is In progress")
+        equal(WFLive.taskStatus(done: false, runs: [], card: card(.done, at: nine)), .review, "tasks: a card that is done is To review")
+        equal(WFLive.taskStatus(done: false, runs: [run(.succeeded, at: nine + hour)], card: card(.running, at: nine)), .review, "tasks: an execution that finished after the card decides")
+        equal(WFLive.taskStatus(done: false, runs: [], card: nil), .todo, "tasks: never given is To do")
+        equal(WFTaskStatus.allCases.map(\.title), ["To do", "In progress", "Failed", "To review", "Done"], "tasks: the five names")
+
+        var doc = WorkforceDoc()
+        let team = WFTeamRecord(name: "Marketing")
+        doc.teams.append(team)
+        equal(WFLive.taskAssignee(runs: [run(.succeeded, at: nine, team: team.id)], card: nil, named: "", in: doc), "Marketing", "tasks: the assignee is the team it was given to")
+        equal(WFLive.taskAssignee(runs: [run(.succeeded, at: nine)], card: nil, named: "Sam", in: doc), "Atlas", "tasks: given to Everyone, the agent who took it")
+        equal(WFLive.taskAssignee(runs: [], card: card(.todo, at: nine, team: team.id), named: "", in: doc), "Marketing", "tasks: the team of its card")
+        equal(WFLive.taskAssignee(runs: [], card: nil, named: " Sam ", in: doc), "Sam", "tasks: the person named on the task")
+        equal(WFLive.taskAssignee(runs: [], card: nil, named: "", in: doc), "Not assigned", "tasks: never given and no name")
+    }
+
+    /// Spec section 34: a project's assignee and members, and who may take its tasks.
+    static func projectMembers() {
+        var doc = WorkforceDoc()
+        func agent(_ name: String) -> WFMember { var member = WFMember(); member.name = name; member.kind = .agent; return member }
+        let (muse, scout, ledger, atlas) = (agent("Muse"), agent("Scout"), agent("Ledger"), agent("Atlas"))
+        doc.members = [muse, scout, ledger, atlas]
+        let marketing = WFTeamRecord(name: "Marketing", memberIds: [muse.id, scout.id]), finance = WFTeamRecord(name: "Finance", memberIds: [ledger.id])
+        doc.teams = [marketing, finance]
+        let (marketingTeam, financeTeam) = (doc.team(marketing.id), doc.team(finance.id))
+
+        var launch = WFProject(name: "Launch")
+        launch.teamId = marketing.id
+        equal(doc.members(of: launch).map(\.name).sorted(), ["Muse", "Scout"], "project: the members of its team")
+        equal(doc.assignee(of: launch).name, "Marketing", "project: the assignee is the team")
+        check(doc.project(launch, takes: marketingTeam) && doc.project(launch, takes: muse) && doc.project(launch, takes: scout), "project: its team and its members may take a task")
+        check(!doc.project(launch, takes: ledger) && !doc.project(launch, takes: financeTeam), "project: no one outside it may")
+
+        var books = WFProject(name: "Books")
+        books.memberId = atlas.id
+        equal(doc.members(of: books).map(\.name), ["Atlas"], "project: one agent is its only member")
+        check(doc.project(books, takes: atlas) && !doc.project(books, takes: marketingTeam) && !doc.project(books, takes: muse), "project: a task of a one-agent project goes to that agent only")
+
+        let open = WFProject(name: "Open")
+        equal(doc.members(of: open).count, 4, "project: no assignee means everyone")
+        check(doc.project(open, takes: financeTeam) && doc.project(open, takes: ledger) && doc.project(nil, takes: muse), "project: no assignee, or no project, takes anyone")
+
+        var both = launch
+        both.memberId = atlas.id
+        let read = WFProject(json: both.json)!
+        check(read.teamId == marketing.id && read.memberId == nil, "project: saved with both, the team is kept")
+        var gone = WFProject(name: "Gone")
+        gone.teamId = "no-such-team"
+        check(doc.assignee(of: gone) == .none && doc.members(of: gone).count == 4, "project: a deleted team reads as no assignee")
+        equal(WorkforceDoc.outsideProject(launch), "This task belongs to the project Launch. Give it to one of the project's members.", "project: the refusal")
+        check(WFProject(name: "Plain").json.objectValue?["teamId"] == nil, "project: no assignee is left out of the file")
     }
 }

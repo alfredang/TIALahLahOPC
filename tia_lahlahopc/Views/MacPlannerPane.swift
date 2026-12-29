@@ -12,6 +12,8 @@ struct MacPlannerPane: View {
     var onOpenAgent: ((String) -> Void)? = nil
     /// On the Tasks page, which has a title of its own: whether only the pinned tasks show.
     var pinnedOnly: Binding<Bool>? = nil
+    /// On the Tasks page: a click on a task opens its own page (spec section 33).
+    var onOpenTask: ((UUID) -> Void)? = nil
 
     @Environment(\.modelContext) private var context
     /// The task whose executions show under its row.
@@ -270,7 +272,9 @@ struct MacPlannerPane: View {
     /// pinned rows first; never-placed rows keep their date order, after the placed ones.
     /// Tasks: by priority (Critical → Low), pinned first within a priority, then manual order.
     private var tasks: [PlannerItem] {
-        ManualOrder.sortedPinnedByPriority(items.filter { $0.kind == .task },
+        // The Tasks page is in order of time, newest first (spec section 33); a list keeps its own order.
+        if pinnedOnly != nil, !isSearching { return WFLive.tasksInOrder(items.filter { $0.kind == .task }) { $0.createdAt } }
+        return ManualOrder.sortedPinnedByPriority(items.filter { $0.kind == .task },
                                            pinned: { $0.isPinned },
                                            priority: { $0.priorityRaw },
                                            position: { $0.sortOrder })
@@ -575,12 +579,14 @@ struct MacPlannerPane: View {
             } onEdit: {
                 editingItem = item
             } onOpen: {
-                ItemPageViewer.open(item)
+                if item.kind == .task, let onOpenTask { onOpenTask(item.id) } else { ItemPageViewer.open(item) }
             }
             // Where a goal's or idea's research has got to.
             if item.isResearched {
                 ResearchStatusBadge(item: item)
             }
+            // Where it is, who has it and its project.
+            if item.kind == .task, onOpenTask != nil { WFTaskMarks(facts: WFTaskFacts(item, in: Workforce.shared.store)) }
             // The team can do it: who works on it, or a menu to hand it over.
             if item.kind == .task {
                 let id = item.id.uuidString, count = Workforce.shared.store.topLevelRuns.filter { $0.itemId == id }.count, open = executionsOf == item.id
@@ -593,7 +599,7 @@ struct MacPlannerPane: View {
                 .help(open ? "Hide the executions" : "Show every time this task was run")
                 .accessibilityIdentifier("task.executions.toggle")
             }
-            if item.kind == .task, !item.isArchived { WFGiveTask(item: item) }
+            if item.kind == .task, !item.isArchived { WFGiveTask(item: item, iconOnly: onOpenTask != nil) }
             // Priority flag on tasks: click to set Critical / High / Medium / Low.
             if item.kind == .task {
                 PriorityMenuButton(item: item, size: 11)

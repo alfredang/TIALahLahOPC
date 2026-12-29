@@ -854,6 +854,9 @@ struct WFProject: Hashable, Sendable, Identifiable {
     var goal = ""
     var memory: [WFMemoryNote] = []
     var archived = false
+    /// The team the project is assigned to, or the one agent or human (spec section 34). Never both.
+    var teamId: String?
+    var memberId: String?
     var extra: [String: JSONValue] = [:]
 
     init(name: String = "") { self.name = name }
@@ -866,6 +869,9 @@ struct WFProject: Hashable, Sendable, Identifiable {
         goal = reader.string("goal")
         memory = reader.array("memory").map(WFMemoryNote.init(json:))
         archived = reader.bool("archived", false)
+        let (team, member) = (reader.string("teamId"), reader.string("memberId"))
+        teamId = team.isEmpty ? nil : team
+        memberId = team.isEmpty && !member.isEmpty ? member : nil
         extra = reader.rest
         guard !id.isEmpty else { return nil }
     }
@@ -874,6 +880,7 @@ struct WFProject: Hashable, Sendable, Identifiable {
         var object = extra
         object["id"] = .string(id)
         object["name"] = .string(name)
+        if let teamId, !teamId.isEmpty { object["teamId"] = .string(teamId) } else if let memberId, !memberId.isEmpty { object["memberId"] = .string(memberId) }
         if !about.isEmpty { object["about"] = .string(String(about.prefix(WFProject.aboutLimit))) }
         if !goal.isEmpty { object["goal"] = .string(goal) }
         if !memory.isEmpty { object["memory"] = .array(memory.map(\.json)) }

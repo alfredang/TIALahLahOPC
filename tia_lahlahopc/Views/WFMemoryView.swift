@@ -189,12 +189,20 @@ struct WFProjectsView: View {
                                 Text(folder.name).foregroundStyle(LL.ink)
                                 if let parent = folder.parent, parent.parent != nil { Text(parent.name).font(.ll(.caption)).foregroundStyle(LL.muted) }
                                 Spacer()
+                                let record = doc.projects.first { $0.name.caseInsensitiveCompare(folder.name) == .orderedSame }
+                                Label(doc.assignee(of: record).name, systemImage: "person").font(.ll(.callout)).foregroundStyle(LL.muted)
                                 Text(open == 1 ? "1 open task" : "\(open) open tasks").font(.ll(.callout)).foregroundStyle(LL.muted)
                                 LLIcon("chevron-right", size: 13).foregroundStyle(LL.muted)
                             }
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
+                        .contextMenu {
+                            // Assigning a folder makes it a project of the team file under the same name.
+                            let record = doc.projects.first { $0.name.caseInsensitiveCompare(folder.name) == .orderedSame } ?? WFProject(name: folder.name)
+                            WFProjectAssigneePicker.choices(for: record, in: workforce.store)
+                        }
+                        .help("Right-click to assign this project to a team, an agent or a person")
                         .accessibilityIdentifier("workforce.projects.folder")
                     }
                 } header: {
@@ -226,6 +234,41 @@ struct WFProjectsView: View {
     }
 }
 
+/// Who a project is assigned to: a team, one agent, one human, or no one (spec section 34).
+struct WFProjectAssigneePicker: View {
+    @Environment(Workforce.self) private var workforce
+    var project: WFProject
+
+    var body: some View {
+        let doc = workforce.store.doc
+        LabeledContent("Assigned to") {
+            Menu(doc.assignee(of: project).name) { Self.choices(for: project, in: workforce.store) }
+                .fixedSize().accessibilityIdentifier("workforce.project.assignee")
+        }
+        .help("The team, agent or person this project belongs to. Its tasks go to its members.")
+    }
+
+    @MainActor @ViewBuilder static func choices(for project: WFProject, in store: WorkforceStore) -> some View {
+        let doc = store.doc
+        Button("No one") { set(project, team: nil, member: nil, in: store) }
+        Section("A team") {
+            ForEach(doc.allTeams.filter { !$0.isEveryone }) { team in Button(team.name) { set(project, team: team.id, member: nil, in: store) } }
+        }
+        Section("An agent") {
+            ForEach(doc.members.filter(\.isAgent)) { agent in Button(agent.displayName) { set(project, team: nil, member: agent.id, in: store) } }
+        }
+        Section("A person") {
+            ForEach(doc.members.filter { !$0.isAgent }) { person in Button(person.displayName) { set(project, team: nil, member: person.id, in: store) } }
+        }
+    }
+
+    @MainActor private static func set(_ project: WFProject, team: String?, member: String?, in store: WorkforceStore) {
+        var changed = project
+        (changed.teamId, changed.memberId) = (team, member)
+        store.save(changed)
+    }
+}
+
 private struct ProjectFields: View {
     @Environment(Workforce.self) private var workforce
     var project: WFProject
@@ -244,6 +287,7 @@ private struct ProjectFields: View {
             if !project.goal.isEmpty, !goals.contains(project.goal) { Text(project.goal).tag(project.goal) }
         }
         .help(goals.isEmpty ? "Add a goal on the Company page first" : "The company goal this project works towards")
+        WFProjectAssigneePicker(project: project)
         TextField("About", text: $about, prompt: Text("What it is, for whom, by when. One paragraph."), axis: .vertical).lineLimit(2...6)
             .onSubmit { change { $0.about = about } }
         if about != project.about || name != project.name {

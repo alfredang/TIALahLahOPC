@@ -79,6 +79,8 @@ struct PlannerMacApp: App {
             context.insert(list)
             for n in 0..<items {
                 let item = PlannerItem(title: "\(name) task \(n + 1)")
+                // Two sample tasks have fixed ids, so the sample executions (`-workforceStarterTeam`) can belong to them.
+                if n == 0, let id = WorkforceMacSupport.sampleTasks[name] { item.id = id }
                 context.insert(item)
                 item.list = list
             }

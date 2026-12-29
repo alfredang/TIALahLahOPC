@@ -1277,3 +1277,59 @@ the same panel. On a narrow window the panel is above the list. Opening an entry
 ### Test vectors
 - Opening an entry leaves the number of listed entries unchanged and shows one panel with that entry's title.
 - Closing the panel, or filtering the entry away, shows the list alone.
+
+## 33. The Tasks list is in order of time, and a task opens its own page
+
+A task is what the CEO asks for. The Tasks list answers "what did I ask for, and where is it", and one click on a task
+answers "who did what".
+
+- **Order.** Work ▸ Tasks lists tasks **newest first**, by the time each was created. Pinning or a priority no longer
+  moves a task up; both stay as marks on the row, and the Pinned filter still narrows the list.
+- **Each row shows** the task's **status**, its **assignee** and its **project**.
+  - **Status** is one of five, decided in this order: **Done** when the task is ticked; **In progress** when its newest
+    execution is running, or it has a board card that is not done and no newer finished execution; **Failed** when its
+    newest execution failed; **To review** when its newest execution succeeded or its card is done; else **To do**.
+  - **Assignee** is who the task was last given to: the team of its newest execution (for Everyone, the agent who took
+    it), else the team or agent of its board card, else the person named on the task, else **Not assigned**.
+  - **Project** is the task's project (section 31), else the project of its newest execution, else **No project**.
+- **A click on a task opens its page**, with a way back to the list. The page shows, in this order:
+  1. **The task as the CEO gave it**: title, notes, when it was created, when it is due, its status, project and assignee.
+  2. **Who works on it**, drawn: the team in its own shape (the chart for hub and spoke, the circle for A2A, the board for
+     Kanban; sections 20 and 21), with the people and agents who took part in the newest execution, and the flow of that
+     execution. A task that was never given says so and offers to give it.
+  3. **Execution history**: the table of section 31, every execution newest first.
+- Editing the task is a button on its page and on its row; it is no longer what a click does.
+
+### Test vectors
+- Three tasks created at 09:00, 10:00 and 11:00, the first one pinned and Critical: the list shows 11:00, 10:00, 09:00.
+- A ticked task whose newest execution failed is **Done**. An open task whose newest execution failed is **Failed**, and
+  after it is given again and that execution runs, **In progress**.
+- A task with a card in `todo` and no execution is **In progress**; with a card in `done`, **To review**; with neither, **To do**.
+- A task given to the team "Marketing" has the assignee "Marketing"; given to Everyone and taken by Atlas, "Atlas";
+  never given and with no name on it, "Not assigned".
+
+## 34. A project has an assignee, and its tasks go to its members
+
+The app has two structures. **People**: CEO → Humans → Agents → Teams. **Work**: Company → Projects → Tasks →
+Executions. They meet at the project.
+
+- **A project is assigned** to one team, or to one agent, or to one human, or to no one. It is kept on the project as
+  `teamId` or as `memberId`, never both, and left out when there is none. An assignee that no longer exists (a team
+  that was deleted, a member that was removed) reads as none.
+- **The project's members** are the members of its team; or the one agent or human; or, with no assignee, everyone in
+  the company.
+- **A task of a project is given to the project.** It can go to the project's team as a whole, or to one of the
+  project's members, and to no one else. The Give menu of such a task lists exactly these, with the project's own
+  assignee first. A task with no project can be given to any team or agent, as before.
+- A task given to a **human** member has that person's name written on it as its assignee, and no execution starts.
+- The Projects page shows each project's assignee and lets the CEO change it. The Tasks list and a task's page
+  (section 33) show the project's name, so who can take the task is never a surprise.
+- An app that gives a task to someone outside its project refuses with: "This task belongs to the project <name>.
+  Give it to one of the project's members."
+
+### Test vectors
+- A project assigned to the team Marketing (Muse, Scout): its members are Muse and Scout; its task may go to Marketing,
+  to Muse or to Scout, and not to Ledger or to the team Finance.
+- A project assigned to the agent Atlas: its only member is Atlas; its task may go to Atlas and to no team.
+- A project with no assignee: every member of the company is a member, and its task may go to any team or agent.
+- A project saved with both `teamId` and `memberId` is read with the team only. One whose team was deleted has no assignee.

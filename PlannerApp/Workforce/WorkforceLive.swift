@@ -605,3 +605,105 @@ extension WorkforceStore {
         }
     }
 }
+
+// MARK: A task's status and assignee (spec section 33)
+
+/// Where a task is: decided from its tick, its executions and its board card.
+enum WFTaskStatus: String, CaseIterable, Sendable {
+    case todo, working, failed, review, done
+    var title: String {
+        switch self {
+        case .todo: "To do"
+        case .working: "In progress"
+        case .failed: "Failed"
+        case .review: "To review"
+        case .done: "Done"
+        }
+    }
+}
+
+extension WFLive {
+    /// `runs` are the task's top-level executions, in any order; `card` is its board card, if it has one.
+    static func taskStatus(done: Bool, runs: [WFRun], card: WFCard?) -> WFTaskStatus {
+        if done { return .done }
+        let newest = runs.max { $0.startedAt < $1.startedAt }
+        if newest?.status == .running { return .working }
+        // A card that is still open counts unless an execution finished after the card was made.
+        if let card, card.status != .done, newest.map({ $0.startedAt < card.createdAt }) ?? true { return .working }
+        if newest?.status == .failed { return .failed }
+        if newest?.status == .succeeded || card?.status == .done { return .review }
+        return .todo
+    }
+
+    /// Who the task was last given to; `named` is the person written on the task itself.
+    static func taskAssignee(runs: [WFRun], card: WFCard?, named: String, in doc: WorkforceDoc) -> String {
+        if let newest = runs.max(by: { $0.startedAt < $1.startedAt }) {
+            let team = doc.team(newest.teamId)
+            return team.isEveryone ? newest.memberName : team.name
+        }
+        if let card {
+            let team = doc.team(card.teamId)
+            if !team.isEveryone { return team.name }
+            if let member = card.assigneeId.flatMap({ doc.member($0) }) { return member.displayName }
+        }
+        let name = named.trimmingCharacters(in: .whitespacesAndNewlines)
+        return name.isEmpty ? "Not assigned" : name
+    }
+
+    /// The Tasks list: newest first by the time each was created. Pins and priorities do not move a task.
+    static func tasksInOrder<Task>(_ tasks: [Task], created: (Task) -> Date) -> [Task] {
+        tasks.enumerated().sorted { created($0.element) != created($1.element) ? created($0.element) > created($1.element) : $0.offset < $1.offset }.map(\.element)
+    }
+}
+
+// MARK: A project's assignee and members (spec section 34)
+
+/// Who a project is assigned to.
+enum WFProjectAssignee: Equatable {
+    case none, team(WFTeam), member(WFMember)
+    var name: String {
+        switch self {
+        case .none: "Not assigned"
+        case .team(let team): team.name
+        case .member(let member): member.displayName
+        }
+    }
+}
+
+extension WorkforceDoc {
+    /// The project's assignee; one that is gone reads as none.
+    func assignee(of project: WFProject?) -> WFProjectAssignee {
+        guard let project else { return .none }
+        if let id = project.teamId, let team = allTeams.first(where: { $0.id == id && !$0.isEveryone }) { return .team(team) }
+        if project.teamId == nil, let member = project.memberId.flatMap({ member($0) }) { return .member(member) }
+        return .none
+    }
+
+    /// The members of the project: its team's, or the one agent or human, or everyone when it has no assignee.
+    func members(of project: WFProject?) -> [WFMember] {
+        switch assignee(of: project) {
+        case .none: members
+        case .team(let team): members(of: team)
+        case .member(let member): [member]
+        }
+    }
+
+    /// Whether a task of this project may be given to this team as a whole.
+    func project(_ project: WFProject?, takes team: WFTeam) -> Bool {
+        switch assignee(of: project) {
+        case .none: true
+        case .team(let own): own.id == team.id
+        case .member: false
+        }
+    }
+
+    /// Whether a task of this project may be given to this member.
+    func project(_ project: WFProject?, takes member: WFMember) -> Bool {
+        members(of: project).contains { $0.id == member.id }
+    }
+
+    /// What an app says when a task is given to someone outside its project.
+    static func outsideProject(_ project: WFProject) -> String {
+        "This task belongs to the project \(project.name). Give it to one of the project's members."
+    }
+}
