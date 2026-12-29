@@ -460,6 +460,20 @@ private final class PromptTextView: NSTextView {
         if onPaste?() != true { pasteAsPlainText(sender) }
     }
 
+    /// A plain-text box accepts only text, so with a screenshot on the clipboard AppKit switched
+    /// Paste off and ⌘V never reached `paste`. Pictures and files are accepted too.
+    override var readablePasteboardTypes: [NSPasteboard.PasteboardType] {
+        super.readablePasteboardTypes + [.png, .tiff, .fileURL]
+    }
+
+    override func validateUserInterfaceItem(_ item: NSValidatedUserInterfaceItem) -> Bool {
+        if item.action == #selector(paste(_:)), isEditable {
+            let types = NSPasteboard.general.types ?? []
+            if types.contains(.png) || types.contains(.tiff) || types.contains(.fileURL) { return true }
+        }
+        return super.validateUserInterfaceItem(item)
+    }
+
     /// Files are for the panel around the box, which attaches them.
     override var acceptableDragTypes: [NSPasteboard.PasteboardType] { [.string] }
 }

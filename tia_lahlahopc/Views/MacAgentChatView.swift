@@ -106,6 +106,7 @@ struct MacAgentChatView: View {
             return true
         }
         .onPasteCommand(of: [.fileURL, .image]) { _ in _ = attachments.paste() }
+        .background(PicturePaste(active: composerFocused) { attachments.paste() })
         .onAppear { composerFocused = true }
     }
 

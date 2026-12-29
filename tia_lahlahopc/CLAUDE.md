@@ -421,6 +421,17 @@ Spec sections 25 to 28. Checks: `scripts/test-workforce.swift` (551) and the new
   beside Telegram and WhatsApp. **Not tried against the live services yet**: only what they send was tested, from
   their documented shapes. Services that need a public webhook (LINE, Teams, Google Chat…) are listed as not possible.
 
+## 4.20: a copied picture pastes into the chats
+
+- **Cause:** a plain-text `NSTextView` reads only text types, so with a screenshot on the clipboard AppKit switched Paste
+  off and ⌘V never reached `paste(_:)` (side panel) or `onPasteCommand` (staff chat). Dropping and the paper-clip worked.
+- Side panel: `PromptTextView` adds `.png`, `.tiff` and `.fileURL` to `readablePasteboardTypes` and validates Paste for them.
+  Staff chat (a SwiftUI `TextEditor`): `PicturePaste` in `Views/ChatAttachments.swift` takes ⌘V while the box has the keyboard.
+- `AgentTerminalView.holdsPicture`: image data with no text, or with only a web address (a browser's Copy Image), is a
+  picture; text that also carries a picture (spreadsheet cells) stays text.
+- Checked: the rule on a private pasteboard, and that a plain box does not read PNG. **⌘V itself was not pressed in a test**
+  (it would have replaced the owner's clipboard).
+
 ## 4.19: Company systems (this edition only): the LMS/TMS, storefront and HRMS APIs for the agents
 
 - `Services/CompanySystems.swift`. Settings ▸ Company systems (and the pencil on the connector's card) holds, for each of

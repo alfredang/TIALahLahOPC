@@ -159,3 +159,41 @@ struct AttachButton: View {
         .accessibilityIdentifier("chat.attach")
     }
 }
+
+/// ⌘V with a picture or files on the clipboard, while a SwiftUI text box has the keyboard. Such a
+/// box takes only text, so AppKit switches Paste off and `onPasteCommand` is never called.
+struct PicturePaste: NSViewRepresentable {
+    var active: Bool
+    var paste: () -> Bool
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    func makeNSView(context: Context) -> NSView {
+        let view = NSView()
+        let coordinator = context.coordinator
+        coordinator.monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak view] event in
+            guard coordinator.active, event.window === view?.window,
+                  event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command,
+                  event.charactersIgnoringModifiers?.lowercased() == "v",
+                  coordinator.paste?() == true else { return event }
+            return nil
+        }
+        return view
+    }
+
+    func updateNSView(_ view: NSView, context: Context) {
+        context.coordinator.active = active
+        context.coordinator.paste = paste
+    }
+
+    static func dismantleNSView(_ view: NSView, coordinator: Coordinator) {
+        if let monitor = coordinator.monitor { NSEvent.removeMonitor(monitor) }
+        coordinator.monitor = nil
+    }
+
+    final class Coordinator {
+        var active = false
+        var paste: (() -> Bool)?
+        var monitor: Any?
+    }
+}

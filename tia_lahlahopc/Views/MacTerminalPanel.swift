@@ -665,8 +665,18 @@ final class AgentTerminalView: LocalProcessTerminalView {
         let files = (pasteboard.readObjects(forClasses: [NSURL.self],
                                             options: [.urlReadingFileURLsOnly: true]) as? [URL]) ?? []
         if !files.isEmpty { return files }
-        guard pasteboard.string(forType: .string) == nil, let path = savePastedImage(from: pasteboard) else { return nil }
+        guard holdsPicture(pasteboard), let path = savePastedImage(from: pasteboard) else { return nil }
         return [URL(fileURLWithPath: path)]
+    }
+
+    /// A copied picture: image data with no text, or with only its web address (a browser's
+    /// "Copy Image" adds one). Text copied from a spreadsheet also carries a picture and stays text.
+    static func holdsPicture(_ pasteboard: NSPasteboard) -> Bool {
+        let types = pasteboard.types ?? []
+        guard types.contains(.png) || types.contains(.tiff) else { return false }
+        guard let text = pasteboard.string(forType: .string)?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !text.isEmpty else { return true }
+        return !text.contains(where: \.isWhitespace) && (text.hasPrefix("http://") || text.hasPrefix("https://"))
     }
 
     /// Writes the clipboard image to a PNG under the temp folder (a path without spaces, which
