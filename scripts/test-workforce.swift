@@ -638,6 +638,13 @@ struct WorkforceTests {
             check(engine.systemPrompt(for: agent, doc: team).contains("## Company ontology\nThe company in pages."), "26: the ontology part is in the prompt")
             equal(team.ontologyPage("customer")?.title, "Customers", "26: a page is found by part of its title")
             check(team.ontologyPage("nothing") == nil, "26: an unknown title finds nothing")
+            check(WFOntology.files([]).isEmpty, "26: no pages give no files")
+            let asFiles = WFOntology.files(team.ontology + [WFKnowledge(title: "HR / Processes", text: "Leave first.")])
+            equal(asFiles.map(\.name), ["INDEX.md", "Customers.md", "HR-Processes.md"], "26: the index and one file a page")
+            check(asFiles[0].text.hasPrefix("# Company ontology\n\nThe company in pages. Open the file of a page when the task touches it.\n\n"), "26: the index starts with its heading")
+            check(asFiles[0].text.hasSuffix("- [Customers](Customers.md): Cafes and offices in the east.\n- [HR / Processes](HR-Processes.md): Leave first.\n"), "26: the index links each page with its summary")
+            equal(asFiles[2].text, "Leave first.\n", "26: a page's file is its text and a newline")
+            equal(WFOntology.files([WFKnowledge(title: "A&B"), WFKnowledge(title: "a b"), WFKnowledge(title: "!!")]).map(\.name), ["INDEX.md", "A-B.md", "a-b-2.md", "page.md"], "26: file names from titles")
             equal((try? WorkforceDoc(json: team.json))?.ontology.first?.title, "Customers", "26: pages are read back")
 
             // Section 29: onboarding, and an agent that is stopped.

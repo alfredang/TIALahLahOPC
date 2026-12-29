@@ -91,10 +91,31 @@ enum HermesBridge {
         try? "".data(using: .utf8)?.write(to: index)
     }
 
+    /// The Company Ontology as files the assistants read (spec section 26). The app owns this folder.
+    static var ontologyURL: URL { workspaceURL.appendingPathComponent("ontology", isDirectory: true) }
+
+    /// Rewrites `ontology/` from the team file: `INDEX.md` and one file a page. A file that is no longer
+    /// a page goes, and with no pages the folder goes. Cheap; called at launch and before each assistant run.
+    @MainActor
+    static func writeOntology() {
+        let files = WFOntology.files(Workforce.shared.store.doc.ontology), manager = FileManager.default
+        guard !files.isEmpty else { try? manager.removeItem(at: ontologyURL); return }
+        try? manager.createDirectory(at: ontologyURL, withIntermediateDirectories: true)
+        let names = Set(files.map(\.name))
+        for old in (try? manager.contentsOfDirectory(atPath: ontologyURL.path)) ?? [] where old.hasSuffix(".md") && !names.contains(old) {
+            try? manager.removeItem(at: ontologyURL.appendingPathComponent(old))
+        }
+        for file in files {
+            let url = ontologyURL.appendingPathComponent(file.name), data = Data(file.text.utf8)
+            if (try? Data(contentsOf: url)) != data { try? data.write(to: url, options: .atomic) }
+        }
+    }
+
     static func prepareWorkspace() {
         try? FileManager.default.createDirectory(at: workspaceURL, withIntermediateDirectories: true)
         try? agentsInstructions.data(using: .utf8)?.write(to: agentsURL)
         prepareMemory()
+        Task { @MainActor in writeOntology() }
         // Claude Code reads CLAUDE.md, not AGENTS.md (Codex reads AGENTS.md natively).
         try? "@AGENTS.md\n".data(using: .utf8)?.write(to: workspaceURL.appendingPathComponent("CLAUDE.md"))
         if hermesHomeExists, !isSampleRun {
@@ -913,6 +934,20 @@ enum HermesBridge {
     * On `add`, a to-do may carry `priority=critical|high|medium|low` (default medium).
     * If you don't know an id you may pass `title=` with a title substring instead — but
       prefer ids from the snapshot; substring matching picks the first match.
+
+    ## Company ontology — where the company's facts are
+
+    The owner describes the company in pages: customers, suppliers, processes, policies, people, systems
+    and where each kind of record is kept. The app writes them to `\(workspacePathForDocs)/ontology/`
+    (the folder is missing when there are no pages).
+
+    * **Before answering a question about the company** (who does what, who teaches or supplies what,
+      how a process runs, which system or folder holds something), read `ontology/INDEX.md` and open
+      the pages it points to. A page that says where to look comes before a search of the whole
+      mailbox, calendar or disk: look there first.
+    * These files are read-only copies and are rewritten by the app. Only the owner changes the
+      ontology, in Company ▸ Company Ontology. When you learn a fact that belongs there, say so in
+      your answer.
 
     ## Shared memory — read first, keep it current
 

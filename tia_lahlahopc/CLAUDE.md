@@ -421,6 +421,18 @@ Spec sections 25 to 28. Checks: `scripts/test-workforce.swift` (551) and the new
   beside Telegram and WhatsApp. **Not tried against the live services yet**: only what they send was tested, from
   their documented shapes. Services that need a public webhook (LINE, Teams, Google Chat…) are listed as not possible.
 
+## 4.18: the side-panel assistant reads the Company Ontology
+
+- `HermesBridge.writeOntology()` writes the ontology pages as Markdown files into the assistant workspace, folder
+  `ontology/` (`INDEX.md` and one file a page), at launch (`prepareWorkspace`) and before each side-panel run
+  (`PanelChat.start`). The files come from the pure `WFOntology.files` (spec section 26, "As files"; tested in
+  `scripts/test-workforce.swift`). A file that is no longer a page is removed. The folder is the app's: do not edit it.
+- `AGENTS.md` (from `agentsInstructions`) has a "Company ontology" section: read `ontology/INDEX.md` before answering a
+  question about the company, and look where a page says before searching the whole mailbox, calendar or disk.
+- Why: the assistant (Claude Code or Codex in the side panel) had no `ontology_read` tool, so it could not use the pages
+  the workforce agents read. Company-specific lookups belong in ontology pages, never in `agentsInstructions`
+  (this repository is public).
+
 ## 4.17: cards, three in a row, and a Cards/List switch
 
 Spec section 35. Display only, so no new engine checks (593). Seen on sample data only (the check copy).

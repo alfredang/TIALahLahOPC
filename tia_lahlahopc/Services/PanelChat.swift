@@ -98,6 +98,7 @@ final class PanelChat: ObservableObject {
         process.executableURL = URL(fileURLWithPath: "/bin/zsh")
         process.arguments = ["-l", "-c", #"exec "$@""#, "zsh", agent.executable] + arguments
         process.environment = TerminalAgent.environment()
+        HermesBridge.writeOntology()
         process.currentDirectoryURL = HermesBridge.workspaceURL
         let input = Pipe(), output = Pipe(), errors = Pipe()
         process.standardInput = input

@@ -259,7 +259,10 @@ The iPhone and iPad apps share one private iCloud database. A team moves between
   org chart and the planner. Its source and notes are in
   [lahlahopc_windows](https://github.com/alfredang/lahlahopc_windows). `tia_lahlahopc/` here is TIA LahLah OPC,
   our company's own native Mac edition with the same Workforce features. It is not offered for download; the Mac notes
-  below are about it.
+  below are about it. In both, Connectors, Skills and Channels are cards, three in a row, Projects and Agentic workflows
+  have a Cards or List switch, tasks are apart from appointments, and each task shows its executions. In the Mac edition
+  the side-panel assistant (Claude Code or Codex) reads the Company Ontology as files, so it looks where a page says
+  before it searches mail, calendar or disk.
 - 💚 **WhatsApp digests (Mac)** — today's appointments at 8 am and tomorrow's at 3 pm (times
   adjustable), sent automatically over the app's own WhatsApp link (else Telegram) or opened in WhatsApp
   for you to send. Set the recipient number in Settings — none is built in.
@@ -428,7 +431,9 @@ scripts/embed-samples.py                — writes the two sample companies into
 scripts/icon/make_icon.swift            — draws the iOS + Mac app icons
 docs/WORKFORCE-SPEC.md                  — the workforce.json format shared by all four apps
                                           (sections 25–29: CEO Notes board, Company Ontology, agentic
-                                          workflows, shared chat bots, agent onboarding)
+                                          workflows, shared chat bots, agent onboarding; 30–35: tasks apart
+                                          from appointments, executions per task, a task's own page,
+                                          projects assigned to a team, cards and the Cards or List switch)
 CLAUDE.md                               — notes for Claude Code: commands, tests and the big picture
 ```
 

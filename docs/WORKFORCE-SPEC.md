@@ -1092,11 +1092,24 @@ its policies say. It is the onboarding of every agent: each one knows which page
   without regard to case, else the first title that contains it; an unknown title answers with the list of titles) and
   `ontology_search {query}` returns up to 5 passages with their titles, the best first.
 - Only the CEO changes the ontology. An agent that learns a fact for it says so in its answer; it has no tool to write it.
+- **As files**, for an assistant that works in a folder and has no `ontology_read` (a command-line assistant the app starts):
+  the app keeps a folder `ontology` in that assistant's working folder, rewritten when the app starts and before each run.
+  It holds `INDEX.md` and one file a page. A page's file name is its title with every run of characters that are not letters
+  or digits turned into one hyphen, none at the ends, then `.md`; a title with no letter or digit is `page.md`; a second
+  page with the same file name (without regard to case) gets `-2`, a third `-3`. A page's file is its text, ending in a
+  newline. `INDEX.md` is `# Company ontology`, an empty line, `The company in pages. Open the file of a page when the task
+  touches it.`, an empty line, then one line a page: the prompt's line with the title as a link, `- [<title>](<file>): <summary>`.
+  A file that is no longer a page is removed, and with no pages there is no folder. The assistant's instructions tell it to
+  read `ontology/INDEX.md` before it answers a question about the company. The files are copies: nothing reads them back.
 
 ### Test vectors
 - A team file without `ontology` is written exactly as before, and its agents have neither tool.
 - A page "Customers" with text `# Customers\n\nCafes and offices in the east.\n` is listed as `- Customers: Cafes and offices in the east.`
 - `ontology_read {"title": "customer"}` returns that page; `{"title": "nothing"}` answers with the titles.
+- As files, the pages "Customers" (above) and "HR / Processes" (text `Leave first.`) give `INDEX.md`, `Customers.md` and
+  `HR-Processes.md`; the index ends `- [Customers](Customers.md): Cafes and offices in the east.` then
+  `- [HR / Processes](HR-Processes.md): Leave first.`; `HR-Processes.md` is `Leave first.` and a newline.
+- Titles "A&B" and "a b" give `A-B.md` and `a-b-2.md`; a title "!!" gives `page.md`; no pages give no files.
 
 ## 27. Agentic workflows: a scheduled job as a flow, and its executions
 

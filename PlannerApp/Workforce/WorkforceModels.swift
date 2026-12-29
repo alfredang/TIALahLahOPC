@@ -973,6 +973,30 @@ extension WorkforceDoc {
 /// The Company Ontology (spec section 26): the pages a new company can start from.
 enum WFOntology {
     static let limit = 40, titleLimit = 80
+    static let indexName = "INDEX.md"
+
+    /// A page's file name without `.md`: letters and digits stay, everything else is one hyphen. "page" when nothing is left.
+    static func fileName(_ title: String) -> String {
+        let parts = title.split(whereSeparator: { !($0.isLetter || $0.isNumber) })
+        return parts.isEmpty ? "page" : parts.joined(separator: "-")
+    }
+
+    /// The pages as files for an assistant that works in a folder (spec section 26): the index first, then one
+    /// file a page. Two pages with one file name get `-2`, `-3`. No pages: no files.
+    static func files(_ pages: [WFKnowledge]) -> [(name: String, text: String)] {
+        guard !pages.isEmpty else { return [] }
+        var taken = Set<String>(), lines: [String] = [], files: [(name: String, text: String)] = []
+        for page in pages {
+            let base = fileName(page.title)
+            var name = base, number = 2
+            while !taken.insert(name.lowercased()).inserted { (name, number) = ("\(base)-\(number)", number + 1) }
+            let line = WorkforceDoc.ontologyLine(page)
+            lines.append("- [\(page.title)](\(name).md)" + line.dropFirst(2 + page.title.count))
+            files.append(("\(name).md", page.text.hasSuffix("\n") ? page.text : page.text + "\n"))
+        }
+        let index = "# Company ontology\n\nThe company in pages. Open the file of a page when the task touches it.\n\n" + lines.joined(separator: "\n") + "\n"
+        return [(indexName, index)] + files
+    }
     static let starters: [(title: String, text: String)] = [
         ("Customers", "# Customers\n\nWho buys from us, in one line.\n\n## Who they are\n\n## What they need\n\n## How they find us\n\n## How we talk to them\n"),
         ("Suppliers", "# Suppliers\n\nWho we buy from, in one line.\n\n## Who they are\n\n## What each supplies\n\n## Terms and contacts\n"),
