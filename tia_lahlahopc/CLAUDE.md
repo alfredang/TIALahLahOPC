@@ -71,7 +71,7 @@ the workspace `memory/` folder.
   use it, not `.font(.caption)`, in views the Mac compiles (it is the system font on iPhone).
   Buttons and switches: `llButton()`, `LLSegmented`. Icons: `swift scripts/icon/make_icon.swift`.
 - Bundle id `com.tertiaryinfotech.plannerapp` (same as iOS), team `GU9WTSTX9M`, macOS 14+.
-- Mac overrides `CURRENT_PROJECT_VERSION` (currently "103") and `MARKETING_VERSION` ("4.26")
+- Mac overrides `CURRENT_PROJECT_VERSION` (currently "105") and `MARKETING_VERSION` ("4.27")
   separately from the iOS base values.
 - SwiftTerm is pinned `exactVersion: 1.11.2` — 1.12+ needs the Xcode Metal toolchain. Don't bump.
 
@@ -421,6 +421,20 @@ Spec sections 25 to 28. Checks: `scripts/test-workforce.swift` (551) and the new
   Discord, Slack, Matrix, Mattermost and Signal as one shared bot each, paired with a code, handled by `AgentChannels`
   beside Telegram and WhatsApp. **Not tried against the live services yet**: only what they send was tested, from
   their documented shapes. Services that need a public webhook (LINE, Teams, Google Chat…) are listed as not possible.
+
+## 4.27: CEO Update by topic, and one Execution list for all workflows
+
+Owner's request, 30 Dec 2026. Spec section 39. Checks: `scripts/test-workforce.swift` (668); pages seen on sample data and in the installed app.
+
+- **Topics** (`WFTopic` in `WorkforceLive.swift`): opportunity, risk, schedule. The filters of CEO Update are All, Opportunities, Risks,
+  Schedules and Tasks. `MacJobs.runAgent` asks the agent for a first line `CEO: risk, schedule` or `CEO: none`; the line is
+  taken off for the page and the phone and stays in the run's record. Older reports go by the job's name. **The line was not
+  tried with a real model yet.** Schedules kept in the team file are not asked for the line and go by their name.
+- **`tells: execution`** is new: the job never shows in CEO Update, not even a failure (that still goes to the phone).
+- **Report pages** on CEO Update are the briefs with a topic (`MacUpdatesPane.isForCEO`); the Weekly HR Brief and the AI News are
+  under Logs. The phone still goes by `ReportPresentation.isUpdate`.
+- **Agentic workflows ▸ Execution** is `Views/WFAllRunsView.swift`: every job's runs, agents and programs together.
+- Pictures: `-debugSidebar updates`, and `-debugSidebar jobs -debugWorkflows execution`.
 
 ## 4.26: CEO Update holds only what a CEO reads
 

@@ -838,6 +838,14 @@ extension WorkforceMacSupport {
                 done.itemId = Self.sampleTasks["Courses"]?.uuidString
                 going.itemId = Self.sampleTasks["Sample Client One Pte Ltd"]?.uuidString
                 for one in [done, part, failed, going, waiting] { store.record(one) }
+                // Reports of a workflow, one for each topic of CEO Update and one that is only on its Execution (spec section 39).
+                for (ago, said) in [(3_600.0, "CEO: opportunity\n**New lead:** an office at Raffles Place asks for a weekly delivery for 40 people. It wants a price by Friday."),
+                                    (10_800, "CEO: risk, schedule\n**Clash on Friday:** the landlord's viewing and the supplier meeting are both at 15:00. The lease offer ends that day."),
+                                    (18_000, "CEO: none\nTwelve newsletters and two receipts were filed.")] {
+                    var report = run(agents[0], "Scheduled job: Email and calendar alerts\n\nRead the inbox.", ago)
+                    (report.origin, report.job, report.status, report.output, report.endedAt) = ("job", "sample-1", .succeeded, said, report.startedAt.addingTimeInterval(80))
+                    store.record(report)
+                }
             }
         }
         guard Workforce.isDemo, let path = UserDefaults.standard.string(forKey: "workforceSelfTest") else { return }

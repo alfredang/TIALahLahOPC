@@ -67,10 +67,14 @@ struct WFUpdate: Identifiable, Equatable {
     var text: String
     var failed = false
     var kind = Kind.task
+    /// What it is about (spec section 39). A run that failed is a risk.
+    var topics: [WFTopic] = []
 
     /// The first two lines of the answer.
     var summary: String {
-        let lines = text.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        // A link shows its words only: cut in the middle of its address it would show as code.
+        let plain = text.replacingOccurrences(of: #"\[([^\]\n]+)\]\([^)\s]*\)"#, with: "$1", options: .regularExpression)
+        let lines = plain.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
         let two = lines.prefix(2).joined(separator: " ")
         return two.count > 240 ? two.prefix(240) + "…" : two
     }
@@ -80,7 +84,10 @@ struct WFUpdate: Identifiable, Equatable {
         runs.compactMap { run -> WFUpdate? in
             guard run.parentRunId == nil, run.status != .running, !["chat", "review", WFOnboarding.origin].contains(run.origin) else { return nil }
             let failed = run.status == .failed
-            let said = run.output.trimmingCharacters(in: .whitespacesAndNewlines)
+            let isReport = ["job", "jobnow", "schedule"].contains(run.origin)
+            let (label, said) = isReport ? WFTopic.read(run.output) : (nil, run.output.trimmingCharacters(in: .whitespacesAndNewlines))
+            // `CEO: none`: nothing in it is for the CEO. It stays with the job's executions.
+            if !failed, label == [] { return nil }
             if !failed, said.isEmpty || said.hasPrefix("[SILENT]") || said.hasSuffix("[SILENT]") { return nil }
             let first = run.input.split(whereSeparator: \.isNewline).first.map(String.init) ?? ""
             let job = "Scheduled job: "
@@ -88,7 +95,8 @@ struct WFUpdate: Identifiable, Equatable {
             let title = goal ?? (run.origin.hasPrefix("job") && first.hasPrefix(job) ? String(first.dropFirst(job.count)) : WFUpdate.short(run.input, 80))
             return WFUpdate(id: run.id, at: run.endedAt ?? run.startedAt, memberId: run.memberId, name: run.memberName, title: title,
                             text: failed ? (run.error.isEmpty ? "It did not finish." : run.error) : said, failed: failed,
-                            kind: ["job", "jobnow", "schedule"].contains(run.origin) ? .report : .task)
+                            kind: isReport ? .report : .task,
+                            topics: failed ? [.risk] : isReport ? label ?? WFTopic.named(title) : [])
         }
         .sorted { $0.at > $1.at }
     }
@@ -112,22 +120,57 @@ struct WFUpdate: Identifiable, Equatable {
     }
 }
 
+/// What a report is about (spec section 39): the three things CEO Update is for.
+enum WFTopic: String, CaseIterable {
+    case opportunity, risk, schedule
+
+    var name: String { switch self { case .opportunity: "Opportunity"; case .risk: "Risk"; case .schedule: "Schedule" } }
+
+    /// Goes with a job's instructions when its reports show in CEO Update.
+    static let rule = "Begin the report with one line that says what in it is for the CEO: `CEO:` and then every word that fits of opportunity (a lead, an enquiry, a quote or a sale), risk (a deadline, a complaint, money, security or something that went wrong) and schedule (an important or clashing appointment), with commas between them. When none fits, write `CEO: none`. The app takes this line off."
+
+    /// The topics on the first line of a report, and the report without that line. Nil when there is no such line; empty for `CEO: none`.
+    static func read(_ report: String) -> (topics: [WFTopic]?, text: String) {
+        let text = report.trimmingCharacters(in: .whitespacesAndNewlines)
+        let end = text.firstIndex(where: \.isNewline) ?? text.endIndex
+        let line = text[..<end].filter { !"*_`".contains($0) }.trimmingCharacters(in: .whitespaces).lowercased()
+        guard line.hasPrefix("ceo:") else { return (nil, text) }
+        let words = line.dropFirst(4).split { !$0.isLetter }.map(String.init)
+        let topics = words.compactMap(WFTopic.init(rawValue:))
+        // Any other word: a sentence that happens to start so, not the label.
+        guard !words.isEmpty, words == ["none"] || topics.count == words.count else { return (nil, text) }
+        return (allCases.filter(topics.contains), text[end...].trimmingCharacters(in: .whitespacesAndNewlines))
+    }
+
+    /// The topics of a report without the line, by its job's or page's name.
+    static func named(_ name: String) -> [WFTopic] {
+        let name = name.lowercased()
+        func has(_ words: String...) -> Bool { words.contains { name.contains($0) } }
+        var topics: [WFTopic] = []
+        if has("opportunit", "business brief", "business strategy") { topics.append(.opportunity) }
+        if has("risk", "project update") { topics.append(.risk) }
+        if has("morning brief", "daily brief") { topics.append(.schedule) }
+        return topics
+    }
+}
+
 /// What a scheduled job tells the CEO, in CEO Update and on the phone (spec section 23).
 enum WFTelling: String, CaseIterable {
-    case everything, act, phone, problems
+    /// `execution`: nothing, not even a failure; its runs are on Agentic workflows ▸ Execution.
+    case everything, act, phone, problems, execution
 
     /// The job's setting; without one an agent tells everything and a program only its problems.
     static func of(_ setting: String?, agent: Bool) -> WFTelling {
         let chosen = setting.flatMap(WFTelling.init(rawValue:))
-        return agent ? chosen ?? .everything : chosen == .everything ? .everything : .problems
+        return agent ? chosen ?? .everything : chosen == .everything || chosen == .execution ? chosen! : .problems
     }
     /// Whether a report shows in CEO Update. One that does not is on the job's Execution tab only.
-    func shows(failed: Bool) -> Bool { failed || self == .everything || self == .act }
+    func shows(failed: Bool) -> Bool { self != .execution && (failed || self == .everything || self == .act) }
     /// Whether a report goes to the phone, for a job that tells the phone.
-    var phones: Bool { self != .problems }
+    var phones: Bool { self != .problems && self != .execution }
 
     var name: String {
-        switch self { case .everything: "Everything it reports"; case .act: "Only what I must act on"; case .phone: "On my phone only, when I must act"; case .problems: "Only problems" }
+        switch self { case .everything: "Everything it reports"; case .act: "Only what I must act on"; case .phone: "On my phone only, when I must act"; case .problems: "Only problems"; case .execution: "Nothing: Execution only" }
     }
     /// The first point of the box Report to the CEO (spec section 27).
     var point: String {
@@ -135,6 +178,7 @@ enum WFTelling: String, CaseIterable {
         case .everything: "The answer appears in CEO Update"
         case .act: "Only what the CEO must act on or decide appears in CEO Update"
         case .phone, .problems: "Only a run that failed appears in CEO Update"
+        case .execution: "Nothing appears in CEO Update"
         }
     }
     /// Goes with the job's instructions.

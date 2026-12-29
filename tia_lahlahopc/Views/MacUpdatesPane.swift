@@ -15,7 +15,8 @@ struct MacUpdatesPane: View {
     /// Past days start collapsed; the user's opens/closes are remembered for this session.
     @State private var toggledDays: Set<String> = []
     @Environment(Workforce.self) private var workforce
-    enum Scope: String { case all, reports, tasks, problems }
+    /// All, one of the three topics (spec section 39), or the answers to tasks.
+    enum Scope: Hashable { case all, topic(WFTopic), tasks }
     @State private var scope = Scope.all
     /// What the side panel shows: an agent's entry (its id) or a report page (its file).
     enum Reading: Equatable { case entry(String), page(String) }
@@ -30,9 +31,8 @@ struct MacUpdatesPane: View {
         return MacJobs.shared.updates(workforce.store.runs).filter { update in
             switch scope {
             case .all: true
-            case .reports: update.kind == .report
+            case .topic(let topic): update.topics.contains(topic)
             case .tasks: update.kind == .task
-            case .problems: update.failed
             }
         }
         .filter { q.isEmpty || "\($0.title) \($0.name) \($0.text)".lowercased().contains(q) }
@@ -48,11 +48,26 @@ struct MacUpdatesPane: View {
     }
 
     private var feedReports: [AgentBrowser.Report] {
-        // The report pages are reports; a task or a problem is never one of them.
-        if feed == .updates, scope == .tasks || scope == .problems { return [] }
-        return browser.reports.filter {
-            ReportPresentation.isUpdate(file: $0.file, title: $0.displayTitle) == (feed == .updates)
+        browser.reports.filter { report in
+            guard Self.isForCEO(report) == (feed == .updates) else { return false }
+            guard feed == .updates else { return true }
+            switch scope {
+            case .all: return true
+            case .topic(let topic): return Self.topics(report).contains(topic)
+            case .tasks: return false
+            }
         }
+    }
+
+    private static func topics(_ report: AgentBrowser.Report) -> [WFTopic] {
+        // Some morning briefs are known by their file name alone.
+        ReportPresentation.isPinnedMorningBrief(file: report.file, title: report.displayTitle) || report.file.hasSuffix("-atlas.html")
+            ? [.schedule] : report.file.hasSuffix("-oracle.html") || report.file.hasSuffix("-oracle-business.html") ? [.opportunity] : WFTopic.named(report.displayTitle)
+    }
+
+    /// A brief about one of the three topics. The other briefs (HR, AI news) are under Logs with the rest.
+    static func isForCEO(_ report: AgentBrowser.Report) -> Bool {
+        ReportPresentation.isUpdate(file: report.file, title: report.displayTitle) && !topics(report).isEmpty
     }
 
     private var filtered: [AgentBrowser.Report] {
@@ -129,7 +144,7 @@ struct MacUpdatesPane: View {
                 ContentUnavailableView(
                     feed == .updates ? (scope == .all ? "No updates yet" : "Nothing here") : "No logs yet", systemImage: "doc.richtext",
                     description: Text(feed == .updates
-                        ? "What your agents report to you appears here: the answer when a task is done, the report of every scheduled job, and the briefs and weekly updates they publish."
+                        ? "Opportunities, risks and important schedules your agents report, and the answers to tasks you gave. Everything else is under Workflows ▸ Agentic workflows ▸ Execution."
                         : "Everything else the agents publish: project checks, scans, watchers and monitors."))
             }
           }
@@ -143,13 +158,22 @@ struct MacUpdatesPane: View {
           }
         }
         .llPage(feed == .updates ? "CEO Update" : "Logs",
-                subtitle: feed == .updates ? "What your agents report to you: \(entries.count) from tasks and jobs, \(feedReports.count) report page\(feedReports.count == 1 ? "" : "s")"
+                subtitle: feed == .updates ? "Opportunities, risks and important schedules: \(entries.count) from tasks and jobs, \(feedReports.count) report page\(feedReports.count == 1 ? "" : "s")"
                     : "\(feedReports.count) report\(feedReports.count == 1 ? "" : "s")") {
-            if feed == .updates {
-                LLSegmented(options: [(Scope.all, "All"), (.reports, "Reports"), (.tasks, "Tasks"), (.problems, "Problems")], selection: $scope)
+            let search = HStack(spacing: 8) {
+                LLSearchField(prompt: feed == .updates ? "Search updates" : "Search logs", text: $search)
+                Button { browser.reloadReports() } label: { LLIcon("rotate-cw", size: 14) }.llButton().help("Refresh").accessibilityLabel("Refresh")
             }
-            LLSearchField(prompt: feed == .updates ? "Search updates" : "Search logs", text: $search)
-            Button { browser.reloadReports() } label: { LLIcon("rotate-cw", size: 14) }.llButton().help("Refresh").accessibilityLabel("Refresh")
+            if feed == .updates {
+                let topics = LLSegmented(options: [(Scope.all, "All"), (.topic(.opportunity), "Opportunities"), (.topic(.risk), "Risks"), (.topic(.schedule), "Schedules"), (.tasks, "Tasks")], selection: $scope)
+                // Beside the open chat panel there is no room for both on one line.
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) { topics; search }
+                    VStack(alignment: .leading, spacing: 8) { topics; search }
+                }
+            } else {
+                search
+            }
         }
         .onAppear { browser.reloadReports() }
     }
@@ -173,10 +197,11 @@ struct MacUpdatesPane: View {
                             }
                             Text(entry.title).font(.ll(.body, .semibold)).foregroundStyle(.primary).multilineTextAlignment(.leading)
                         }
-                        Text(entry.summary).font(.ll(.callout)).foregroundStyle(entry.failed ? LL.danger : Theme.secondaryText).lineLimit(2).multilineTextAlignment(.leading)
+                        Text(Self.rich(entry.summary)).font(.ll(.callout)).foregroundStyle(entry.failed ? LL.danger : Theme.secondaryText).lineLimit(2).multilineTextAlignment(.leading)
                         HStack(spacing: 8) {
                             Text(member?.displayName ?? entry.name).font(.ll(.caption, .medium)).foregroundStyle(Theme.accent)
                             Text(entry.kind == .report ? "Scheduled report" : "Task").font(.ll(.caption)).foregroundStyle(Theme.secondaryText)
+                            ForEach(entry.topics, id: \.self) { LLTag($0.name) }
                             Text(entry.at.formatted(date: .omitted, time: .shortened)).font(.ll(.caption)).foregroundStyle(Theme.secondaryText)
                         }
                     }
@@ -242,7 +267,7 @@ struct MacUpdatesPane: View {
     }
 
     /// The answer with its bold and links shown, line breaks kept.
-    private static func rich(_ text: String) -> AttributedString {
+    static func rich(_ text: String) -> AttributedString {
         (try? AttributedString(markdown: text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(text)
     }
 

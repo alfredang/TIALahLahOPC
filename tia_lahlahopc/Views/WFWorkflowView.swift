@@ -108,10 +108,10 @@ struct WFWorkflowView: View {
             add("Trigger", "Schedule", trigger, program?.ran == true || job.running ? .done : .none)
             add("Run the program", "Program", ["A program on this Mac does the work; no agent takes part"],
                 job.running ? .now : program?.ran != true ? .none : program?.failed == true ? .failed : .done)
-            var report = [job.telling == .problems ? job.telling.point : "What it has to tell appears in CEO Update"]
-            if job.telling == .problems { report.append("Every run is on the Execution tab") }
-            if job.tellsPhone { report.append(job.telling == .problems ? "A failure is sent to the CEO's phone" : "It is sent to the CEO's phone") }
-            add("Report to the CEO", "CEO Update", report, job.telling != .problems && program?.said == true && program?.failed != true ? .done : .none)
+            var report = [!job.telling.shows(failed: false) ? job.telling.point : "What it has to tell appears in CEO Update"]
+            if !job.telling.shows(failed: false) { report.append("Every run is on the Execution tab") }
+            if job.tellsPhone { report.append(!job.telling.phones ? "A failure is sent to the CEO's phone" : "It is sent to the CEO's phone") }
+            add("Report to the CEO", "CEO Update", report, job.telling.shows(failed: false) && program?.said == true && program?.failed != true ? .done : .none)
         }
         return all
     }

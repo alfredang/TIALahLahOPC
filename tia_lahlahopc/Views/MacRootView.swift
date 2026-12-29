@@ -903,7 +903,7 @@ struct MacRootView: View {
     private var todaysUpdates: Int {
         let today = Date().formatted(.iso8601.year().month().day())
         return agentBrowser.reports.filter {
-            $0.date == today && ReportPresentation.isUpdate(file: $0.file, title: $0.displayTitle)
+            $0.date == today && MacUpdatesPane.isForCEO($0)
         }.count + WFUpdate.unopened(MacJobs.shared.updates(Workforce.shared.store.runs))
     }
 

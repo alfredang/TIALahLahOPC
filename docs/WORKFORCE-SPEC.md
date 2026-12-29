@@ -1030,10 +1030,11 @@ A page under Company, named **CEO Update**: what the agents report to the CEO.
     clashing appointment, a decision, a step only the CEO can take) and to answer `[SILENT]` otherwise.
   - `phone`: the agent gets the same rule as with `act`, and its report goes to the phone but is not in CEO Update.
   - `problems` (a job run by a program alone, when nothing is chosen): only a run that failed, in both places.
-  With `phone` and `problems` what the job says is in its Execution tab (section 27). The setting also hides the job's
+  - `execution`: nothing in CEO Update, not even a run that failed. A job that tells the phone still sends a failure there.
+  With `phone`, `problems` and `execution` what the job says is in its Execution tab (section 27). The setting also hides the job's
   earlier reports; nothing is deleted.
   A program that keeps failing is one entry, the first failure, until a run succeeds.
-- Above the list: All, Reports (schedules and jobs), Tasks, Problems, and a search box.
+- Above the list: All, Opportunities, Risks, Schedules (section 39), Tasks, and a search box.
 - The sidebar shows how many of today's entries have not been opened yet. Which ones were opened is device-local.
 
 ## 24. The two ladders: what is done, and who does it
@@ -1138,7 +1139,7 @@ The boxes, in order:
    with the first 3 lines of the instructions that are not empty as its points.
 4. **Report to the CEO**, tag `CEO Update`: `The answer appears in CEO Update`, and `It is sent to the CEO's phone` when it is.
 With `act` (section 23) the first point is `Only what the CEO must act on or decide appears in CEO Update`; with `phone` and `problems` it is
-`Only a run that failed appears in CEO Update`.
+`Only a run that failed appears in CEO Update`; with `execution` it is `Nothing appears in CEO Update`.
 A job run by a program alone has Trigger, **Run the program** and Report to the CEO.
 After the last run each box carries its mark: a tick when the run got past it, a cross on the box where it failed, three dots
 where it is now. A run of a job has no finer record than its hand-overs, so: Trigger and Collect are ticked once the agent
@@ -1597,3 +1598,23 @@ assistant keeps that app's own chat (its model menu, access and terminal view), 
 - 60 turns are kept as the newest 50; the input carries at most 24 of them.
 - A click on a starter puts its text in the box and sends nothing.
 - With the notice not accepted, sending starts no run.
+
+## 39. CEO Update is about opportunities, risks and important schedules
+
+- **Topics.** A report has any of three topics: `opportunity`, `risk`, `schedule`. A job whose reports show in CEO Update
+  (section 23) tells its agent to begin the report with one line: `CEO:` and the topics that fit, with commas between them,
+  or `CEO: none`. Capitals and Markdown marks do not matter. The app takes the line off before the report is shown or sent.
+  A first line with any other word after `CEO:` is part of the report.
+- `CEO: none` is not an entry of CEO Update. It still goes to the phone when the job tells the phone.
+- **Without the line** (older reports) the topics come from the name of the job or page: `opportunit`, `business brief` or
+  `business strategy` is an opportunity; `risk` or `project update` a risk; `morning brief` or `daily brief` a schedule. With none of them the report shows under All only.
+- A run that failed is a risk. The answer to a task has no topic and shows under All and Tasks.
+- An app that lists report pages shows on CEO Update only the briefs with a topic; its other pages are under Logs.
+- **Execution of all workflows.** Agentic workflows has a view **Execution** beside the list of workflows: the runs of every
+  job, by an agent or a program, the newest first, with Status, Workflow (its agent, and the start of the result under it), Started and Duration. It opens on the runs
+  with a result, that failed or that are running; All adds the runs with nothing to report. A row opens to the whole text.
+
+### Test vectors
+- `**CEO: Schedule, risk**`, an empty line, `Two classes clash.` has the topics risk and schedule and the text `Two classes clash.`
+- `CEO: none`, `All went well.` is no entry; `CEO: risk of rain`, `Take care.` is a report of two lines without a label.
+- "Daily opportunity brief" is an opportunity, "Morning Brief" a schedule, "YouTube release slot" and "Email and calendar alerts" have no topic.

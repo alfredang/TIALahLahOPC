@@ -3,7 +3,9 @@ import SwiftUI
 /// Schedules ▸ Scheduled jobs: every agent's jobs in one list, with a form to add one, as in LahLah
 /// OPC. This Mac's other schedulers (Digital Workforce, Hermes, OpenClaw) have a list of their own.
 struct WFJobsView: View {
-    @State private var showsMac = false
+    private enum Look: String { case team, execution, mac }
+    /// `-debugWorkflows execution` opens another look, for a picture.
+    @State private var look = Look(rawValue: UserDefaults.standard.string(forKey: "debugWorkflows") ?? "") ?? .team
     /// The workflow that is open, by its job's id.
     @State private var opened: String? = UserDefaults.standard.string(forKey: "debugWorkflow")
 
@@ -11,11 +13,15 @@ struct WFJobsView: View {
         VStack(spacing: 0) {
             if opened == nil {
                 LLPageHeader(title: "Agentic workflows") {
-                    LLSegmented(options: [(false, "Team workflows"), (true, "Other jobs on this Mac")], selection: $showsMac)
+                    LLSegmented(options: [(Look.team, "Team workflows"), (.execution, "Execution"), (.mac, "Other jobs on this Mac")], selection: $look)
                         .accessibilityIdentifier("workforce.jobs.look")
                 }
             }
-            if showsMac { MacSchedulePane() } else { WFTeamJobs(opened: $opened) }
+            switch look {
+            case .team: WFTeamJobs(opened: $opened)
+            case .execution: WFAllRunsView()
+            case .mac: MacSchedulePane()
+            }
         }
         .background(Theme.bg)
     }
@@ -388,7 +394,7 @@ private struct WFMacJobEditor: View {
                     }
                 }
                 Picker("What it tells me", selection: Binding(get: { job.telling }, set: { job.tells = $0.rawValue })) {
-                    ForEach(WFTelling.allCases.filter { job.memberId != nil || $0 == .everything || $0 == .problems }, id: \.self) { Text($0.name).tag($0) }
+                    ForEach(WFTelling.allCases.filter { job.memberId != nil || $0 == .everything || $0 == .problems || $0 == .execution }, id: \.self) { Text($0.name).tag($0) }
                 }
                 .accessibilityIdentifier("workforce.job.telling")
                 Toggle("Send the result to my phone", isOn: Binding(get: { job.tellsPhone == true }, set: { job.tellsPhone = $0 }))

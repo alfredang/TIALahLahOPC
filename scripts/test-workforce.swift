@@ -783,6 +783,27 @@ struct WorkforceTests {
             equal(WFProgramRun.told(programRuns) { $0 == "other" ? .everything : .problems }.map(\.id), ["sync30", "sync15", "other1"], "23: each job has its own setting")
             equal(WFProgramRun.kept(programRuns, quiet: 1, telling: 3).map(\.id), ["sync30", "sync25", "sync20", "sync15"], "27: quiet runs do not push out the ones that said something")
             check((try? JSONDecoder().decode(WFProgramRun.self, from: Data(#"{"at":1,"failed":false,"id":"a","job":"b","seconds":2,"text":"c"}"#.utf8))) != nil, "27: a run kept by an earlier version is read")
+            check(WFTelling.of("execution", agent: false) == .execution && WFTelling.of("execution", agent: true) == .execution && !WFTelling.execution.shows(failed: true) && !WFTelling.execution.phones, "23: Execution only, a failure too")
+            equal(WFProgramRun.told(programRuns) { _ in .execution }.count, 0, "23: a program with Execution only is never in CEO Update")
+            // Spec section 39: what a report is about.
+            check(WFTopic.read("**CEO: Schedule, risk**\n\nTwo classes clash.") == (topics: [.risk, .schedule], text: "Two classes clash."), "39: the line is read and taken off")
+            check(WFTopic.read("CEO: none\nAll went well.") == (topics: [], text: "All went well."), "39: nothing for the CEO")
+            check(WFTopic.read("CEO: risk of rain\nTake care.") == (topics: nil, text: "CEO: risk of rain\nTake care."), "39: a sentence is not the line")
+            equal(WFTopic.named("Daily opportunity brief"), [.opportunity], "39: by name, an opportunity")
+            equal(WFTopic.named("Morning Brief"), [.schedule], "39: by name, a schedule")
+            equal(WFTopic.named("YouTube release slot") + WFTopic.named("Email and calendar alerts"), [], "39: by name, none")
+            equal(WFUpdate(id: "a", at: Date(), name: "", title: "", text: "A lead ([Gmail](https://example.com/#all/1)).\nTwo").summary, "A lead (Gmail). Two", "23: a link shows its words in the preview")
+            func reported(_ output: String, origin: String = "job", failed: Bool = false) -> WFUpdate? {
+                var run = WFRun()
+                (run.origin, run.input, run.output, run.status, run.error) = (origin, "Scheduled job: Alerts\n\nLook.", output, failed ? .failed : .succeeded, failed ? "No key" : "")
+                return WFUpdate.all([run]).first
+            }
+            equal(reported("CEO: opportunity\nA new lead.")?.text, "A new lead.", "39: an entry shows the report without the line")
+            equal(reported("CEO: opportunity\nA new lead.")?.topics, [.opportunity], "39: an entry has the topics")
+            check(reported("CEO: none\nAll went well.") == nil, "39: a report that is not for the CEO is no entry")
+            check(reported("CEO: risk\n[SILENT]") == nil, "39: silent stays silent")
+            equal(reported("", failed: true)?.topics, [.risk], "39: a run that failed is a risk")
+            equal(reported("CEO: none\nHi", origin: "task")?.text, "CEO: none\nHi", "39: a task's answer has no such line")
             check(WFUpdate.all([{ var run = WFRun(); run.origin = "onboarding"; run.status = .succeeded; run.output = "CONFIRMED"; return run }()]).isEmpty, "29: an onboarding is not a CEO Update")
 
             let page = "Write the report.\n\nSteps:\n1. Read the data. Use the table.\n   - Not the web.\n2) Pick three: the best ones.\n"
