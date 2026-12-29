@@ -176,41 +176,60 @@ struct WFConnectorsView: View {
         .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(LL.hairline))
     }
 
-    private func googleCard(_ connector: WFConnector?) -> some View {
-        WFPageCard {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text("Google Workspace").font(.ll(.body, .semibold))
-                WFTag(google.isSignedIn ? "Signed in" : "Not signed in")
-                Spacer()
-                if let connector { enabled(connector) }
+    /// One connected connector, drawn as in LahLah OPC: name and tags, small lines under it, then the switch and buttons at the right.
+    private func row<Lines: View, Buttons: View>(_ title: String, tags: [String] = [], connector: WFConnector?,
+                                                 @ViewBuilder lines: () -> Lines, @ViewBuilder buttons: () -> Buttons) -> some View {
+        HStack(alignment: .center, spacing: 10) {
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 6) {
+                    Text(title).font(.ll(.body, .semibold)).foregroundStyle(LL.ink)
+                    ForEach(tags, id: \.self) { WFTag($0) }
+                }
+                Group {
+                    lines()
+                    if let connector { users(connector) }
+                }
+                .font(.ll(size: 12.5)).foregroundStyle(LL.muted)
+                if let connector { result(connector) }
             }
-            Text("Gmail, Calendar, Drive, Docs, Sheets and Contacts, with your own Google sign-in. The sign-in stays in this Mac's Keychain; agents never see it.")
-                .font(.ll(.callout)).foregroundStyle(LL.muted).fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 8)
+            if let connector { enabled(connector) }
+            buttons()
+        }
+        .padding(.horizontal, 12).padding(.vertical, 10).frame(maxWidth: .infinity, alignment: .leading)
+        .background(LL.panel, in: RoundedRectangle(cornerRadius: 12))
+        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(LL.hairline))
+        .opacity(connector?.enabled == false ? 0.6 : 1)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("workforce.connector.\(title)")
+    }
+
+    private func googleCard(_ connector: WFConnector?) -> some View {
+        row("Google Workspace", tags: [google.isSignedIn ? "Signed in" : "Not signed in"], connector: connector) {
             if google.isSignedIn {
-                HStack(spacing: 14) {
-                    if checks.isEmpty { Text("Checking Gmail, Calendar and Drive…").foregroundStyle(LL.muted) }
+                HStack(spacing: 12) {
+                    if checks.isEmpty { Text("Checking Gmail, Calendar and Drive…") }
                     ForEach(checks) { state($0.service, works: $0.works) }
                 }
-                .font(.ll(.callout)).accessibilityIdentifier("workforce.google.services")
-                ForEach(checks.filter { !$0.works }) { Text("\($0.service): \($0.text)").font(.ll(.footnote)).foregroundStyle(LL.danger).fixedSize(horizontal: false, vertical: true) }
+                .accessibilityIdentifier("workforce.google.services")
+                ForEach(checks.filter { !$0.works }) { Text("\($0.service): \($0.text)").foregroundStyle(LL.danger).fixedSize(horizontal: false, vertical: true) }
             }
-            if let connector { users(connector) }
-            if let problem = google.problem { Text(problem).font(.ll(.footnote)).foregroundStyle(LL.danger).fixedSize(horizontal: false, vertical: true) }
-            if let connector { result(connector) }
-            HStack(spacing: 8) {
-                if google.signingIn {
-                    Text("Finish in your browser…").font(.ll(.callout)).foregroundStyle(LL.muted)
-                    Button("Cancel") { google.finishSignIn() }.llButton()
-                } else if google.isSignedIn {
-                    if let connector { test(button: connector) } else {
-                        Button("Give to agents") { mac.link(restore: true) }.llButton()
-                    }
-                    Button("Sign in again") { Task { await google.signIn() } }.llButton()
-                    Button("Sign out") { google.signOut() }.llButton()
-                } else {
-                    Button("Sign in with Google") { if google.hasClient { Task { await google.signIn() } } else { settingUpGoogle = true } }.llButton(prominent: true)
-                    if google.hasClient { Button("Change app details") { settingUpGoogle = true }.llButton() }
-                }
+            if let problem = google.problem { Text(problem).foregroundStyle(LL.danger).fixedSize(horizontal: false, vertical: true) }
+            if google.signingIn { Text("Finish in your browser…") }
+        } buttons: {
+            if google.signingIn {
+                Button("Cancel") { google.finishSignIn() }.llButton()
+            } else if google.isSignedIn {
+                if let connector { test(button: connector) } else { Button("Give to agents") { mac.link(restore: true) }.llButton() }
+                Menu {
+                    Button("Sign in again") { Task { await google.signIn() } }
+                    Button("Change app details") { settingUpGoogle = true }
+                    Button("Sign out") { google.signOut() }
+                } label: { LLIcon("pencil", size: 15).foregroundStyle(LL.ink) }
+                .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().frame(width: 28, height: 28)
+                .help("Sign-in").accessibilityLabel("Google sign-in")
+            } else {
+                Button("Sign in") { if google.hasClient { Task { await google.signIn() } } else { settingUpGoogle = true } }.llButton(prominent: true)
             }
         }
     }
@@ -218,7 +237,7 @@ struct WFConnectorsView: View {
     private func state(_ name: String, works: Bool) -> some View {
         HStack(spacing: 5) {
             Circle().fill(works ? LL.ok : LL.danger).frame(width: 7, height: 7)
-            Text(works ? name : "\(name) does not answer").foregroundStyle(LL.ink)
+            Text(works ? name : "\(name) does not answer")
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(name) \(works ? "connected" : "does not answer")")
@@ -237,62 +256,39 @@ struct WFConnectorsView: View {
     }
 
     private func gitHubCard(_ connector: WFConnector?) -> some View {
-        WFPageCard {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text("GitHub").font(.ll(.body, .semibold))
-                WFTag(gitHub.map { $0.works ? "Signed in" : "Not signed in" } ?? "Checking…")
-                Spacer()
-                if let connector { enabled(connector) }
-            }
-            Text("Repositories, issues, pull requests and code search. Agents read at once; a change on GitHub waits for your yes.")
-                .font(.ll(.callout)).foregroundStyle(LL.muted).fixedSize(horizontal: false, vertical: true)
-            if let gitHub { Text(gitHub.text).font(.ll(.callout)).foregroundStyle(gitHub.works ? LL.ink : LL.danger).fixedSize(horizontal: false, vertical: true) }
-            if let connector { users(connector); result(connector) }
-            HStack(spacing: 8) {
-                if let connector { test(button: connector) } else { Button("Give to agents") { mac.link(restore: true) }.llButton() }
-                Button("Use a token") { settingUpGitHub = true }.llButton()
-            }
+        row("GitHub", tags: [gitHub.map { $0.works ? "Signed in" : "Not signed in" } ?? "Checking…"], connector: connector) {
+            if let gitHub { Text(gitHub.text).foregroundStyle(gitHub.works ? LL.muted : LL.danger).fixedSize(horizontal: false, vertical: true) }
+        } buttons: {
+            if let connector { test(button: connector) } else { Button("Give to agents") { mac.link(restore: true) }.llButton() }
+            LLIconButton("pencil", "Use a token") { settingUpGitHub = true }
         }
     }
 
     /// Connectors the owner already has in Claude: Microsoft 365, Google Sheets and Slides, Higgsfield and the like.
     @ViewBuilder private func claudeCards(_ mine: [WFConnector]) -> some View {
         ForEach(mine) { connector in
-            WFPageCard {
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text(connector.name).font(.ll(.body, .semibold))
-                    if let server = mac.claudeServers.first(where: { $0.server == connector.claudeServer }), !server.connected { WFTag("Sign in again in Claude") }
-                    Spacer()
-                    enabled(connector)
-                }
-                Text("For agents on the Claude plan. You sign in to it in Claude, not here.").font(.ll(.callout)).foregroundStyle(LL.muted)
-                users(connector)
-                Button("Delete") { deleting = connector }.llButton()
+            let signedOut = mac.claudeServers.first { $0.server == connector.claudeServer }.map { !$0.connected } ?? false
+            row(connector.name, tags: signedOut ? ["Sign in again in Claude"] : [], connector: connector) {
+                Text("From your Claude account, for agents on the Claude plan.")
+            } buttons: {
+                LLDeleteButton(label: "Delete \(connector.name)") { deleting = connector }
             }
         }
     }
 
     private func card(_ connector: WFConnector) -> some View {
-        WFPageCard {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(connector.name.isEmpty ? "Connector" : connector.name).font(.ll(.body, .semibold))
-                if !workforce.store.secrets.secret(WFSecretKey.connector(connector.id)).isEmpty { WFTag("Token set") }
-                Spacer()
-                enabled(connector)
+        let command = mac.programs.first { $0.id == MacConnectors.name(connector) }?.command
+        let hasToken = !workforce.store.secrets.secret(WFSecretKey.connector(connector.id)).isEmpty
+        return row(connector.name.isEmpty ? "Connector" : connector.name, tags: hasToken ? ["Token set"] : [], connector: connector) {
+            Text(connector.isLocal ? command.map { $0.joined(separator: " ") } ?? "A program that is not set up on this Mac." : connector.place)
+                .lineLimit(1).truncationMode(.middle).textSelection(.enabled)
+        } buttons: {
+            test(button: connector)
+            LLIconButton("pencil", "Edit \(connector.name)") {
+                if connector.isLocal { program = mac.programs.first { $0.id == MacConnectors.name(connector) } } else { editing = connector }
             }
-            let command = mac.programs.first { $0.id == MacConnectors.name(connector) }?.command
-            Text(connector.isLocal ? command.map { $0.joined(separator: " ") } ?? "Set up on another Mac." : connector.place)
-                .font(.ll(.callout)).foregroundStyle(LL.muted).lineLimit(2).truncationMode(.middle).textSelection(.enabled)
-            users(connector)
-            result(connector)
-            HStack(spacing: 8) {
-                test(button: connector)
-                Button("Edit") {
-                    if connector.isLocal { program = mac.programs.first { $0.id == MacConnectors.name(connector) } } else { editing = connector }
-                }
-                .llButton().disabled(connector.isLocal && command == nil)
-                Button("Delete") { deleting = connector }.llButton()
-            }
+            .disabled(connector.isLocal && command == nil)
+            LLDeleteButton(label: "Delete \(connector.name)") { deleting = connector }
         }
     }
 
@@ -308,7 +304,8 @@ struct WFConnectorsView: View {
 
     private func users(_ connector: WFConnector) -> some View {
         let names = workforce.store.doc.members.filter { $0.connectorIds.contains(connector.id) }.map(\.displayName)
-        return Text(names.isEmpty ? "No agent uses it yet." : "Used by \(names.joined(separator: ", ")).").font(.ll(.caption)).foregroundStyle(LL.muted)
+        return Text(names.isEmpty ? "No agent uses it yet." : names.count > 4 ? "Used by \(names.count) agents." : "Used by \(names.joined(separator: ", ")).")
+            .help(names.joined(separator: ", "))
     }
 
     @ViewBuilder private func result(_ connector: WFConnector) -> some View {

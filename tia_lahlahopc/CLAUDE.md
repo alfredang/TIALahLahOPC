@@ -71,7 +71,7 @@ the workspace `memory/` folder.
   use it, not `.font(.caption)`, in views the Mac compiles (it is the system font on iPhone).
   Buttons and switches: `llButton()`, `LLSegmented`. Icons: `swift scripts/icon/make_icon.swift`.
 - Bundle id `com.tertiaryinfotech.plannerapp` (same as iOS), team `GU9WTSTX9M`, macOS 14+.
-- Mac overrides `CURRENT_PROJECT_VERSION` (currently "91") and `MARKETING_VERSION` ("4.15")
+- Mac overrides `CURRENT_PROJECT_VERSION` (currently "92") and `MARKETING_VERSION` ("4.15")
   separately from the iOS base values.
 - SwiftTerm is pinned `exactVersion: 1.11.2` — 1.12+ needs the Xcode Metal toolchain. Don't bump.
 
@@ -433,7 +433,8 @@ Spec sections 30 to 32. Checks: `scripts/test-workforce.swift` (565). Seen on sa
   the list (`ceoupdate.panel`), not in a window.
 - **Company Profile**: that title; Goals sit in the one card between Vision and About. Sidebar says "Org Chart".
 - **Connectors** (`WFConnectorsView`): what is connected, then a "Ready to connect" grid (Google Workspace, GitHub,
-  Notion, the ready-made servers, Claude account, a program, your own), the layout of LahLah OPC.
+  Notion, the ready-made servers, Claude account, a program, your own), the layout of LahLah OPC. From build 92 a
+  connected connector is one compact row (name and tags, small lines, then switch, Test, pencil, Delete), not a card.
 - **Projects**: the planner's project folders are under the Projects row of the sidebar (it folds them, + adds one)
   and listed on the Projects page. No planner data was changed; the separate "Project folders" part is gone.
 - `scripts/test-capture-edits.swift` has one failing check ("Sam" overlap) that also fails on 4.14.

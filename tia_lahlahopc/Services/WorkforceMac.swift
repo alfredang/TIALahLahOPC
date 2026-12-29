@@ -753,6 +753,13 @@ extension WorkforceMacSupport {
             let store = Workforce.shared.store
             store.createStarterTeam()
             MacJobs.shared.showSample()
+            // One connected connector, so the Connectors page shows a row as well as the grid.
+            if store.doc.connectors.isEmpty {
+                var connector = WFConnector()
+                connector.name = WFReadyConnector.firecrawl.name
+                connector.url = WFReadyConnector.firecrawl.url
+                store.save(connector)
+            }
             // A board of notes and three pages of the ontology to look at.
             if store.doc.ceoNotes.isEmpty {
                 var notes = [("Ask the landlord about the second unit before March", "yellow"), ("Idea: a loyalty card that works at both shops", "pink"),
