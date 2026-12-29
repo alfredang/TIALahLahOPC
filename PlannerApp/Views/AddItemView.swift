@@ -1,7 +1,7 @@
 import SwiftUI
 import SwiftData
 
-/// Manual add/edit form for a to-do or appointment.
+/// Manual add/edit form for a task or appointment.
 struct AddItemView: View {
     @Environment(\.modelContext) private var context
     @Environment(\.dismiss) private var dismiss
@@ -31,7 +31,7 @@ struct AddItemView: View {
     /// Video-meeting link for appointments — stored in the notes (see `MeetingLink`).
     @State private var meetingLink = ""
     /// Armed after prefill so the date-toggle → appointment auto-switch only reacts to
-    /// the user, not to loading an existing dated to-do into the form.
+    /// the user, not to loading an existing dated task into the form.
     @State private var autoKindEnabled = false
 
     init(prefill: ParsedEntry? = nil, defaultList: PlannerList? = nil,
@@ -103,7 +103,7 @@ struct AddItemView: View {
                         Section {
                             EmptyView()
                         } footer: {
-                            Text("A page is content, not a to-do — it always shows in its list and is never checked off. Put a “Page: reports/<file>.html” line (or a web address) in the notes to open an HTML page.")
+                            Text("A page is content, not a task — it always shows in its list and is never checked off. Put a “Page: reports/<file>.html” line (or a web address) in the notes to open an HTML page.")
                         }
                     } else if kind == .idea {
                         Section {
@@ -120,13 +120,13 @@ struct AddItemView: View {
                                     .datePickerStyle(.compact)
                             }
                         } footer: {
-                            Text("Goals show under Goals only — not in To-Do, Upcoming or reminders. LahLah OPC on your Mac researches each one into a page with competitor analysis, a strategy plan and steps to implement. Mark one achieved when it's done; it stays on the list.")
+                            Text("Goals show under Goals only — not in Tasks, Upcoming or reminders. LahLah OPC on your Mac researches each one into a page with competitor analysis, a strategy plan and steps to implement. Mark one achieved when it's done; it stays on the list.")
                         }
                     } else {
                         Section {
                             Toggle(kind == .task ? "Set deadline" : "Set date & time", isOn: $includeDate)
                             if includeDate {
-                                // Same picker, different meaning: a to-do's date is its deadline,
+                                // Same picker, different meaning: a task's date is its deadline,
                                 // an appointment's date is its slot.
                                 DatePicker(kind == .task ? "Due" : "When", selection: $date)
                                     .datePickerStyle(.compact)
@@ -134,7 +134,7 @@ struct AddItemView: View {
                         }
                     }
 
-                    // A dated to-do is a to-do with a deadline; this is the one explicit
+                    // A dated task is a task with a deadline; this is the one explicit
                     // way to turn it into an appointment instead.
                     if kind == .task && includeDate {
                         Section {
@@ -143,7 +143,7 @@ struct AddItemView: View {
                                 set: { if $0 { withAnimation { kind = .appointment } } }
                             ))
                         } footer: {
-                            Text("A dated to-do stays under To-Do. Turn this on to make it an appointment.")
+                            Text("A dated task stays under Tasks. Turn this on to make it an appointment.")
                         }
                     }
 
@@ -178,11 +178,11 @@ struct AddItemView: View {
                         Section {
                             FollowUpActionsView(appointment: appointment)
                         } footer: {
-                            Text("Follow-up actions save directly to To-Do.")
+                            Text("Follow-up actions save directly to Tasks.")
                         }
                     }
 
-                    // Priority is a to-do thing; appointments are ordered by time.
+                    // Priority is a task thing; appointments are ordered by time.
                     if kind == .task {
                         Section {
                             Picker("Priority", selection: $priority) {
@@ -192,7 +192,7 @@ struct AddItemView: View {
                         } header: {
                             Text("Priority")
                         } footer: {
-                            Text("Critical and High to-dos are pinned to the top automatically.")
+                            Text("Critical and High tasks are pinned to the top automatically.")
                         }
                     }
 
@@ -238,11 +238,11 @@ struct AddItemView: View {
                 }
             }
             .onChange(of: includeDate) { _, isOn in
-                // A date on a to-do is a DEADLINE, not a promotion to appointment —
+                // A date on a task is a DEADLINE, not a promotion to appointment —
                 // same rule as the capture bar. (The "Add to Appointments" toggle
                 // below is the explicit way to convert.)
                 // An appointment with no date is meaningless: clearing the date
-                // moves it back to To-Do so the toggle can actually be turned off.
+                // moves it back to Tasks so the toggle can actually be turned off.
                 if !isOn && kind == .appointment && autoKindEnabled {
                     withAnimation { kind = .task }
                 }
@@ -254,7 +254,7 @@ struct AddItemView: View {
         #endif
     }
 
-    /// The iPhone only shows to-dos and appointments: anything else created there would vanish
+    /// The iPhone only shows tasks and appointments: anything else created there would vanish
     /// from it. It can still edit an item of another kind.
     private var pickableKinds: [PlannerKind] {
         #if os(iOS)

@@ -259,7 +259,7 @@ struct MacSettingsPane: View {
                     }
                 }
             if !backupNote.isEmpty { note(backupNote) }
-            note("To-dos, appointments, pages, goals, CEO notes and lists, archived ones included, in one file. The file is not encrypted. Restoring only adds what is missing: it never changes or deletes anything.")
+            note("Tasks, appointments, pages, goals, CEO notes and lists, archived ones included, in one file. The file is not encrypted. Restoring only adds what is missing: it never changes or deletes anything.")
         }
     }
 
@@ -355,7 +355,7 @@ struct MacSettingsPane: View {
                     .foregroundStyle(reminders.lastStatus.contains("failed") ? .orange : .green)
                     .textSelection(.enabled)
             }
-            Text("The alert lists Critical to-dos and overdue to-dos and goals at that time each day, then anything new until 10 pm. Sent automatically, it goes to Telegram if WhatsApp is not connected.")
+            Text("The alert lists Critical tasks and overdue tasks and goals at that time each day, then anything new until 10 pm. Sent automatically, it goes to Telegram if WhatsApp is not connected.")
                 .font(.ll(.caption))
                 .foregroundStyle(Theme.secondaryText)
             Text(deliveryRaw == WhatsAppDelivery.automatic.rawValue

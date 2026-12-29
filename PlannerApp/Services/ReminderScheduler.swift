@@ -146,7 +146,7 @@ enum ReminderScheduler {
 
     private static func request(for item: PlannerItem, at fireDate: Date) -> UNNotificationRequest {
         let content = UNMutableNotificationContent()
-        content.title = item.kind == .appointment ? "Upcoming appointment" : "Upcoming to-do"
+        content.title = item.kind == .appointment ? "Upcoming appointment" : "Upcoming task"
         content.body = body(for: item)
         content.sound = .default
         content.userInfo = ["itemID": item.id.uuidString]

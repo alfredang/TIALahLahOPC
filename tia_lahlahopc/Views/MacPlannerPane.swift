@@ -2,7 +2,7 @@ import SwiftUI
 import SwiftData
 
 /// The right-hand pane for a sidebar list category or user list: the filtered
-/// to-dos/appointments on top, and a chatbot-style capture bar pinned to the bottom — type or
+/// tasks/appointments on top, and a chatbot-style capture bar pinned to the bottom — type or
 /// dictate what you need to do and the on-device assistant drafts and saves the entry,
 /// replying inline like a chat. Entries captured while a user list is open join that list.
 struct MacPlannerPane: View {
@@ -10,10 +10,12 @@ struct MacPlannerPane: View {
     /// Opens another user list (org-chart clicks on an agent).
     var onOpenList: ((UUID) -> Void)? = nil
     var onOpenAgent: ((String) -> Void)? = nil
-    /// On the Tasks page, which has a title of its own: whether only the pinned to-dos show.
+    /// On the Tasks page, which has a title of its own: whether only the pinned tasks show.
     var pinnedOnly: Binding<Bool>? = nil
 
     @Environment(\.modelContext) private var context
+    /// The task whose executions show under its row.
+    @State private var executionsOf: UUID?
 
     @Query(
         filter: #Predicate<PlannerItem> { !$0.isArchived },
@@ -47,7 +49,7 @@ struct MacPlannerPane: View {
     private var isListening: Bool { speech?.isListening ?? false }
 
     // Digital Workforce: lists named after an agent in ~/.claude/agents show its profile; a list
-    // of such lists shows the org chart. Items stay one click away on the To-Dos tab.
+    // of such lists shows the org chart. Items stay one click away on the Tasks tab.
     @State private var roster: [String: AgentProfile] = [:]
     @State private var agentJobs: [ScheduledJob] = []
     @AppStorage("agentPaneShowsItems") private var agentShowsItems = false
@@ -103,7 +105,7 @@ struct MacPlannerPane: View {
         currentAgent != nil || isWorkforceGroup || isHumanWorkforce || isTrainers || personPage != nil
     }
     private var showsCaptureBar: Bool {
-        // The bar files to-dos and appointments, or on Goals and Ideas what gets researched.
+        // The bar files tasks and appointments, or on Goals and Ideas what gets researched.
         // Pages use + instead.
         if selection == .category(.pages) { return false }
         return !(hasAgentView && !isSearching && !agentShowsItems)
@@ -130,7 +132,7 @@ struct MacPlannerPane: View {
         switch researchedCaptureKind {
         case .goal: return "Say your goal, e.g. “More than 5 franchisees by 2027”. Nova turns it into a researched page."
         case .idea: return "Say your idea. Nova turns it into a researched page."
-        default:    return "e.g. “Lunch with Sam tomorrow 1pm”"
+        default:    return pinnedOnly != nil ? "e.g. “Prepare the launch poster by Friday”" : "e.g. “Lunch with Sam tomorrow 1pm”"
         }
     }
 
@@ -204,7 +206,7 @@ struct MacPlannerPane: View {
     private var agentModeBar: some View {
         LLSegmented(options: [(0, currentAgent != nil ? "Profile" : (isTrainers ? "Directory" : (personPage != nil ? "Overview" : "Org Chart")))]
                         + (currentAgent != nil ? [(2, "Chat")] : [])
-                        + [(1, "To-Dos (\(items.count))")],
+                        + [(1, "Tasks (\(items.count))")],
                     selection: Binding<Int>(
                         get: { agentShowsChat && currentAgent != nil ? 2 : (agentShowsItems ? 1 : 0) },
                         set: { agentShowsChat = $0 == 2; agentShowsItems = $0 == 1 }
@@ -266,7 +268,7 @@ struct MacPlannerPane: View {
 
     /// Rows in manual drag order (synced via CloudKit through `PlannerItem.sortOrder`),
     /// pinned rows first; never-placed rows keep their date order, after the placed ones.
-    /// To-dos: by priority (Critical → Low), pinned first within a priority, then manual order.
+    /// Tasks: by priority (Critical → Low), pinned first within a priority, then manual order.
     private var tasks: [PlannerItem] {
         ManualOrder.sortedPinnedByPriority(items.filter { $0.kind == .task },
                                            pinned: { $0.isPinned },
@@ -543,14 +545,28 @@ struct MacPlannerPane: View {
         }
         if !tasks.isEmpty {
             let ordered = tasks
-            Section("To-Do") {
+            Section("Tasks") {
                 ForEach(ordered) { row($0) }
                     .onMove { moveItems(ordered, from: $0, to: $1) }
             }
         }
     }
 
+    /// A task's row, and under it, when asked, every time the team ran it (spec section 31).
     private func row(_ item: PlannerItem) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            rowLine(item)
+            if item.kind == .task, executionsOf == item.id {
+                let id = item.id.uuidString
+                WFExecutionView(scope: WFRunScope(holds: { $0.itemId == id }, empty: "This task has not been run yet. Give it to a team or an agent to start it."))
+                    .environment(Workforce.shared)
+                    .padding(.leading, 30).padding(.bottom, 6)
+                    .accessibilityIdentifier("task.executions")
+            }
+        }
+    }
+
+    private func rowLine(_ item: PlannerItem) -> some View {
         HStack(spacing: 10) {
             // Clicking the item shows it as a page (its report, or the item rendered as HTML);
             // the pencil button edits it.
@@ -566,8 +582,19 @@ struct MacPlannerPane: View {
                 ResearchStatusBadge(item: item)
             }
             // The team can do it: who works on it, or a menu to hand it over.
+            if item.kind == .task {
+                let id = item.id.uuidString, count = Workforce.shared.store.topLevelRuns.filter { $0.itemId == id }.count, open = executionsOf == item.id
+                Button { executionsOf = open ? nil : item.id } label: {
+                    Text("Executions \(count)").font(.ll(size: 11.5, weight: .medium)).foregroundStyle(open ? LL.ink : LL.muted)
+                        .padding(.horizontal, 8).frame(height: 22)
+                        .background(open ? LL.select : .clear, in: Capsule()).overlay(Capsule().strokeBorder(LL.hairline))
+                }
+                .buttonStyle(.plain)
+                .help(open ? "Hide the executions" : "Show every time this task was run")
+                .accessibilityIdentifier("task.executions.toggle")
+            }
             if item.kind == .task, !item.isArchived { WFGiveTask(item: item) }
-            // Priority flag on to-dos: click to set Critical / High / Medium / Low.
+            // Priority flag on tasks: click to set Critical / High / Medium / Low.
             if item.kind == .task {
                 PriorityMenuButton(item: item, size: 11)
             }
@@ -628,11 +655,11 @@ struct MacPlannerPane: View {
             if item.isResearched, !item.isDone {
                 Button("Research Again") { ItemResearcher.shared.researchAgain(item) }
             }
-            // Move between work and content: a to-do that is really a document, or back.
+            // Move between work and content: a task that is really a document, or back.
             if item.kind == .task {
                 Button("Convert to Page") { withAnimation { item.makePage() } }
             } else if item.isPage {
-                Button("Convert to To-Do") { withAnimation { item.kind = .task } }
+                Button("Convert to Task") { withAnimation { item.kind = .task } }
             }
             Divider()
             Button("Delete", role: .destructive) { context.delete(item) }
@@ -816,7 +843,8 @@ struct MacPlannerPane: View {
             // its owner), "move X to 8pm" edits the existing item. Reverting is ⌘Z.
             let result = await PlannerCommand.handle(text, context: context,
                                                      ownerName: ownerName,
-                                                     defaultList: currentList)
+                                                     defaultList: currentList,
+                                                     addAs: pinnedOnly != nil ? .task : nil)
             await PlannerCommand.commit(result, context: context)
             withAnimation {
                 isThinking = false

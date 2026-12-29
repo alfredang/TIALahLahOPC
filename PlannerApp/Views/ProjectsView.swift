@@ -34,7 +34,7 @@ enum ProjectCatalog {
     }
 }
 
-/// The Projects tab: every project with its open to-dos and next date. A project is a list
+/// The Projects tab: every project with its open tasks and next date. A project is a list
 /// under "Projects", so it is the same data the Mac shows in its Projects section.
 struct ProjectsView: View {
     @Environment(\.modelContext) private var context
@@ -64,7 +64,7 @@ struct ProjectsView: View {
                     ContentUnavailableView {
                         Label("No projects yet", systemImage: "folder")
                     } description: {
-                        Text("A project keeps its to-dos, appointments and pages in one place.")
+                        Text("A project keeps its tasks, appointments and pages in one place.")
                     } actions: {
                         Button("Add a project") { beginNew() }
                             .llButton(prominent: true)
@@ -126,7 +126,7 @@ struct ProjectsView: View {
                 }
                 Button("Cancel", role: .cancel) { deleting = nil }
             } message: { project in
-                Text("“\(project.name)” is removed. Its to-dos and appointments are kept and leave the project.")
+                Text("“\(project.name)” is removed. Its tasks and appointments are kept and leave the project.")
             }
         }
     }

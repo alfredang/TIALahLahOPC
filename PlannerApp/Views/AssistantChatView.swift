@@ -2,7 +2,7 @@ import SwiftUI
 import SwiftData
 
 /// Chat-style capture — the app's front door. Tell the assistant what you need to do, by text
-/// or voice, and it drafts a nicely worded to-do or appointment and saves it instantly.
+/// or voice, and it drafts a nicely worded task or appointment and saves it instantly.
 struct AssistantChatView: View {
     @Environment(\.modelContext) private var context
     /// Who "I" am — used when the assistant files an item into someone's list.

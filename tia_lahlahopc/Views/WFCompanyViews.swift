@@ -10,15 +10,15 @@ struct WFCompanyView: View {
     var body: some View {
         Form {
             Section {
-                WFCompanyFields { saved = true }
+                // The same order as LahLah OPC: name, mission, vision, goals, about the business.
+                WFCompanyFields(saved: { saved = true }, middle: AnyView(LLField("Goals") { WFGoalsRows() }))
             } header: {
-                Text("Every AI agent reads this before each task, so its plans, research, products and replies fit your business. It is saved as you go, in the team file.")
+                Text("Who the company is. Every AI agent reads this before each task, so its plans, research, products and replies fit your business. It is saved as you go, in the team file.")
                     .font(.ll(.callout)).foregroundStyle(LL.muted).fixedSize(horizontal: false, vertical: true).padding(.bottom, 6)
             } footer: {
                 if saved { Text("Saved. Agents use this from their next task.").foregroundStyle(LL.ok).accessibilityIdentifier("workforce.company.saved") }
             }
             .listRowBackground(Theme.card)
-            WFGoalsSection().listRowBackground(Theme.card)
         }
         .formStyle(.ll)
     }
@@ -85,46 +85,56 @@ struct WFConnectorsView: View {
 
     var body: some View {
         let connectors = workforce.store.doc.connectors
-        WFPage(intro: "A connector gives your agents tools, such as your email and calendar, a search engine or a program. Before a tool on this Mac sends, changes or deletes something, you are asked here, or in the Telegram or WhatsApp chat the task came from.",
+        let googleLink = connectors.first { $0.isLocal && MacConnectors.name($0) == MacConnectors.google }
+        let gitHubLink = connectors.first { $0.isLocal && MacConnectors.name($0) == MacConnectors.github }
+        let programs = connectors.filter { $0.isLocal && !$0.isClaude && ![MacConnectors.google, MacConnectors.github].contains(MacConnectors.name($0)) }
+        let claude = connectors.filter(\.isClaude)
+        let remote = connectors.filter { !$0.isLocal }
+        let showsGoogle = googleLink != nil || google.isSignedIn || google.signingIn
+        // The same page as in LahLah OPC: what is connected, then what is ready to connect.
+        WFPage(intro: "Services and programs your agents can use as tools. Switch them on per agent in the member editor. Anything that sends, changes or deletes waits for your yes, here or in the Telegram or WhatsApp chat the task came from.",
                add: "Add connector", id: "workforce.addConnector", action: { editing = WFConnector() }) {
-            googleCard(connectors.first { $0.isLocal && MacConnectors.name($0) == MacConnectors.google })
-            gitHubCard(connectors.first { $0.isLocal && MacConnectors.name($0) == MacConnectors.github })
-            HStack {
-                WFPageHeader("Programs on this Mac")
-                Spacer()
-                Menu("Add program") {
-                    Button("Notion: pages and databases of your workspace. Needs a Notion integration token.") {
-                        program = MacProgram(id: "", title: "Notion", command: ["npx", "-y", "@notionhq/notion-mcp-server"])
-                    }
-                    Divider()
-                    Button("Another program…") { program = MacProgram(id: "", title: "", command: []) }
-                }
-                .fixedSize().accessibilityIdentifier("workforce.addProgram")
+            if !showsGoogle && gitHubLink == nil && programs.isEmpty && claude.isEmpty && remote.isEmpty {
+                Text("No connectors yet. Pick one below, or add your own.").font(.ll(.callout)).foregroundStyle(LL.muted)
+                    .accessibilityIdentifier("workforce.noConnectors")
             }
-            let programs = connectors.filter { $0.isLocal && !$0.isClaude && ![MacConnectors.google, MacConnectors.github].contains(MacConnectors.name($0)) }
-            if programs.isEmpty { WFPageCard { Text("None yet. A program is an MCP server you start with a command, such as npx or uvx.").foregroundStyle(LL.muted) } }
+            if showsGoogle { googleCard(googleLink) }
+            if let gitHubLink { gitHubCard(gitHubLink) }
             ForEach(programs) { card($0) }
-            claudeSection(connectors.filter(\.isClaude))
-            let remote = connectors.filter { !$0.isLocal }
-            HStack {
-                WFPageHeader("Remote servers")
-                Spacer()
-                Menu("Add ready-made") {
-                    ForEach(WFReadyConnector.all.filter { ready in !remote.contains { $0.url == ready.url } }) { ready in
-                        Button("\(ready.name): \(ready.about)\(ready.key.isEmpty || ready.key.hasSuffix("optional") ? "" : " Needs \(ready.key.prefix(1).lowercased() + ready.key.dropFirst()).")") {
-                            var connector = WFConnector()
-                            connector.name = ready.name
-                            connector.url = ready.url
-                            editing = connector
-                        }
+            claudeCards(claude)
+            ForEach(remote) { card($0) }
+
+            WFPageHeader("Ready to connect")
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 290), spacing: 10, alignment: .top)], alignment: .leading, spacing: 10) {
+                ready("Google Workspace", "Gmail, Calendar, Drive, Docs, Sheets and Contacts, with your own Google sign-in.", connected: showsGoogle) {
+                    if google.hasClient { Task { await google.signIn() } } else { settingUpGoogle = true }
+                }
+                ready("GitHub", "Repositories, issues, pull requests and code search.", connected: gitHubLink != nil) { mac.link(restore: true) }
+                ready("Notion", "Pages and databases of your workspace. Needs a Notion integration token.", connected: programs.contains { $0.name == "Notion" }) {
+                    program = MacProgram(id: "", title: "Notion", command: ["npx", "-y", "@notionhq/notion-mcp-server"])
+                }
+                ForEach(WFReadyConnector.all) { item in
+                    ready(item.name, item.about, connected: remote.contains { $0.url == item.url }) {
+                        var connector = WFConnector()
+                        connector.name = item.name
+                        connector.url = item.url
+                        editing = connector
                     }
                 }
-                .fixedSize().accessibilityIdentifier("workforce.addReadyConnector")
+                ForEach(mac.claudeServers.filter { server in server.connected && !claude.contains { $0.claudeServer == server.server } }) { server in
+                    ready(server.title, "From your Claude account, for agents on the Claude plan.", connected: false) { mac.add(server) }
+                }
+                ready("From your Claude account", "Connectors you signed in to in Claude, such as Microsoft 365, Google Sheets or Higgsfield.",
+                      connected: false, button: mac.readingClaude ? "Reading…" : "Read from Claude", id: "workforce.readClaudeConnectors") {
+                    Task { await mac.readClaude() }
+                }
+                .disabled(mac.readingClaude)
+                ready("A program on this Mac", "An MCP server you start with a command, such as npx or uvx.", connected: false, button: "Add program", id: "workforce.addProgram") {
+                    program = MacProgram(id: "", title: "", command: [])
+                }
+                ready("Your own", "Any MCP server by its address.", connected: false, button: "Add your own", id: "workforce.addOwnConnector") { editing = WFConnector() }
             }
-            if remote.isEmpty {
-                WFPageCard { Text("None yet. A remote server is an MCP server you reach by its address.").foregroundStyle(LL.muted).textSelection(.enabled) }
-            }
-            ForEach(remote) { card($0) }
+            .accessibilityIdentifier("workforce.readyToConnect")
         }
         .sheet(item: $editing) { WFConnectorEditor(connector: $0) }
         .sheet(item: $program) { MacProgramEditor(program: $0) }
@@ -141,6 +151,29 @@ struct WFConnectorsView: View {
                 deleting = nil
             }
         } message: { Text(deleting?.isLocal == true ? "Agents that use it lose its tools. The program itself stays on this Mac." : "Agents that use it lose its tools. Its token is removed from this Mac.") }
+    }
+
+    /// One card of "Ready to connect": icon, name, what it does, then Connect or a Connected tag.
+    private func ready(_ name: String, _ about: String, connected: Bool, button: String = "Connect", id: String = "", action: @escaping () -> Void) -> some View {
+        HStack(alignment: .center, spacing: 10) {
+            LLIcon("cable", size: 18).foregroundStyle(LL.emberInk)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(name).font(.ll(.body, .semibold)).foregroundStyle(LL.ink)
+                Text(about).font(.ll(size: 12.5)).foregroundStyle(LL.muted).fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 0)
+            if connected {
+                Text("Connected").font(.ll(.caption2, .semibold)).foregroundStyle(LL.ok).fixedSize()
+                    .padding(.horizontal, 8).padding(.vertical, 2).overlay(Capsule().strokeBorder(LL.ok.opacity(0.5)))
+            } else {
+                Button(button, action: action).llButton().fixedSize()
+                    .accessibilityLabel(button == "Connect" ? "Connect \(name)" : button)
+                    .accessibilityIdentifier(id.isEmpty ? "workforce.connect.\(name)" : id)
+            }
+        }
+        .padding(.horizontal, 12).padding(.vertical, 10).frame(maxWidth: .infinity, minHeight: 64, alignment: .leading)
+        .background(LL.panel, in: RoundedRectangle(cornerRadius: 12))
+        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(LL.hairline))
     }
 
     private func googleCard(_ connector: WFConnector?) -> some View {
@@ -223,26 +256,7 @@ struct WFConnectorsView: View {
     }
 
     /// Connectors the owner already has in Claude: Microsoft 365, Google Sheets and Slides, Higgsfield and the like.
-    @ViewBuilder private func claudeSection(_ mine: [WFConnector]) -> some View {
-        let open = mac.claudeServers.filter { server in server.connected && !mine.contains { $0.claudeServer == server.server } }
-        HStack {
-            WFPageHeader("From your Claude account")
-            Spacer()
-            if !open.isEmpty {
-                Menu("Add") {
-                    ForEach(open) { server in Button(server.title) { mac.add(server) } }
-                }
-                .fixedSize().accessibilityIdentifier("workforce.addClaudeConnector")
-            }
-            Button(mac.readingClaude ? "Reading…" : "Read from Claude") { Task { await mac.readClaude() } }
-                .llButton().disabled(mac.readingClaude).accessibilityIdentifier("workforce.readClaudeConnectors")
-        }
-        if mine.isEmpty {
-            WFPageCard {
-                Text("Connectors you signed in to in Claude, such as Microsoft 365, Google Sheets, Google Slides or Higgsfield, work here too for agents on the Claude plan. Press Read from Claude, then Add. Before one sends, changes or deletes something, you are asked.")
-                    .foregroundStyle(LL.muted)
-            }
-        }
+    @ViewBuilder private func claudeCards(_ mine: [WFConnector]) -> some View {
         ForEach(mine) { connector in
             WFPageCard {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {

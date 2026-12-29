@@ -123,7 +123,7 @@ struct RemindersSettingsView: View {
                     if isBlockedBySystem {
                         Text("Notifications are turned off for LahLah OPC. Enable them in iOS Settings › Notifications › LahLah OPC to get advance alerts.")
                     } else {
-                        Text("Get a heads-up before anything with a date is due — appointments and dated to-dos alike.")
+                        Text("Get a heads-up before anything with a date is due — appointments and dated tasks alike.")
                     }
                 }
 
@@ -135,7 +135,7 @@ struct RemindersSettingsView: View {
                 } header: {
                     Text("Me")
                 } footer: {
-                    Text("Used by To-Do, Pinned and Today: they show only your own work — items assigned to this name, plus anything unassigned. Items assigned to someone else appear in their list instead.")
+                    Text("Used by Tasks, Pinned and Today: they show only your own work — items assigned to this name, plus anything unassigned. Items assigned to someone else appear in their list instead.")
                 }
 
                 Section {

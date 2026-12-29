@@ -49,8 +49,10 @@ enum PlannerCommand {
     /// `defaultList` is where a plain add lands when the user didn't name a list — the
     /// capture bar passes the list that is open on screen.
     @MainActor
+    /// `addAs` is the kind of the page the bar is on (spec section 31: tasks and appointments
+    /// are apart): a new entry made there is that kind, whatever the words say. Edits are not touched.
     static func handle(_ text: String, context: ModelContext, ownerName: String,
-                       defaultList: PlannerList? = nil) async -> CommandResult {
+                       defaultList: PlannerList? = nil, addAs: PlannerKind? = nil) async -> CommandResult {
         let active = (try? context.fetch(
             FetchDescriptor<PlannerItem>(predicate: #Predicate { !$0.isArchived }))) ?? []
         let lists = (try? context.fetch(FetchDescriptor<PlannerList>())) ?? []
@@ -81,6 +83,10 @@ enum PlannerCommand {
         var result = await run(parsed, text: text, context: context,
                                active: active, lists: lists, defaultList: defaultList)
         result.action = parsed.action == .unknown ? .add : parsed.action
+        if result.action == .add, result.didMutate, let addAs, let item = result.item,
+           item.kind != addAs, item.kind == .task || item.kind == .appointment {
+            item.kind = addAs
+        }
         return result
     }
 

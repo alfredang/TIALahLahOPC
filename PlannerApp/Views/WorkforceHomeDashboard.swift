@@ -78,7 +78,7 @@ enum KeyReminders {
         return lines
     }
 
-    /// A to-do past its date, or an appointment that is over and was never ticked.
+    /// A task past its date, or an appointment that is over and was never ticked.
     private static func isOverdue(_ item: PlannerItem, now: Date, calendar: Calendar) -> Bool {
         if item.isAppointment { return item.isMissed }
         guard let date = item.date else { return false }

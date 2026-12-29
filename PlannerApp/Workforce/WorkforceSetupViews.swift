@@ -86,6 +86,8 @@ struct WFCompanyFields: View {
     @Environment(Workforce.self) private var workforce
     /// Called after a change was saved.
     var saved: () -> Void = {}
+    /// What the page shows between Vision and About the business: the goals, on the Mac's Company Profile.
+    var middle: AnyView? = nil
     private enum Field { case name, mission, vision, about }
     @State private var name = ""
     @State private var mission = ""
@@ -102,6 +104,7 @@ struct WFCompanyFields: View {
                 .accessibilityIdentifier("workforce.company.name")
             box("Mission", $mission, "What the company does, and for whom.", 2...6, .mission)
             box("Vision", $vision, "Where the company is going: what you want it to become.", 2...6, .vision)
+            if let middle { middle }
             box("About the business", $about, "What you sell and to whom, how the business earns, what you are working on now.", 5...16, .about)
                 .accessibilityIdentifier("workforce.setup.about")
         }

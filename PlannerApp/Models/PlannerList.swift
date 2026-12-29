@@ -1,7 +1,7 @@
 import Foundation
 import SwiftData
 
-/// A user-created to-do list (e.g. "Work", "Groceries"). Items may belong to at most one
+/// A user-created task list (e.g. "Work", "Groceries"). Items may belong to at most one
 /// list; deleting a list keeps its items (they fall back to no list).
 ///
 /// CloudKit requirements honoured here (same as `PlannerItem`): every stored property has a

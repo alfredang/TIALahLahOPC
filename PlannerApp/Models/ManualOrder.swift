@@ -23,7 +23,7 @@ enum ManualOrder {
             + sorted(rows.filter { !pinned($0) }, position: position)
     }
 
-    /// To-do order: by priority (Critical → Low), pinned first within a priority, then
+    /// Task order: by priority (Critical → Low), pinned first within a priority, then
     /// manual position. Dragging therefore rearranges rows within the same priority.
     static func sortedPinnedByPriority<T>(_ rows: [T], pinned: (T) -> Bool,
                                           priority: (T) -> Int,

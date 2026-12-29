@@ -38,7 +38,7 @@ struct ArchiveView: View {
                     ContentUnavailableView(
                         "Archive is empty",
                         systemImage: "archivebox",
-                        description: Text("When you check off a to-do or appointment, it’s archived here automatically.")
+                        description: Text("When you check off a task or appointment, it’s archived here automatically.")
                     )
                 } else {
                     List {

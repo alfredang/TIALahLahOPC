@@ -20,7 +20,7 @@ struct PanelChatView: View {
     /// Bumped to give the message box the keyboard.
     @State private var focusRequest = 0
 
-    /// One-tap starts for an empty chat. The panel's agent advises and edits the planner (to-dos,
+    /// One-tap starts for an empty chat. The panel's agent advises and edits the planner (tasks,
     /// appointments, lists); it does not change the Workforce team, so the team prompts ask for advice.
     private static let ideaGroups: [(title: String, ideas: [String])] = [
         ("Run the company", [
@@ -32,7 +32,7 @@ struct PanelChatView: View {
         ("Manage the team", [
             "Which AI agent should I add for marketing, and what should its role be?",
             "Suggest the roles a one person company needs, and who reports to whom",
-            "Summarise what got done this week from my to-dos",
+            "Summarise what got done this week from my tasks",
         ]),
         ("Plan my day", [
             "What needs me today?",
@@ -98,7 +98,7 @@ struct PanelChatView: View {
             Text("What should the team work on?")
                 .font(.ll(size: 14, weight: .bold))
                 .accessibilityAddTraits(.isHeader)
-            Text("Ask for advice on the business, or about your plan. \(chat.agent.title) edits your to-dos and appointments as you watch.")
+            Text("Ask for advice on the business, or about your plan. \(chat.agent.title) edits your tasks and appointments as you watch.")
                 .font(.ll(size: 12.5))
                 .foregroundStyle(LL.muted)
                 .fixedSize(horizontal: false, vertical: true)

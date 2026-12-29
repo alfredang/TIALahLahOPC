@@ -4,14 +4,14 @@ import CoreTransferable
 import UniformTypeIdentifiers
 
 /// The kind of entry. Backed by a raw `String` so it stays CloudKit-compatible — a new kind
-/// needs no schema change (older builds read an unknown kind as a to-do).
+/// needs no schema change (older builds read an unknown kind as a task).
 ///
-/// - `task`: a to-do — checked off, then archived.
+/// - `task`: a task — checked off, then archived.
 /// - `appointment`: something at a time and place — on the calendar.
 /// - `page`: HTML content, e.g. a client overview — a note, not work. It is never checked
 ///   off or archived as done, carries no priority, and always shows in its list.
 /// - `goal`: a business goal ("> 5 franchisees by 2027"), set in Sidebar ▸ Goals. Its date
-///   is a target, not a deadline: goals stay out of To-Do, Today, Upcoming and reminders,
+///   is a target, not a deadline: goals stay out of Tasks, Today, Upcoming and reminders,
 ///   and marking one achieved keeps it on the Goals list instead of archiving it.
 /// - `idea`: an idea to explore, set in Sidebar ▸ Ideas. Like a page it's content, not work:
 ///   never checked off, no date, no priority. The Mac researches it into a page, as it does
@@ -27,7 +27,7 @@ enum PlannerKind: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .task:        return "To-Do"
+        case .task:        return "Task"
         case .appointment: return "Appointment"
         case .page:        return "Page"
         case .goal:        return "Goal"
@@ -46,8 +46,8 @@ enum PlannerKind: String, CaseIterable, Identifiable {
     }
 }
 
-/// How urgent a to-do is. Persisted as an Int (CloudKit-friendly); higher = more urgent.
-/// Critical and High to-dos are pinned automatically (see `PlannerItem.setPriority`).
+/// How urgent a task is. Persisted as an Int (CloudKit-friendly); higher = more urgent.
+/// Critical and High tasks are pinned automatically (see `PlannerItem.setPriority`).
 enum PlannerPriority: Int, CaseIterable, Identifiable, Comparable {
     case low = 0, medium = 1, high = 2, critical = 3
 
@@ -74,7 +74,7 @@ enum PlannerPriority: Int, CaseIterable, Identifiable, Comparable {
         }
     }
 
-    /// Critical and High to-dos float to the top as pinned.
+    /// Critical and High tasks float to the top as pinned.
     var autoPins: Bool { self >= .high }
 
     /// Parses "critical" / "high" / "medium" / "low" (and a few shorthands) for the agent bridge.
@@ -91,7 +91,7 @@ enum PlannerPriority: Int, CaseIterable, Identifiable, Comparable {
     static func < (a: Self, b: Self) -> Bool { a.rawValue < b.rawValue }
 }
 
-/// A single entry in the planner — either a to-do task or a calendar appointment.
+/// A single entry in the planner — either a task task or a calendar appointment.
 ///
 /// CloudKit requirements honoured here: every stored property has a default value (or is
 /// optional), there are no unique constraints, and there are no required relationships. This
@@ -130,7 +130,7 @@ final class PlannerItem {
     /// Who this item is assigned to (free text, e.g. an intern's name). Empty = unassigned.
     var assignedTo: String = ""
 
-    /// To-do priority (`PlannerPriority` raw value), synced via CloudKit. Defaults to
+    /// Task priority (`PlannerPriority` raw value), synced via CloudKit. Defaults to
     /// Medium, so items from before priorities existed read as normal.
     var priorityRaw: Int = PlannerPriority.medium.rawValue
 
@@ -175,15 +175,15 @@ final class PlannerItem {
     /// Researched into a page on the Mac when added (see `ItemResearcher`).
     var isResearched: Bool { isGoal || isIdea }
 
-    /// To-dos and appointments — what the work views (To-Do, Pinned, Today, Upcoming) and
+    /// Tasks and appointments — what the work views (Tasks, Pinned, Today, Upcoming) and
     /// reminders deal in. Pages, goals and ideas have their own views.
     var isWork: Bool { kind == .task || kind == .appointment }
 
-    /// Turn this item into a page: clears the to-do state (done, archived, priority and the
+    /// Turn this item into a page: clears the task state (done, archived, priority and the
     /// pin that Critical/High added) so it shows in its list as content.
     func makePage() { makeContent(.page) }
 
-    /// Turn this item into content (a page or an idea), clearing its to-do state.
+    /// Turn this item into content (a page or an idea), clearing its task state.
     func makeContent(_ contentKind: PlannerKind) {
         kind = contentKind
         isDone = false
@@ -261,9 +261,9 @@ final class PlannerItem {
         set { priorityRaw = newValue.rawValue }
     }
 
-    /// Change the priority, keeping the pin in step: Critical and High pin the to-do, and
+    /// Change the priority, keeping the pin in step: Critical and High pin the task, and
     /// lowering it from there to Medium or Low unpins it again. A manual pin on a Medium or
-    /// Low to-do is left alone.
+    /// Low task is left alone.
     func setPriority(_ newValue: PlannerPriority) {
         let wasAutoPinned = priority.autoPins
         priority = newValue

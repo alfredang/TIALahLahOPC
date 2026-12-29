@@ -5,14 +5,14 @@ import WebKit
 /// A project folder's front page: where it stands, its stages, a Gantt timeline, a kanban of
 /// the work, the important client emails and the project folders, drawn as an animated page.
 /// Built from the folder's own items plus the agent's board file (`ProjectBoardStore`), so a
-/// project with no board file still gets a board from its to-dos, appointments and pages.
+/// project with no board file still gets a board from its tasks, appointments and pages.
 struct ProjectBoardView: View {
     let list: PlannerList
     /// Active items in the folder and its sub-folders.
     let items: [PlannerItem]
     var onOpenItem: (PlannerItem) -> Void
 
-    /// Checked-off to-dos are archived on the spot, so the Done column reads them from here.
+    /// Checked-off tasks are archived on the spot, so the Done column reads them from here.
     @Query(filter: #Predicate<PlannerItem> { $0.isArchived && $0.isDone })
     private var finished: [PlannerItem]
     @AppStorage(ATOStatus.storageKey) private var atoStored = ""
@@ -219,7 +219,7 @@ enum ProjectBoardHTML {
         } else {
             let total = tasks.count + input.finished.count
             progress = total == 0 ? 0 : Double(input.finished.count) / Double(total)
-            progressLabel = total == 0 ? "No to-dos yet" : "\(input.finished.count) of \(total) to-dos done"
+            progressLabel = total == 0 ? "No tasks yet" : "\(input.finished.count) of \(total) tasks done"
         }
 
         // The next date: the agent's, else the nearest dated item still ahead.
@@ -281,7 +281,7 @@ enum ProjectBoardHTML {
         } else {
             tiles += tile(3, value: "<b>Next</b>", label: nextText.map { "No date yet<small>\(esc($0))</small>" } ?? "No next step yet")
         }
-        tiles += tile(4, value: "<b data-count=\"\(tasks.count)\">\(tasks.count)</b>", label: "open to-dos" + (overdue.isEmpty ? "" : "<small class=\"bad-text\">\(overdue.count) overdue</small>"))
+        tiles += tile(4, value: "<b data-count=\"\(tasks.count)\">\(tasks.count)</b>", label: "open tasks" + (overdue.isEmpty ? "" : "<small class=\"bad-text\">\(overdue.count) overdue</small>"))
         tiles += tile(5, value: "<b data-count=\"\(emails.count)\">\(emails.count)</b>", label: "important emails")
         for (n, fact) in (data?.facts ?? []).prefix(4).enumerated() {
             tiles += tile(6 + n, value: "<b>\(esc(fact.value ?? ""))</b>", label: esc(fact.label ?? "") + (fact.detail.map { "<small>\(esc($0))</small>" } ?? ""))
@@ -314,7 +314,7 @@ enum ProjectBoardHTML {
             summary += text.components(separatedBy: "\n").filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
                 .map { "<p>\(esc($0))</p>" }.joined()
         } else {
-            summary += "<p>\(tasks.count) open to-do\(tasks.count == 1 ? "" : "s"), \(appointments.count) appointment\(appointments.count == 1 ? "" : "s") and \(pages.count) page\(pages.count == 1 ? "" : "s") in this folder.</p>"
+            summary += "<p>\(tasks.count) open task\(tasks.count == 1 ? "" : "s"), \(appointments.count) appointment\(appointments.count == 1 ? "" : "s") and \(pages.count) page\(pages.count == 1 ? "" : "s") in this folder.</p>"
             summary += "<p class=\"muted\">Helm adds the summary, stages, timeline and important emails when it next updates this project.</p>"
         }
         if let nextText {
@@ -371,7 +371,7 @@ enum ProjectBoardHTML {
         if let note = data?.emailNote, !note.isEmpty { mail += "<div class=\"note\">⚠️ \(esc(note))</div>" }
         html += "<section class=\"card anim\" style=\"--i:8\"><h2><span>✉️</span>Important emails<em>\(emails.count)</em></h2><div class=\"mails\">\(mail)</div></section>"
 
-        var foot = "Click a card to open it. Edit to-dos on the Items tab."
+        var foot = "Click a card to open it. Edit tasks on the Items tab."
         if let file = input.loaded.file {
             foot += " Board file: projects/\(esc(file))" + (data?.updatedBy.map { ", kept by \(esc($0))." } ?? ".")
         } else {
@@ -401,7 +401,7 @@ enum ProjectBoardHTML {
         }
         for item in tasks.prefix(12) where !known.contains(item.title.lowercased()) {
             guard let date = item.date else { continue }
-            rows.append(GanttRow(label: "☐ " + item.title, detail: "To-do due", lane: "due", start: date, end: nil,
+            rows.append(GanttRow(label: "☐ " + item.title, detail: "Task due", lane: "due", start: date, end: nil,
                                  open: item.id.uuidString))
         }
         let mailDates = emails.compactMap { ProjectBoardStore.date($0.date) }
@@ -409,7 +409,7 @@ enum ProjectBoardHTML {
         guard !all.isEmpty else {
             return """
             <section class="card anim" style="--i:6"><h2><span>📊</span>Timeline</h2>
-            <p class="muted">Nothing dated yet. Give a to-do a date or add an appointment, or ask Helm to add the plan.</p></section>
+            <p class="muted">Nothing dated yet. Give a task a date or add an appointment, or ask Helm to add the plan.</p></section>
             """
         }
         rows.sort { $0.start < $1.start }
@@ -470,7 +470,7 @@ enum ProjectBoardHTML {
             body += "<div class=\"g-row\(row.open == nil ? "" : " clickable")\"\(open)><div class=\"g-label\">\(esc(row.label))<small>\(esc(when))\(row.detail.isEmpty ? "" : " · " + esc(row.detail))</small></div><div class=\"g-track\">\(mark)\(today)</div></div>"
         }
         let legend = [("us", "Us"), ("client", "Client"), ("external", "Regulator / third party"), ("milestone", "Milestone"),
-                      ("appt", "Appointment"), ("due", "To-do due"), ("mail", "Email")]
+                      ("appt", "Appointment"), ("due", "Task due"), ("mail", "Email")]
             .filter { lane in lane.0 == "mail" ? !mailDates.isEmpty : (rows + milestones).contains { $0.lane == lane.0 } }
             .map { "<span><i class=\"\($0.0)\"></i>\($0.1)</span>" }.joined()
         let recent = milestones.suffix(6).reversed().map { row in
@@ -487,7 +487,7 @@ enum ProjectBoardHTML {
 
     private static func kanban(input: Input, data: ProjectBoardData?, tasks: [PlannerItem]) -> String {
         var columns: [String: [KanbanCard]] = ["next": [], "waiting": [], "confirm": [], "done": []]
-        // An agent card for work that is also a Planner to-do shows once, as the real (clickable) item.
+        // An agent card for work that is also a Planner task shows once, as the real (clickable) item.
         let planned = Set((tasks + input.finished).map { simplified($0.title) })
         for card in data?.board ?? [] where !planned.contains(simplified(card.title ?? "")) {
             var column = (card.column ?? "next").lowercased()

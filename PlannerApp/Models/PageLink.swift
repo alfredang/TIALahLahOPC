@@ -80,12 +80,12 @@ extension PlannerItem {
 }
 
 extension PlannerKind {
-    /// Files content that agents wrote as to-dos as pages instead. A "Client Overview" was
-    /// filed as a Critical to-do per client, so 75 of them crowded out the real work in
-    /// To-Do and Pinned. Idempotent: safe to run on every launch, and it also catches an
+    /// Files content that agents wrote as tasks as pages instead. A "Client Overview" was
+    /// filed as a Critical task per client, so 75 of them crowded out the real work in
+    /// Tasks and Pinned. Idempotent: safe to run on every launch, and it also catches an
     /// agent that files one the old way. Archived copies are left alone (restoring them
     /// could bring back real duplicates). A page or idea checked off on an older iPhone build
-    /// (which reads an unknown kind as a to-do) is restored too — they are never done. Returns
+    /// (which reads an unknown kind as a task) is restored too — they are never done. Returns
     /// how many items changed.
     @discardableResult
     static func migrateContentToPages(in items: [PlannerItem]) -> Int {

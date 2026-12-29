@@ -196,7 +196,7 @@ struct MacCalendarPane: View {
                 context.delete(list)
                 try? context.save()
             }
-        } message: { _ in Text("Its appointments and to-dos stay, in no list.") }
+        } message: { _ in Text("Its appointments and tasks stay, in no list.") }
     }
 
     @ViewBuilder private var headerControls: some View {

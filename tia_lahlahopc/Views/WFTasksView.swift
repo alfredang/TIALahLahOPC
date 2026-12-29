@@ -9,7 +9,7 @@ enum TasksLook: String {
     static func isShown(_ look: TasksLook) -> Bool { (UserDefaults.standard.string(forKey: key).flatMap(TasksLook.init) ?? .todo) == look }
 }
 
-/// Tasks: the owner's to-dos, the same list as Tasks on the iPhone, and what the team does with the tasks it
+/// Tasks: the owner's tasks, the same list as Tasks on the iPhone, and what the team does with the tasks it
 /// is given: live, on the board, step by step in the log, and past ones. The same as LahLah OPC's Tasks page.
 struct WFTasksView: View {
     @Environment(Workforce.self) private var workforce
@@ -23,7 +23,7 @@ struct WFTasksView: View {
     var body: some View {
         VStack(spacing: 0) {
             LLPageHeader(title: "Tasks") {
-                LLSegmented(options: [(.todo, "To-do"), (.live, "Live team"), (.board, "Board"), (.execution, "Execution"), (.history, "History")],
+                LLSegmented(options: [(.todo, "Tasks"), (.live, "Live team"), (.board, "Board"), (.execution, "Execution"), (.history, "History")],
                             selection: Binding(get: { look }, set: { (shown, logged, look) = (nil, nil, $0) }))
                     .accessibilityIdentifier("tasks.look")
             }
@@ -50,7 +50,7 @@ struct WFTasksView: View {
             }
         }
         .background(Theme.bg)
-        // A to-do's own log, from its row.
+        // A task's own log, from its row.
         .onChange(of: MacCommands.shared.taskLog, initial: true) {
             guard let run = MacCommands.shared.taskLog else { return }
             MacCommands.shared.taskLog = nil
@@ -59,8 +59,8 @@ struct WFTasksView: View {
     }
 }
 
-/// On a to-do: give it to the whole company, a team or an agent, then who does it and how far it is.
-/// The to-do stays the owner's: it is not ticked off by itself.
+/// On a task: give it to the whole company, a team or an agent, then who does it and how far it is.
+/// The task stays the owner's: it is not ticked off by itself.
 struct WFGiveTask: View {
     var item: PlannerItem
     @State private var asking: (() -> Void)?

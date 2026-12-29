@@ -4,7 +4,8 @@ import AppKit
 /// Sidebar ▸ Updates / Logs: the report pages the agents have published (the `reports/` folder and
 /// its `index.json`, plus the Mac-only HR pages), newest first, grouped by day. Updates holds only the
 /// briefs and weekly updates (`ReportPresentation.isUpdate`); Logs holds everything else, so checks,
-/// scans and monitors don't bury the briefs. Clicking one opens it in Planner's page window.
+/// scans and monitors don't bury the briefs. Clicking one opens it in a panel docked at the side of the
+/// list, never in a window of its own (spec section 32).
 struct MacUpdatesPane: View {
     enum Feed { case updates, logs }
     var feed: Feed = .updates
@@ -16,8 +17,11 @@ struct MacUpdatesPane: View {
     @Environment(Workforce.self) private var workforce
     enum Scope: String { case all, reports, tasks, problems }
     @State private var scope = Scope.all
-    /// The agents' entries that are open, to read the whole answer.
-    @State private var openEntries: Set<String> = []
+    /// What the side panel shows: an agent's entry (its id) or a report page (its file).
+    enum Reading: Equatable { case entry(String), page(String) }
+    @State private var reading: Reading?
+    /// The report page in the side panel. It is this pane's own, so nothing opens in the page window.
+    @StateObject private var pageBrowser = AgentBrowser.makeEmbedded()
 
     /// What the agents told the CEO at the end of a task or a scheduled run (spec section 23).
     private var entries: [WFUpdate] {
@@ -84,7 +88,8 @@ struct MacUpdatesPane: View {
         }
         let pages = Dictionary(uniqueKeysWithValues: groups.map { ($0.0, $0.1) })
         let days = Set(told.keys).union(pages.keys).sorted(by: >).map { ($0, pages[$0] ?? []) }
-        return List {
+        return HStack(spacing: 0) {
+          List {
             ForEach(days, id: \.0) { day, reports in
                 Section {
                     if isExpanded(day) {
@@ -119,8 +124,16 @@ struct MacUpdatesPane: View {
                         ? "What your agents report to you appears here: the answer when a task is done, the report of every scheduled job, and the briefs and weekly updates they publish."
                         : "Everything else the agents publish: project checks, scans, watchers and monitors."))
             }
+          }
+          .scrollContentBackground(.hidden)
+          .frame(minWidth: 320)
+          if let reading {
+              Divider()
+              sidePanel(reading, entries: entries)
+                  .frame(minWidth: 380, idealWidth: 560, maxWidth: .infinity)
+                  .accessibilityIdentifier("ceoupdate.panel")
+          }
         }
-        .scrollContentBackground(.hidden)
         .llPage(feed == .updates ? "CEO Update" : "Logs",
                 subtitle: feed == .updates ? "What your agents report to you: \(entries.count) from tasks and jobs, \(feedReports.count) report page\(feedReports.count == 1 ? "" : "s")"
                     : "\(feedReports.count) report\(feedReports.count == 1 ? "" : "s")") {
@@ -134,11 +147,11 @@ struct MacUpdatesPane: View {
     }
 
     private func row(_ entry: WFUpdate) -> some View {
-        let isOpen = openEntries.contains(entry.id)
+        let isOpen = reading == .entry(entry.id)
         let member = workforce.store.doc.member(entry.memberId)
         return VStack(alignment: .leading, spacing: 6) {
             Button {
-                if !openEntries.insert(entry.id).inserted { openEntries.remove(entry.id) }
+                reading = isOpen ? nil : .entry(entry.id)
                 WFUpdate.markOpened(entry.id)
             } label: {
                 HStack(alignment: .top, spacing: 10) {
@@ -152,9 +165,7 @@ struct MacUpdatesPane: View {
                             }
                             Text(entry.title).font(.ll(.body, .semibold)).foregroundStyle(.primary).multilineTextAlignment(.leading)
                         }
-                        if !isOpen {
-                            Text(entry.summary).font(.ll(.callout)).foregroundStyle(entry.failed ? LL.danger : Theme.secondaryText).lineLimit(2).multilineTextAlignment(.leading)
-                        }
+                        Text(entry.summary).font(.ll(.callout)).foregroundStyle(entry.failed ? LL.danger : Theme.secondaryText).lineLimit(2).multilineTextAlignment(.leading)
                         HStack(spacing: 8) {
                             Text(member?.displayName ?? entry.name).font(.ll(.caption, .medium)).foregroundStyle(Theme.accent)
                             Text(entry.kind == .report ? "Scheduled report" : "Task").font(.ll(.caption)).foregroundStyle(Theme.secondaryText)
@@ -162,20 +173,64 @@ struct MacUpdatesPane: View {
                         }
                     }
                     Spacer(minLength: 6)
-                    Image(systemName: isOpen ? "chevron.down" : "chevron.right").font(.caption).foregroundStyle(Theme.faintText)
+                    Image(systemName: isOpen ? "eye.fill" : "chevron.right").font(.caption).foregroundStyle(isOpen ? Theme.accent : Theme.faintText)
                 }
                 .padding(.vertical, 4)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityValue(isOpen ? "Open" : "Closed")
-            if isOpen {
-                Text(Self.rich(entry.text)).font(.ll(.callout)).foregroundStyle(entry.failed ? LL.danger : LL.ink).textSelection(.enabled)
-                    .fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.leading, 36).padding(.bottom, 6)
-            }
         }
         .accessibilityIdentifier("ceoupdate.entry")
+    }
+
+    /// The panel docked beside the list: the whole answer of an entry, or a report page.
+    @ViewBuilder
+    private func sidePanel(_ reading: Reading, entries: [WFUpdate]) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            switch reading {
+            case .entry(let id):
+                if let entry = entries.first(where: { $0.id == id }) ?? (WFUpdate.all(workforce.store.runs) + MacJobs.shared.updates).first(where: { $0.id == id }) {
+                    let member = workforce.store.doc.member(entry.memberId)
+                    panelHead(title: entry.title,
+                              detail: "\(member?.displayName ?? entry.name) · \(entry.at.formatted(date: .abbreviated, time: .shortened))\(entry.kind == .report ? " · Report" : "")") {
+                        if let member { WFAvatar(member: member, size: 28) }
+                    }
+                    ScrollView {
+                        Text(Self.rich(entry.text)).font(.ll(.callout)).foregroundStyle(entry.failed ? LL.danger : LL.ink).textSelection(.enabled)
+                            .fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(14)
+                    }
+                } else {
+                    panelHead(title: "This update is no longer listed", detail: "") { EmptyView() }
+                    Spacer()
+                }
+            case .page(let file):
+                let report = browser.reports.first { $0.file == file }
+                panelHead(title: report?.displayTitle ?? file, detail: report?.agent ?? "") {
+                    Button { NSWorkspace.shared.open(AgentBrowser.reportsURL.appendingPathComponent(file).standardizedFileURL) } label: { LLIcon("square-arrow-out-up-right", size: 14) }
+                        .llButton().help("Open in Safari").accessibilityLabel("Open in Safari")
+                }
+                BrowserWebView(webView: pageBrowser.webView)
+            }
+        }
+        .background(LL.panel)
+    }
+
+    private func panelHead<Lead: View>(title: String, detail: String, @ViewBuilder lead: () -> Lead) -> some View {
+        VStack(spacing: 0) {
+            HStack(alignment: .center, spacing: 10) {
+                lead()
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title).font(.ll(.body, .semibold)).lineLimit(2)
+                    if !detail.isEmpty { Text(detail).font(.ll(.caption)).foregroundStyle(Theme.secondaryText) }
+                }
+                Spacer(minLength: 6)
+                Button { reading = nil } label: { Image(systemName: "xmark").font(.system(size: 12, weight: .semibold)) }.llButton().help("Close").accessibilityLabel("Close the update")
+            }
+            .padding(.horizontal, 12).padding(.vertical, 9)
+            Divider()
+        }
     }
 
     /// The answer with its bold and links shown, line breaks kept.
@@ -184,9 +239,9 @@ struct MacUpdatesPane: View {
     }
 
     private func row(_ report: AgentBrowser.Report) -> some View {
-        let isOpen = browser.webView.url?.lastPathComponent == report.file
+        let isOpen = reading == .page(report.file)
         return Button {
-            browser.open(report: report)
+            if isOpen { reading = nil } else { pageBrowser.open(report: report); reading = .page(report.file) }
         } label: {
             HStack(alignment: .top, spacing: 10) {
                 Text(Self.emoji(for: report.agent))
@@ -224,7 +279,7 @@ struct MacUpdatesPane: View {
                 }
                 Spacer(minLength: 6)
                 if isOpen {
-                    Image(systemName: "eye.fill").foregroundStyle(Theme.accent).help("Showing in the page window")
+                    Image(systemName: "eye.fill").foregroundStyle(Theme.accent).help("Showing in the side panel")
                 } else {
                     Image(systemName: "chevron.right").font(.caption).foregroundStyle(Theme.faintText)
                 }
@@ -234,7 +289,7 @@ struct MacUpdatesPane: View {
         }
         .buttonStyle(.plain)
         .contextMenu {
-            Button("Open in Page Window") { browser.open(report: report) }
+            Button("Open in the Side Panel") { pageBrowser.open(report: report); reading = .page(report.file) }
             Button("Open in Safari") {
                 NSWorkspace.shared.open(AgentBrowser.reportsURL.appendingPathComponent(report.file))
             }

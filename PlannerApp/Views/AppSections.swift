@@ -564,7 +564,7 @@ struct JobsPhoneView: View {
         List {
             Section {
                 if agents.allSatisfy({ $0.schedules.isEmpty }) {
-                    Text("No scheduled jobs yet. Try a morning brief: every day at 7:00, “List today's appointments and the three to-dos that matter most.”")
+                    Text("No scheduled jobs yet. Try a morning brief: every day at 7:00, “List today's appointments and the three tasks that matter most.”")
                         .font(.ll(.callout)).foregroundStyle(Theme.secondaryText)
                 }
                 ForEach(agents) { agent in

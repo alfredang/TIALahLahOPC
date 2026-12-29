@@ -15,7 +15,7 @@ struct TodoListView: View {
         }
     }
 
-    /// The tab is called Tasks, so it opens on the to-dos; Updates holds the briefs and logs.
+    /// The tab is called Tasks, so it opens on the tasks; Updates holds the briefs and logs.
     @State private var section: PlannerSection = .tasks
     @State private var mode: PlannerKind = .task
 
@@ -81,14 +81,14 @@ struct TodoListView: View {
         return lists.first { $0.id == id }
     }
 
-    private var modeTitle: String { mode == .task ? "To-Dos" : "Appointments" }
+    private var modeTitle: String { mode == .task ? "Tasks" : "Appointments" }
 
     private var navigationTitle: String {
         if section != .updates, case .list = filter, let list = currentList { return list.name }
         return "Tasks"
     }
 
-    /// Everything of this tab's kind (the tab never mixes to-dos and appointments).
+    /// Everything of this tab's kind (the tab never mixes tasks and appointments).
     private var kindItems: [PlannerItem] { items.filter { $0.kind == mode } }
 
     private var isSearching: Bool {
@@ -122,7 +122,7 @@ struct TodoListView: View {
     /// shows the same arrangement); never-placed rows keep their date order, after the
     /// placed ones. Same for the list chips below.
     /// Visible rows in manual drag order, pinned first.
-    /// To-dos sort by priority (Critical → Low) first, pinned first within each priority.
+    /// Tasks sort by priority (Critical → Low) first, pinned first within each priority.
     private var rows: [PlannerItem] {
         mode == .task
             ? ManualOrder.sortedPinnedByPriority(visibleItems, pinned: { $0.isPinned },
@@ -189,7 +189,7 @@ struct TodoListView: View {
             }
             .sheet(isPresented: $showingAdd) {
                 // Appointments are added by chat (paste an invite or screenshot, or say it);
-                // to-dos keep the form, defaulted to this tab's kind.
+                // tasks keep the form, defaulted to this tab's kind.
                 if mode == .appointment {
                     AppointmentChatView(defaultList: currentList)
                 } else {
@@ -229,7 +229,7 @@ struct TodoListView: View {
 
     // MARK: - Top tabs and their sub-tabs
 
-    /// The sub-views of the open top tab. To-Do offers All Tasks and Pinned Tasks;
+    /// The sub-views of the open top tab. Tasks offers All Tasks and Pinned Tasks;
     /// Appointment offers Today and Upcoming ("scheduled" = anything with a date, broken
     /// down by day).
     private var subTabs: [(category: PlannerCategory, label: String)] {
@@ -404,7 +404,7 @@ struct TodoListView: View {
             } onEdit: {
                 editingItem = item
             }
-            // Priority flag on to-dos: tap to set Critical / High / Medium / Low.
+            // Priority flag on tasks: tap to set Critical / High / Medium / Low.
             if item.kind == .task {
                 PriorityMenuButton(item: item)
             }
@@ -583,7 +583,8 @@ struct TodoListView: View {
             // in the open list (and its owner); reverting is the toolbar's Undo (↺).
             let result = await PlannerCommand.handle(text, context: context,
                                                      ownerName: ownerName,
-                                                     defaultList: currentList)
+                                                     defaultList: currentList,
+                                                     addAs: section == .appointments ? .appointment : .task)
             await PlannerCommand.commit(result, context: context)
             withAnimation {
                 isThinking = false
@@ -609,7 +610,7 @@ struct TodoListView: View {
                     Label(emptyTitle, systemImage: "sparkles")
                 } description: {
                     Text(mode == .task
-                         ? "Tap + to add a to-do, or tell the assistant below what you need to do."
+                         ? "Tap + to add a task, or tell the assistant below what you need to do."
                          : "Tap + to add an appointment, or tell the assistant below — e.g. “Lunch with Sam tomorrow 1pm”.")
                 }
             }
@@ -620,7 +621,7 @@ struct TodoListView: View {
     private var emptyTitle: String {
         if let list = currentList { return "No \(modeTitle.lowercased()) in “\(list.name)”" }
         if case .category(let c) = filter, c != .all { return "Nothing in \(c.title)" }
-        return mode == .task ? "No to-dos yet" : "No appointments yet"
+        return mode == .task ? "No tasks yet" : "No appointments yet"
     }
 
     // MARK: - List management

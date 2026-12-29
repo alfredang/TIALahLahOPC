@@ -143,9 +143,17 @@ struct WFMemoryView: View {
 struct WFProjectsView: View {
     @Environment(Workforce.self) private var workforce
     @Query(filter: #Predicate<PlannerItem> { !$0.isArchived }, sort: \PlannerItem.createdAt) private var items: [PlannerItem]
+    @Query(sort: \PlannerList.createdAt) private var lists: [PlannerList]
+    /// Opens a project folder's board.
+    var onOpenFolder: (UUID) -> Void = { _ in }
     @State private var newName = ""
     @State private var showsArchived = false
     @State private var newTaskFor: WFProject?
+
+    /// The planner's project folders (the leaf lists under "Projects"), by name.
+    private var folders: [PlannerList] {
+        lists.filter(\.isProjectFolder).sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+    }
 
     private var goals: [String] { items.filter { $0.isGoal && !$0.isDone }.map(\.title) }
 
@@ -170,6 +178,31 @@ struct WFProjectsView: View {
             }
             if doc.projects.contains(where: \.archived) {
                 Toggle("Show archived projects", isOn: $showsArchived)
+            }
+            if !folders.isEmpty {
+                Section {
+                    ForEach(folders) { folder in
+                        let open = items.filter { $0.list?.id == folder.id && $0.kind == .task && !$0.isDone }.count
+                        Button { onOpenFolder(folder.id) } label: {
+                            HStack(spacing: 8) {
+                                LLIcon("folder-kanban").foregroundStyle(LL.emberInk)
+                                Text(folder.name).foregroundStyle(LL.ink)
+                                if let parent = folder.parent, parent.parent != nil { Text(parent.name).font(.ll(.caption)).foregroundStyle(LL.muted) }
+                                Spacer()
+                                Text(open == 1 ? "1 open task" : "\(open) open tasks").font(.ll(.callout)).foregroundStyle(LL.muted)
+                                LLIcon("chevron-right", size: 13).foregroundStyle(LL.muted)
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("workforce.projects.folder")
+                    }
+                } header: {
+                    Text("Project folders")
+                } footer: {
+                    Text("Folders of tasks from the planner, each with its own board. They are also under Projects in the sidebar.")
+                }
+                .listRowBackground(Theme.card)
             }
         }
         .formStyle(.ll)
@@ -258,6 +291,13 @@ private struct ProjectFields: View {
 /// The company's goals, on the Company page beside its mission (spec section 24). The goals are the planner's goal items,
 /// so the phone shows the same ones.
 struct WFGoalsSection: View {
+    var body: some View {
+        Section { WFGoalsRows() } header: { Text("Goals") }
+    }
+}
+
+/// The rows of the goals, without a section of their own: Company Profile shows them between Vision and About.
+struct WFGoalsRows: View {
     @Environment(\.modelContext) private var context
     @Environment(Workforce.self) private var workforce
     @Query(filter: #Predicate<PlannerItem> { !$0.isArchived }, sort: \PlannerItem.createdAt) private var items: [PlannerItem]
@@ -265,7 +305,7 @@ struct WFGoalsSection: View {
 
     var body: some View {
         let goals = items.filter(\.isGoal)
-        Section {
+        VStack(alignment: .leading, spacing: 8) {
             HStack {
                 TextField("New goal", text: $newGoal, prompt: Text("e.g. More than 5 franchisees by 2027")).labelsHidden().onSubmit(add).accessibilityIdentifier("workforce.goals.new")
                 Button("Add", action: add).disabled(newGoal.trimmingCharacters(in: .whitespaces).isEmpty)
@@ -283,8 +323,8 @@ struct WFGoalsSection: View {
                 }
             }
             Button("Open the goals with their pages") { NotificationCenter.default.post(name: .llOpenPage, object: SidebarItem.goals.rawValue) }
-        } header: { Text("Goals") } footer: {
             Text("What the company wants to reach. A project serves a goal, and a task belongs to a project: Goals → Projects → Tasks.")
+                .font(.ll(.footnote)).foregroundStyle(LL.muted).fixedSize(horizontal: false, vertical: true)
         }
     }
 

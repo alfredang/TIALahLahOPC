@@ -732,7 +732,7 @@ struct WFMemberEditor: View {
 
     private var tools: some View {
         Section {
-            Toggle("Planner (read to-dos and appointments, add new ones)", isOn: builtin("planner"))
+            Toggle("Planner (read tasks and appointments, add new ones)", isOn: builtin("planner"))
             Toggle("Team board (list, add and update cards)", isOn: builtin("board"))
             ForEach(doc.connectors) { connector in
                 Toggle(isOn: Binding(get: { member.connectorIds.contains(connector.id) }, set: { on in

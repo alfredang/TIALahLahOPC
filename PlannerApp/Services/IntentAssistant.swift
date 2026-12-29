@@ -47,8 +47,8 @@ enum IntentAssistant {
     }
 
     /// Ask the on-device model to word the title nicely. ONLY the title: the kind
-    /// (to-do vs appointment) and the date both come from the deterministic `SmartParser`,
-    /// so the same input always classifies the same way — the default is a to-do, and only
+    /// (task vs appointment) and the date both come from the deterministic `SmartParser`,
+    /// so the same input always classifies the same way — the default is a task, and only
     /// an explicit appointment date/time in the text makes an appointment. A model that
     /// also voted on kind produced different answers for the same phrase on different runs.
     @available(iOS 26.0, macOS 26.0, *)
@@ -156,9 +156,9 @@ enum IntentAssistant {
         case .task:
             if let date = entry.date {
                 let when = date.formatted(.dateTime.weekday(.wide).month().day())
-                return "Added “\(entry.title)” to your to-dos, due \(when)."
+                return "Added “\(entry.title)” to your tasks, due \(when)."
             }
-            return "Added “\(entry.title)” to your to-dos."
+            return "Added “\(entry.title)” to your tasks."
         case .page:
             return "Added the page “\(entry.title)”."
         case .goal:

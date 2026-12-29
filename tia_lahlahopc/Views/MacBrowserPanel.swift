@@ -654,7 +654,7 @@ enum PageWindow {
 }
 
 /// Hosts the shared WKWebView. The view outlives the window (it's owned by `AgentBrowser`).
-private struct BrowserWebView: NSViewRepresentable {
+struct BrowserWebView: NSViewRepresentable {
     let webView: WKWebView
     func makeNSView(context: Context) -> WKWebView { webView }
     func updateNSView(_ nsView: WKWebView, context: Context) {}

@@ -100,7 +100,7 @@ private struct WFTeamJobs: View {
                     }
                     onboardingRow
                     if jobs.isEmpty {
-                        Text("No scheduled jobs yet. Try a morning brief: every day at 7:00, “List today's appointments and the three to-dos that matter most.”")
+                        Text("No scheduled jobs yet. Try a morning brief: every day at 7:00, “List today's appointments and the three tasks that matter most.”")
                             .foregroundStyle(LL.muted)
                     } else {
                         VStack(spacing: 0) {

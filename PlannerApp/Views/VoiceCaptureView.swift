@@ -2,7 +2,7 @@ import SwiftUI
 import SwiftData
 
 /// Voice-activated capture. Tap the mic, speak (native iOS speech-to-text), and the on-device
-/// `SmartParser` interprets what you said into a to-do or appointment, which you can confirm.
+/// `SmartParser` interprets what you said into a task or appointment, which you can confirm.
 struct VoiceCaptureView: View {
     @Environment(\.modelContext) private var context
     @Environment(\.dismiss) private var dismiss

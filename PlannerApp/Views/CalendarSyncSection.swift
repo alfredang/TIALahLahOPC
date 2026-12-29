@@ -73,7 +73,7 @@ struct CalendarSyncSection: View {
         #else
         text += "System Settings ▸ Internet Accounts."
         #endif
-        text += " To-dos are never added. Invites from other people are never changed."
+        text += " Tasks are never added. Invites from other people are never changed."
         if syncEnabled, !calendars.isEmpty, selectedIDs.isEmpty {
             text += "\n\nTick at least one calendar to start syncing."
         }

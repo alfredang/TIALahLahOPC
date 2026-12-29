@@ -1,7 +1,7 @@
 import SwiftUI
 import SwiftData
 
-/// Inline appointment actions; the same saved tasks also appear in the To-Do queue.
+/// Inline appointment actions; the same saved tasks also appear in the Tasks queue.
 struct FollowUpActionsView: View {
     let appointment: PlannerItem
     @Environment(\.modelContext) private var context
@@ -59,7 +59,7 @@ struct FollowUpActionsView: View {
                             }
                             .buttonStyle(.borderless)
                             .accessibilityLabel("Edit follow-up \(task.title)")
-                            Text(task.isDone ? "Completed" : "In To-Do")
+                            Text(task.isDone ? "Completed" : "In Tasks")
                                 .font(.ll(.caption2)).foregroundStyle(Theme.secondaryText)
                         }
                     }
@@ -70,7 +70,7 @@ struct FollowUpActionsView: View {
                             .onSubmit(add)
                             .accessibilityLabel("Follow-up task for \(appointment.title)")
                             .accessibilityIdentifier("appointment.followUpTitle")
-                        Button("Add to To-Do", action: add)
+                        Button("Add to Tasks", action: add)
                             .llButton(prominent: true)
                             .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                             .accessibilityIdentifier("appointment.addFollowUp")

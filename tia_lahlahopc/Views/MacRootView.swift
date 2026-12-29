@@ -18,11 +18,11 @@ enum SidebarItem: String, CaseIterable, Identifiable, Hashable {
 
     var title: String {
         switch self {
-        case .all:          return "To-Do"
+        case .all:          return "Tasks"
         case .today:        return "Today"
         case .scheduled:    return "Upcoming"
         case .pinned:       return "Pinned"
-        case .todos:        return "To-Dos"
+        case .todos:        return "Tasks"
         case .appointments: return "Appointments"
         case .pages:        return "All documents"
         case .goals:        return "Goals"
@@ -33,7 +33,7 @@ enum SidebarItem: String, CaseIterable, Identifiable, Hashable {
         case .human:        return "Human"
         case .agent:        return "Agent"
         case .teams:        return "Teams"
-        case .orgChart:     return "Org chart"
+        case .orgChart:     return "Org Chart"
         case .company:      return "Company Profile"
         case .ontology:     return "Company Ontology"
         case .memory:       return "Company Memory"
@@ -87,8 +87,8 @@ enum SidebarItem: String, CaseIterable, Identifiable, Hashable {
     /// The sidebar has LahLah OPC's sections, Company, Workforce, Plugins and Schedules, then this
     /// Mac's own Projects (see `MacRootView.sidebarList`). The owner's other lists are a filter on the
     /// Calendar; all documents, logs, feedback and About open from Settings. Pages, Goals and
-    /// Ideas stay out of the work lists, so they never inflate the To-Do or Pinned counts. The
-    /// to-dos and the pinned ones are on the Tasks page, as in the iPhone's Tasks tab. Not offered, but
+    /// Ideas stay out of the work lists, so they never inflate the Tasks or Pinned counts. The
+    /// tasks and the pinned ones are on the Tasks page, as in the iPhone's Tasks tab. Not offered, but
     /// kept for `-debugSidebar`: `.all`, `.pinned`, `.todos` and `.scheduled`.
     static let schedules: [SidebarItem] = [.jobs, .appointments, .today, .calendar, .archive]
 
@@ -96,7 +96,7 @@ enum SidebarItem: String, CaseIterable, Identifiable, Hashable {
     func contains(_ item: PlannerItem) -> Bool {
         switch self {
         case .all:
-            // Labelled "To-Do": to-dos only. Appointments have their own row, so mixing
+            // Labelled "Tasks": tasks only. Appointments have their own row, so mixing
             // them in here just duplicated that list.
             return item.kind == .task
         case .today:
@@ -166,6 +166,7 @@ struct MacRootView: View {
     /// Who "I" am, for the assigned-to filter (shared with the planner pane and iPhone app).
     @AppStorage("sidebar.humanFolded") private var humanFolded = false
     @AppStorage("sidebar.agentFolded") private var agentFolded = false
+    @AppStorage("sidebar.projectsFolded") private var projectsFolded = false
     @AppStorage("sidebar.folded") private var foldedCategoriesRaw = ""
     @AppStorage("ownerName") private var ownerName = "Alfred"
     /// Colours the folders under ATO PROJECTS (see `ATOStatus`).
@@ -539,7 +540,19 @@ struct MacRootView: View {
             }
             // What is done: the company's goals (on the Company page) → projects → tasks.
             category("Work") {
-                categoryRow(.projects, count: workforceProjects)
+                // The planner's project folders belong to Projects: they sit under its row, which folds them.
+                if let projects = rootList(Self.projectsRoot) {
+                    let tree = Array(treeRows(projects, in: allRows).dropFirst())
+                    projectsRow(under: projects)
+                    if !projectsFolded {
+                        ForEach(tree) { row in
+                            listRows(row, depth: row.depth, collapsed: collapsed, counts: counts)
+                        }
+                        .onMove { moveRows(tree, in: allRows, from: $0, to: $1) }
+                    }
+                } else {
+                    categoryRow(.projects, count: workforceProjects)
+                }
                 categoryRow(.work, count: count(for: .all))
             }
             // Who does it: the org chart → teams → people → agents.
@@ -574,17 +587,6 @@ struct MacRootView: View {
             // The scheduled workflows and their executions have a part of their own, after Schedules.
             category("Workflows") {
                 categoryRow(.jobs, count: 0)
-            }
-            if let projects = rootList(Self.projectsRoot) {
-                let tree = Array(treeRows(projects, in: allRows).dropFirst())
-                // The Projects folder's sub-lists sit directly under the header, one level up;
-                // the folder itself has no row.
-                category("Project folders", add: ("New project folder", { startNewList(under: projects) })) {
-                    ForEach(tree) { row in
-                        listRows(row, depth: row.depth - 1, collapsed: collapsed, counts: counts)
-                    }
-                    .onMove { moveRows(tree, in: allRows, from: $0, to: $1) }
-                }
             }
         }
         .listStyle(.plain)
@@ -759,6 +761,20 @@ struct MacRootView: View {
         }
         .tag(tag)
         .accessibilityIdentifier("sidebar.\(item.rawValue)")
+    }
+
+    /// Projects: the row opens the page, the arrow folds the project folders under it, + adds a folder.
+    private func projectsRow(under projects: PlannerList) -> some View {
+        let tag = SidebarSelection.category(.projects)
+        return LLNavRow(selected: selection == tag) {
+            HStack(spacing: 0) {
+                LLNavLabel(title: SidebarItem.projects.title, icon: SidebarItem.projects.icon, count: workforceProjects, selected: selection == tag)
+                headerButton("plus", "New project folder") { startNewList(under: projects) }
+                foldArrow("Projects", isFolded: projectsFolded) { projectsFolded.toggle() }
+            }
+        }
+        .tag(tag)
+        .accessibilityIdentifier("sidebar.\(SidebarItem.projects.rawValue)")
     }
 
     /// A full-height hit area: the bare arrow was too small to click, so clicks fell through to the
@@ -1071,7 +1087,7 @@ struct MacRootView: View {
             }
             .environment(Workforce.shared)
         case .category(.projects):
-            WFProjectsView().environment(Workforce.shared)
+            WFProjectsView(onOpenFolder: { selection = .userList($0) }).environment(Workforce.shared)
         case .category(.connectors):
             WorkforceHomeView(.connectors).id(SidebarItem.connectors)
         case .category(.skills):

@@ -1,7 +1,7 @@
 import SwiftUI
 import SwiftData
 
-/// Create, rename and delete the user's to-do lists. Cross-platform: presented as a sheet
+/// Create, rename and delete the user's task lists. Cross-platform: presented as a sheet
 /// from the Planner tab on iOS and available from the sidebar on macOS. Deleting a list
 /// keeps its items — they simply return to "no list".
 struct ListsManagerView: View {
@@ -53,13 +53,13 @@ struct ListsManagerView: View {
                     ContentUnavailableView {
                         Label("No lists yet", systemImage: "folder.badge.plus")
                     } description: {
-                        Text("Create lists like “Work” or “Groceries” to organize your to-dos.")
+                        Text("Create lists like “Work” or “Groceries” to organize your tasks.")
                     }
                 } else {
                     List {
                         Group {
                             ForEach(ListHierarchy.rows(lists, collapsed: collapsedLists)) { row in
-                                // Tapping a folder opens it to reveal its to-dos & appointments.
+                                // Tapping a folder opens it to reveal its tasks & appointments.
                                 // Rename/pin/delete live in the context menu (long-press).
                                 NavigationLink {
                                     ListDetailView(list: row.list)
@@ -231,7 +231,7 @@ struct ListsManagerView: View {
     }
 }
 
-/// The to-dos & appointments inside a folder (and its sub-lists), reached by tapping the
+/// The tasks & appointments inside a folder (and its sub-lists), reached by tapping the
 /// folder in Manage Lists. Check items off, tap to edit, or add a new one into this folder.
 struct ListDetailView: View {
     @Environment(\.modelContext) private var context
@@ -263,7 +263,7 @@ struct ListDetailView: View {
                 ContentUnavailableView {
                     Label("Nothing here yet", systemImage: "tray")
                 } description: {
-                    Text("Tap ＋ to add a to-do or appointment to “\(list.name)”.")
+                    Text("Tap ＋ to add a task or appointment to “\(list.name)”.")
                 }
             } else {
                 List {

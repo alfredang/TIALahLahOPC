@@ -496,7 +496,7 @@ struct ItemRow: View {
 
     private var caption: Text {
         var text = Text("\(Image(systemName: item.kind.symbol)) \(item.kind.title)")
-        // Priority leads the caption on to-dos; Medium is the default, so it stays quiet.
+        // Priority leads the caption on tasks; Medium is the default, so it stays quiet.
         if item.kind == .task, item.priority != .medium {
             let p = item.priority
             text = Text("\(Image(systemName: p.symbol)) \(p.title)")
@@ -504,7 +504,7 @@ struct ItemRow: View {
                 .foregroundColor(p.color) + Text("  •  ") + text
         }
         if let date = item.date {
-            // An appointment's date is its slot; a to-do's date is a deadline — say so.
+            // An appointment's date is its slot; a task's date is a deadline — say so.
             let prefix = item.isAppointment ? "" : (item.isGoal ? "Target " : "Due ")
             text = text + Text("  •  \(prefix)") + Text(date, format: dateFormat(for: item))
         }
@@ -583,7 +583,7 @@ struct PriorityMenuItems: View {
     }
 }
 
-/// The flag on a to-do row: shows the priority at a glance and changes it in one tap
+/// The flag on a task row: shows the priority at a glance and changes it in one tap
 /// (Critical and High pin automatically — see `PlannerItem.setPriority`).
 struct PriorityMenuButton: View {
     @Bindable var item: PlannerItem

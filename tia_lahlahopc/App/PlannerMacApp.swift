@@ -78,7 +78,7 @@ struct PlannerMacApp: App {
             let list = PlannerList(name: name, parent: parent)
             context.insert(list)
             for n in 0..<items {
-                let item = PlannerItem(title: "\(name) to-do \(n + 1)")
+                let item = PlannerItem(title: "\(name) task \(n + 1)")
                 context.insert(item)
                 item.list = list
             }
@@ -135,7 +135,7 @@ struct PlannerMacApp: App {
                 .modelUndoSupport()
                 .frame(minWidth: 860, minHeight: 560)
                 .task {
-                    // Client overviews and other HTML content filed as to-dos become pages.
+                    // Client overviews and other HTML content filed as tasks become pages.
                     let context = container.mainContext
                     if let items = try? context.fetch(FetchDescriptor<PlannerItem>()),
                        PlannerKind.migrateContentToPages(in: items) > 0 {

@@ -71,7 +71,7 @@ the workspace `memory/` folder.
   use it, not `.font(.caption)`, in views the Mac compiles (it is the system font on iPhone).
   Buttons and switches: `llButton()`, `LLSegmented`. Icons: `swift scripts/icon/make_icon.swift`.
 - Bundle id `com.tertiaryinfotech.plannerapp` (same as iOS), team `GU9WTSTX9M`, macOS 14+.
-- Mac overrides `CURRENT_PROJECT_VERSION` (currently "90") and `MARKETING_VERSION` ("4.14")
+- Mac overrides `CURRENT_PROJECT_VERSION` (currently "91") and `MARKETING_VERSION` ("4.15")
   separately from the iOS base values.
 - SwiftTerm is pinned `exactVersion: 1.11.2` — 1.12+ needs the Xcode Metal toolchain. Don't bump.
 
@@ -420,6 +420,23 @@ Spec sections 25 to 28. Checks: `scripts/test-workforce.swift` (551) and the new
   Discord, Slack, Matrix, Mattermost and Signal as one shared bot each, paired with a code, handled by `AgentChannels`
   beside Telegram and WhatsApp. **Not tried against the live services yet**: only what they send was tested, from
   their documented shapes. Services that need a public webhook (LINE, Teams, Google Chat…) are listed as not possible.
+
+## 4.15: tasks apart from appointments, executions per task, CEO Update side panel, Connectors and Projects as in LahLah OPC
+
+Spec sections 30 to 32. Checks: `scripts/test-workforce.swift` (565). Seen on sample data only (the check copy).
+
+- **Task, not to-do**: the wording is "Task" across the Mac and iPhone pages. Agent-facing tool wording is unchanged.
+  The capture bar on Tasks always files a task (`PlannerCommand.handle(addAs:)`; the iPhone passes the open tab).
+- **Executions of a task** (`Views/MacPlannerPane.swift`): each task row has an "Executions N" pill that opens the
+  workflow executions table for that task (`WFExecutionView` with a `WFRunScope` on `itemId`).
+- **CEO Update** (`Views/MacUpdatesPane.swift`): an entry or a report page opens in a panel docked at the right of
+  the list (`ceoupdate.panel`), not in a window.
+- **Company Profile**: that title; Goals sit in the one card between Vision and About. Sidebar says "Org Chart".
+- **Connectors** (`WFConnectorsView`): what is connected, then a "Ready to connect" grid (Google Workspace, GitHub,
+  Notion, the ready-made servers, Claude account, a program, your own), the layout of LahLah OPC.
+- **Projects**: the planner's project folders are under the Projects row of the sidebar (it folds them, + adds one)
+  and listed on the Projects page. No planner data was changed; the separate "Project folders" part is gone.
+- `scripts/test-capture-edits.swift` has one failing check ("Sam" overlap) that also fails on 4.14.
 
 ## 4.14: agent onboarding, Active and Stopped, Terminate, Notion
 

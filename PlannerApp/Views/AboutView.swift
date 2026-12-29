@@ -28,7 +28,7 @@ struct AboutView: View {
                         Text("One Person Company")
                             .font(.ll(.subheadline, .semibold))
                             .foregroundStyle(Theme.accent)
-                        Text("Run a company as one person. Build a team of AI agents and people, give each agent a role, instructions, a manager, tools, skills, a model and a schedule, and hand work out through a coordinator, a Kanban board or agent to agent. Your to-dos, appointments and calendar stay in the same place and sync through your personal iCloud.")
+                        Text("Run a company as one person. Build a team of AI agents and people, give each agent a role, instructions, a manager, tools, skills, a model and a schedule, and hand work out through a coordinator, a Kanban board or agent to agent. Your tasks, appointments and calendar stay in the same place and sync through your personal iCloud.")
                             .foregroundStyle(Theme.secondaryText)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)

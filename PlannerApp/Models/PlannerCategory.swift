@@ -11,20 +11,20 @@ enum PlannerCategory: String, CaseIterable, Identifiable, Hashable {
 
     var title: String {
         switch self {
-        case .all:          return "To-Do"
+        case .all:          return "Tasks"
         case .today:        return "Today"
         case .scheduled:    return "Upcoming"
         case .pinned:       return "Pinned"
-        case .todos:        return "To-Dos"
+        case .todos:        return "Tasks"
         case .appointments: return "Appointments"
         }
     }
 
     /// Title for the chip bar on iOS, where each tab is already scoped to one kind — so the
-    /// "everything" chip reads "To-Do" on the To-Dos tab and "All" on the Appointments tab
-    /// (calling it "To-Do" there would be plainly wrong).
+    /// "everything" chip reads "Tasks" on the Tasks tab and "All" on the Appointments tab
+    /// (calling it "Tasks" there would be plainly wrong).
     func title(for kind: PlannerKind) -> String {
-        if self == .all { return kind == .task ? "To-Do" : "All" }
+        if self == .all { return kind == .task ? "Tasks" : "All" }
         return title
     }
 

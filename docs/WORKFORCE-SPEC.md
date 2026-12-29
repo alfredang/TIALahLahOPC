@@ -1212,3 +1212,68 @@ terminate it.
 - `I have read everything.` confirms nothing.
 - An agent confirmed one minute before a page was changed stands at `Pages changed`; one minute after, at `Confirmed`.
 - A member that was never onboarded is written without `onboardedAt` and `onboardingNote`.
+
+## 30. A sample company fills every section
+
+Section 14 loads a sample company (Kopi Kakis, Drama Mama) in place of the team. From this version a sample fills every
+page, so that a learner sees what each one is for. All names in a sample are made up.
+
+- **What a sample holds**, besides its members, departments, skills and cards: three company goals; three projects, each
+  with a goal, a description and project memory; six pages of the Company Ontology, of which the first four are
+  `Customers`, `Suppliers`, `Processes` and `Policies`; the CEO's memory (three standing instructions and two notes); team
+  memory for its departments, under the ids `dept:<department in small letters>`; one team made by hand, of the type
+  Kanban; six CEO notes, one of each colour; one connector, given to two agents; switched-off scheduled jobs; and a
+  project on every card.
+- **What loading replaces** is said in the warning before it: the company profile, goals, projects, ontology pages,
+  company and team memory, CEO notes, teams, members, cards, skills and connectors.
+- **Finished work.** A sample also has five finished runs (a morning brief, task answers, one scheduled report and one
+  scheduled run that failed), so that CEO Update, Execution and a workflow's executions are not empty. They are added
+  only when the run history is empty, and never started again: no model is called.
+- **Planner.** As before, the sample's lists and items go in only when the planner is empty.
+- A scheduled job of a sample is switched off. Nothing of a sample runs until the user starts it.
+
+### Test vectors
+- Kopi Kakis loads with 11 members and Drama Mama with 17.
+- The first four ontology pages of both samples are titled Customers, Suppliers, Processes, Policies.
+- The six CEO notes of a sample have six different colours.
+- `sampleRuns` returns five runs, newest first, exactly one of them failed; given a history that is not empty, the host
+  adds none.
+
+## 31. Tasks and appointments are apart, and a task shows its executions
+
+The app began as a planner with a to-do list. It is now a company: work is **Projects → Tasks**, and time is
+**Schedules**. The pages follow that.
+
+- **The word is Task.** No page says "to-do". (The planner tools of section 6 keep their wording for the agents.)
+- **Work ▸ Tasks lists tasks only.** Its first view is named **Tasks**. What is typed in its bar always becomes a task,
+  also when it holds a time, which is then the due time. The filters are All tasks, Due today, Pinned tasks and Done.
+  Its search finds tasks only.
+- **Appointments are under Schedules only**: Appointments, Today, Calendar and Archive list appointments and never a
+  task. What is typed in their bar always becomes an appointment; without a time the form opens to ask for one.
+- **The form has one kind.** A task opens "Edit task" and an appointment "Edit appointment". Neither can be turned into
+  the other.
+- **A task belongs to a project.** The task form has **Project**, one of the projects that are not archived, kept on the
+  item as `projectId` (left out when none). The row shows the project's name. Given to the team, the task's runs and card
+  carry that project. A project that was deleted is shown as none.
+- **A list** (the planner's own grouping) still holds both kinds, under the two headings **Tasks** and **Appointments**.
+- **Executions of a task.** Each task row has **Executions** with their count. Open, it shows the same table as a
+  workflow's Execution tab (section 27): status, execution, start, end, duration, steps, and under an open row its steps
+  as boxes. The executions of a task are the top-level runs whose `itemId` is the task's id, newest first. A task that was
+  never given says so.
+
+### Test vectors
+- Typing `Lunch with Sam tomorrow at 1pm` on Tasks adds a task due tomorrow at 13:00; on Appointments it adds an appointment.
+- With one task due today and one appointment today, Schedules ▸ Today lists one row and Tasks ▸ Due today one row.
+- A task given twice has two executions, the later one first; a run another run started for it (`parentRunId`) is not counted.
+- An item saved with `projectId` of a project that no longer exists is read back and shown without a project.
+
+## 32. An update opens in a side panel
+
+On CEO Update, an entry opens in a **panel docked at the side of the list**: the list stays where it is, the panel shows
+who reported, when, the whole answer (or the error of a problem), and the link to the task. It has a close button, and
+opening another entry replaces what it shows. An update never opens in a window of its own, and a report file opens in
+the same panel. On a narrow window the panel is above the list. Opening an entry still marks it as opened (section 23).
+
+### Test vectors
+- Opening an entry leaves the number of listed entries unchanged and shows one panel with that entry's title.
+- Closing the panel, or filtering the entry away, shows the list alone.

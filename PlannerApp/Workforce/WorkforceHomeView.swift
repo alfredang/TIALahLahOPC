@@ -54,10 +54,10 @@ struct WorkforceHomeView: View {
         #if os(macOS)
         Group {
             switch area {
-            case .chart: WFOrgBuilderView().llPage("Org chart")
+            case .chart: WFOrgBuilderView().llPage("Org Chart")
             case .connectors: WFConnectorsView().llPage("Connectors")
             case .skills: WFSkillsView().llPage("Skills")
-            default: WFCompanyView().llPage("Company")
+            default: WFCompanyView().llPage("Company Profile")
             }
         }
         .environment(workforce)
