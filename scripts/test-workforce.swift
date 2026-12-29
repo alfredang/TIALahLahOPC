@@ -1,7 +1,7 @@
 // Tests for the Workforce engine (docs/WORKFORCE-SPEC.md, section 10): schedules, the org chart,
 // the team file, iCloud merge, the model wire formats, the MCP client and the agent run loop,
 // against a scripted network. Nothing here calls a real provider.
-// Run: xcrun swiftc -D DEBUG -parse-as-library PlannerApp/Workforce/Workforce{JSON,Models,Schedule,Providers,MCP,Store,Engine,Roster,Live,Samples,Teams,Goals}.swift scripts/test-workforce.swift -o /tmp/lahlah-workforce-tests && /tmp/lahlah-workforce-tests   (prints "OK: N checks passed")
+// Run: xcrun swiftc -D DEBUG -parse-as-library PlannerApp/Workforce/Workforce{JSON,Models,Schedule,Providers,MCP,Store,Engine,Roster,Live,Samples,Teams,Goals,Assistant}.swift scripts/test-workforce.swift -o /tmp/lahlah-workforce-tests && /tmp/lahlah-workforce-tests   (prints "OK: N checks passed")
 import Foundation
 
 /// A network that answers from a script and remembers what it was sent.
@@ -612,6 +612,30 @@ struct WorkforceTests {
             equal(steps[3].detail, "No key", "steps: the error is the detail")
             top.status = .succeeded
             equal(WFLive.standing(WFLive.steps(top, in: [child, top])), "All steps done", "steps: all done")
+        }
+
+        // Section 38: the AI assistant's chat with one of the company's agents.
+        do {
+            let before = [WFAssistant.Turn(owner: true, text: "Plan a new drink"), WFAssistant.Turn(owner: false, text: "A pandan latte.")]
+            equal(WFAssistant.input("And the price?", earlier: before), "And the price?" + WorkforceEngine.earlierMark + "Owner: Plan a new drink\n\nYou: A pandan latte.", "38: the input carries what was said before")
+            equal(WFAssistant.input("Hello", earlier: []), "Hello", "38: a first message goes alone")
+            let sixty = (1...60).map { WFAssistant.Turn(owner: $0 % 2 == 1, text: "t\($0)") }
+            equal(WFAssistant.keep(sixty).count, 50, "38: the newest 50 turns are kept")
+            equal(WFAssistant.keep(sixty).first?.text, "t11", "38: the oldest go first")
+            let carried = WFAssistant.input("next", earlier: WFAssistant.keep(sixty)).components(separatedBy: WorkforceEngine.earlierMark)[1].components(separatedBy: "\n\n")
+            check(carried.count == 24 && carried.first == "Owner: t37" && carried.last == "You: t60", "38: at most 24 turns go with a message")
+            let failed = before + [WFAssistant.Turn(owner: false, text: "You stopped this task.", failed: true)]
+            check(!WFAssistant.input("Again", earlier: failed).contains("stopped"), "38: a failed turn is left out of the next input")
+            equal(WFAssistant.starters.map(\.lines.count), [4, 3, 2], "38: nine starters in three groups")
+            var doc = WorkforceDoc()
+            var (a, b, c, p) = (WFMember(), WFMember(), WFMember(), WFMember())
+            (a.name, b.name, c.name, p.name) = ("Ana", "Ben", "Cy", "Pat")
+            (a.kind, b.kind, c.kind, p.kind) = (.agent, .agent, .agent, .human)
+            c.enabled = false
+            doc.members = [p, a, b, c]
+            doc.coordinatorId = b.id
+            equal(doc.assistants.map(\.name), ["Ben", "Ana"], "38: the active agents, the coordinator first")
+            check(WorkforceEngine.ownerOrigins.contains(WFAssistant.origin), "38: a chat is the owner's word")
         }
 
         // Section 36: a goal that runs as a loop.

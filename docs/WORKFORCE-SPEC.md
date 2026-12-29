@@ -1546,9 +1546,10 @@ A learner tries one sample company, clears it, and tries the other.
 
 ## 38. The AI assistant: a panel beside the pages
 
-The CEO can talk to the company from every page, without leaving it. On an app that starts command-line assistants (the
-native Mac app, with Claude Code and Codex) the panel holds those. On every other app it is a chat with one of the
-company's own agents, as follows.
+The CEO can talk to the company from every page, without leaving it. The panel is a chat with one of the
+company's own agents, as follows. An app that starts command-line assistants (the native Mac app) lists two general
+assistants first in the menu, **Codex** and **Claude Code**, then a line, then the company's agents; a general
+assistant keeps that app's own chat (its model menu, access and terminal view), and a company agent gets the chat below.
 
 - **Opening.** A button with the sparkle icon, at the right of the top bar and named "AI assistant", opens and closes a
   panel at the right of the window; so does Ctrl+J (⌘J on a Mac). The panel is 380 points wide, the pages take the rest,

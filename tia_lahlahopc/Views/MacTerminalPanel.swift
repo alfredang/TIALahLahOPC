@@ -15,8 +15,11 @@ enum TerminalAgent: String, CaseIterable, Identifiable {
 
     /// Session models for the panel (user's choice, 8 Dec 2026): the latest Sonnet for Claude
     /// Code (alias, so it tracks new Sonnet releases) and the latest Terra for Codex.
-    static let claudeModel = "sonnet"
-    static let codexModel = "gpt-6.1-terra"
+    /// From 4.25 (owner's choice, 29 Dec 2026): Opus for Claude Code and Astra 6.3 for Codex.
+    static let claudeModel = "opus"
+    static let codexModel = "gpt-6.3-astra"
+    /// A team agent on the Codex runner with no model of its own keeps the lighter one.
+    static let codexRunnerModel = "gpt-6.1-terra"
 
     var title: String {
         switch self {
@@ -247,6 +250,13 @@ struct MacTerminalPanel: View {
     @ObservedObject private var claudeChat = PanelChat.claude
     @ObservedObject private var codexChat = PanelChat.codex
     @AppStorage(AgentPanelTabs.terminalViewKey) private var terminalView = false
+    /// The company agent chosen in the menu, by id; empty when Codex or Claude Code answers.
+    @AppStorage("assistant.member") private var memberID = ""
+    @State private var freshChat = 0
+    /// The panel sits outside the pages' environment.
+    private var workforce: Workforce { Workforce.shared }
+
+    private var member: WFMember? { memberID.isEmpty ? nil : workforce.store.doc.assistants.first { $0.id == memberID } }
 
     private var processExited: Bool { tabs.currentTerminal?.exited ?? false }
 
@@ -258,7 +268,9 @@ struct MacTerminalPanel: View {
         VStack(spacing: 0) {
             header
             LL.hairline.frame(height: 1)
-            if chatShown {
+            if let member {
+                WFAssistantChatView(member: member, fresh: freshChat).id(member.id).environment(Workforce.shared)
+            } else if chatShown {
                 PanelChatView(chat: PanelChat.of(tabs.selectedTerminal))
                     .id(tabs.selectedTerminal)
             } else {
@@ -273,7 +285,19 @@ struct MacTerminalPanel: View {
         // Settings changed the agent in front: show its tab.
         .onChange(of: terminalAgentRaw) { tabs.selectTerminal(agent) }
         // A choice saved when the panel also offered Hermes and OpenClaw becomes Claude Code.
-        .onAppear { if terminalAgentRaw != agent.rawValue { terminalAgentRaw = agent.rawValue } }
+        .onAppear {
+            if terminalAgentRaw != agent.rawValue { terminalAgentRaw = agent.rawValue }
+            #if DEBUG
+            // `-debugAssistantAgent YES` picks the first company agent, for a picture.
+            if UserDefaults.standard.bool(forKey: "debugAssistantAgent") { memberID = workforce.store.doc.assistants.first?.id ?? "" }
+            #endif
+            // 4.25, once: the panel is the chat again, on the new default models. The terminal button still switches.
+            if !UserDefaults.standard.bool(forKey: "assistant.look425") {
+                UserDefaults.standard.set(true, forKey: "assistant.look425")
+                if terminalView { tabs.setTerminalView(false) }
+                for agent in TerminalAgent.allCases { UserDefaults.standard.removeObject(forKey: PanelChat.of(agent).modelKey) }
+            }
+        }
     }
 
     private var chatShown: Bool { !terminalView }
@@ -312,20 +336,23 @@ struct MacTerminalPanel: View {
                         .font(.system(size: 14, weight: .semibold))
                         .foregroundStyle(LL.emberInk)
                         .accessibilityHidden(true)
-                    agentSwitch()
+                    whoMenu
                 }
-                agentSwitch(compact: true)
-                ScrollView(.horizontal, showsIndicators: false) { agentSwitch(compact: true) }
+                whoMenu
             }
             Spacer(minLength: 0)
-            if chatShown {
+            if member != nil {
+                headerButton("plus.bubble", "New chat") { freshChat += 1 }
+            } else if chatShown {
                 ChatHeaderButtons(chat: PanelChat.of(tabs.selectedTerminal))
             } else {
                 headerButton("doc.badge.plus", "New session") { tabs.newSession(tabs.selectedTerminal) }
                 headerButton("clock.arrow.circlepath", "Earlier sessions") { tabs.showHistory(tabs.selectedTerminal) }
             }
-            headerButton("terminal", terminalView ? "Back to the chat view" : "Use the terminal view (slash commands, sign-in)",
-                         on: terminalView) { tabs.setTerminalView(!terminalView) }
+            if member == nil {
+                headerButton("terminal", terminalView ? "Back to the chat view" : "Use the terminal view (slash commands, sign-in)",
+                             on: terminalView) { tabs.setTerminalView(!terminalView) }
+            }
             headerButton("arrow.right.to.line", "Collapse the AI assistant (⌥⌘T)") {
                 withAnimation { isVisible = false }
             }
@@ -333,6 +360,41 @@ struct MacTerminalPanel: View {
         .padding(.leading, 8)
         .padding(.trailing, 6)
         .padding(.vertical, 7)
+    }
+
+    private static func label(_ agent: WFMember) -> String { agent.role.isEmpty ? agent.name : agent.name + ", " + agent.role }
+
+    /// Who answers, as in LahLah OPC's panel: the two general assistants, then the company's active agents.
+    private var whoMenu: some View {
+        let busy = member == nil && chatShown && (tabs.selectedTerminal == .codex ? codexChat : claudeChat).running
+        let agents = workforce.store.doc.assistants
+        return Menu {
+            ForEach([TerminalAgent.codex, .claude]) { general in
+                Button { memberID = ""; tabs.selectTerminal(general); terminalAgentRaw = general.rawValue } label: {
+                    Label(general.title, systemImage: member == nil && tabs.selectedTerminal == general ? "checkmark" : "sparkles")
+                }
+                .disabled(busy && tabs.selectedTerminal != general)
+            }
+            if !agents.isEmpty { Divider() }
+            ForEach(agents) { agent in
+                Button { memberID = agent.id } label: {
+                    Label(Self.label(agent), systemImage: member?.id == agent.id ? "checkmark" : "person")
+                }
+            }
+        } label: {
+            HStack(spacing: 6) {
+                Text(member.map(Self.label) ?? tabs.selectedTerminal.title)
+                    .font(.ll(size: 12.5, weight: .medium)).foregroundStyle(LL.ink).lineLimit(1)
+                Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold)).foregroundStyle(LL.muted)
+            }
+            .padding(.horizontal, 10).padding(.vertical, 6)
+            .background(LL.card, in: RoundedRectangle(cornerRadius: 8))
+            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(LL.hairlineStrong))
+            .contentShape(Rectangle())
+        }
+        .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+        .help("Who answers: Codex, Claude Code or one of your agents")
+        .accessibilityIdentifier("assistant.who")
     }
 
     /// The segmented control. Like the old tabs, only the agent in front runs.

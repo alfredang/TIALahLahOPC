@@ -111,7 +111,8 @@ the workspace `memory/` folder.
   webhooks, team file, reminders, planner backup, then what only this Mac has; the shared sections are in `WorkforceSetupViews.swift`), `MacAgentProfileView`/`MacAgentChatView`/
   `DigitalWorkforceArtifactView`.
 - `Views/MacTerminalPanel.swift` — right-hand agent panel (⌥⌘T, `hermesPanelVisible`):
-  styled like LahLah Video's AI panel, a segmented switch over `TerminalAgent` = claude / codex (front one in
+  styled like LahLah Video's AI panel; since 4.25 a dropdown (`whoMenu`) lists Codex, Claude Code and the company's
+  active agents (see "## 4.25"). `TerminalAgent` = claude / codex (front one in
   `terminalAgent` AppStorage, default Claude Code; Hermes and OpenClaw left the panel in 4.2, and
   a saved `hermes`/`openclaw` choice reads as Claude Code through `TerminalAgent.saved`). **One agent runs at a time:** `startSelected()` at launch starts
   the front one; `selectTerminal` stops the active agent and starts the chosen one. Claude Code and Codex are chats
@@ -121,7 +122,7 @@ the workspace `memory/` folder.
   default Full). A header button gives them their terminal view instead
   (`panelChatTerminalView`). Each agent's first start
   after Planner launches is a new session (no `--continue`/`resume`); returning to it later in the same run resumes it. Default models:
-  Claude Code `sonnet`, Codex `gpt-6.1-terra` (`TerminalAgent.claudeModel` / `codexModel`); the chat's
+  Claude Code `opus` (Opus 5.6), Codex `gpt-6.3-astra` (`TerminalAgent.claudeModel` / `codexModel`, since 4.25); the chat's
   model menu can change them, the terminal view always uses them. The panel has no browser: `MacBrowserPanel.swift`
   is the separate page window (`PageWindow`, `AgentBrowser.shared`) where reports
   (`<workspace>/reports/`), item pages and `planner://browse` open, with working Reply boxes;
@@ -420,6 +421,28 @@ Spec sections 25 to 28. Checks: `scripts/test-workforce.swift` (551) and the new
   Discord, Slack, Matrix, Mattermost and Signal as one shared bot each, paired with a code, handled by `AgentChannels`
   beside Telegram and WhatsApp. **Not tried against the live services yet**: only what they send was tested, from
   their documented shapes. Services that need a public webhook (LINE, Teams, Google Chat…) are listed as not possible.
+
+## 4.25: the side panel is LahLah OPC's assistant, with every agent in its menu
+
+Owner's request, 29 Dec 2026. Spec section 38. Checks: `scripts/test-workforce.swift` (646). Seen on sample data only
+(the check copy); **no chat was run against a real model, and the `opus` and `gpt-6.3-astra` defaults were not tried**.
+
+- **Who answers** is a dropdown at the top of the panel (`whoMenu` in `Views/MacTerminalPanel.swift`): Codex, Claude
+  Code, a line, then every active company agent as "Name, role" (`WorkforceDoc.assistants`, coordinator first). The
+  choice is `assistant.member` (empty = a general assistant, which one is `terminalAgent`).
+- **A company agent** gets `Views/WFAssistantChatView.swift`: the nine starters, the owner's turns at the right, the
+  answer as Markdown, the run's newest step with Stop, New chat. Each message is one engine run with the origin `chat`
+  (`WFAssistant` in `PlannerApp/Workforce/WorkforceAssistant.swift`, pure and tested); the last 50 turns are kept on
+  this Mac (UserDefaults `assistant.turns`), the last 24 go with a message. Nothing is sent before the AI data notice
+  is accepted.
+- **The panel sits outside the pages' environment**: use `Workforce.shared` there, and pass it on with
+  `.environment(Workforce.shared)`; `@Environment(Workforce.self)` crashes ("No Observable object of type Workforce").
+- **General assistants**: Codex defaults to Astra 6.3 (`gpt-6.3-astra`), Claude Code to Opus 5.6 (the `opus` alias).
+  The Codex runner for company agents keeps `TerminalAgent.codexRunnerModel` (`gpt-6.1-terra`). The terminal view is
+  still behind its header button, for Codex and Claude Code only; a one-time step (`assistant.look425`) switches it off
+  and drops the saved model choices, so the new look and defaults show after the update.
+- Pictures: `-hermesPanelVisible YES`, with `-debugAssistantAgent YES` for the first company agent.
+- LahLah OPC's panel has the company's agents only: it starts no command-line assistants.
 
 ## 4.24: the same skills and connectors as LahLah OPC
 

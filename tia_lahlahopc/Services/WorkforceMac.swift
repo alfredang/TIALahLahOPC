@@ -355,7 +355,7 @@ final class WFCodexRunner: WFExternalRunner {
             // Read-only, and without the owner's own Codex plugins (some can click and type on this Mac).
             arguments += ["--ignore-user-config", "-s", "read-only"]
         }
-        arguments += ["-m", model.isEmpty ? TerminalAgent.codexModel : model]
+        arguments += ["-m", model.isEmpty ? TerminalAgent.codexRunnerModel : model]
         arguments += ["-c", #"approval_policy="never""#, "-c", "developer_instructions=\(toml(system))"]
         for server in servers {
             let key = "mcp_servers.\(server.name)"

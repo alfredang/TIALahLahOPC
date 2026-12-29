@@ -50,8 +50,8 @@ final class PanelChat: ObservableObject {
     /// (model id, menu title); the first is the default. "" leaves it to the CLI's own config.
     var models: [(id: String, title: String)] {
         agent == .claude
-            ? [(TerminalAgent.claudeModel, "Sonnet"), ("opus", "Opus"), ("", "My default")]
-            : [(TerminalAgent.codexModel, "Terra 6.1"), ("gpt-6.3-astra", "Astra 6.3"), ("", "My default")]
+            ? [(TerminalAgent.claudeModel, "Opus 5.6"), ("sonnet", "Sonnet"), ("", "My default")]
+            : [(TerminalAgent.codexModel, "Astra 6.3"), ("gpt-6.1-terra", "Terra 6.1"), ("", "My default")]
     }
 
     var modelKey: String { "panelChatModel.\(agent.rawValue)" }
