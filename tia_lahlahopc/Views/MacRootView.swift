@@ -901,9 +901,10 @@ struct MacRootView: View {
 
     /// CEO Update badge: report pages published today, and what the agents reported today that was not opened yet.
     private var todaysUpdates: Int {
-        let today = Date().formatted(.iso8601.year().month().day())
+        // The local day, as the page groups them: in UTC it is still yesterday until 08:00 here.
+        let today = ReportPresentation.dayKey()
         return agentBrowser.reports.filter {
-            $0.date == today && MacUpdatesPane.isForCEO($0)
+            $0.day == today && MacUpdatesPane.isForCEO($0)
         }.count + WFUpdate.unopened(MacJobs.shared.updates(Workforce.shared.store.runs))
     }
 
