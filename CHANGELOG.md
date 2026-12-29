@@ -13,6 +13,7 @@ iPhone and iPad.
 - **Agent onboarding**: an agent reads your company pages and answers Confirmed. Start it from Workflows
 - **Project** holds Projects, Tasks and Work, where you give the team a task
 - **Schedules** holds Scheduled jobs and the Calendar
+- To-dos are now called **Tasks**. The box on Tasks always adds a task, and appointments stay under Schedules
 
 ## [Mac 4.6.0] — 2026-12-27
 
