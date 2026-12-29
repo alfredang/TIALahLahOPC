@@ -27,7 +27,7 @@ struct MacUpdatesPane: View {
     private var entries: [WFUpdate] {
         guard feed == .updates else { return [] }
         let q = search.trimmingCharacters(in: .whitespaces).lowercased()
-        return (WFUpdate.all(workforce.store.runs) + MacJobs.shared.updates).filter { update in
+        return MacJobs.shared.updates(workforce.store.runs).filter { update in
             switch scope {
             case .all: true
             case .reports: update.kind == .report
@@ -198,7 +198,7 @@ struct MacUpdatesPane: View {
         VStack(alignment: .leading, spacing: 0) {
             switch reading {
             case .entry(let id):
-                if let entry = entries.first(where: { $0.id == id }) ?? (WFUpdate.all(workforce.store.runs) + MacJobs.shared.updates).first(where: { $0.id == id }) {
+                if let entry = entries.first(where: { $0.id == id }) ?? MacJobs.shared.updates(workforce.store.runs).first(where: { $0.id == id }) {
                     let member = workforce.store.doc.member(entry.memberId)
                     panelHead(title: entry.title,
                               detail: "\(member?.displayName ?? entry.name) · \(entry.at.formatted(date: .abbreviated, time: .shortened))\(entry.kind == .report ? " · Report" : "")") {

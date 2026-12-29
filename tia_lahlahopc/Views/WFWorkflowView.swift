@@ -13,10 +13,13 @@ struct WFFlowJob {
     /// A program gathers facts before the agent starts.
     var collects = false
     var tellsPhone = false
+    var telling = WFTelling.everything
     var updated: Date?
     var running = false
     /// The last run of a program-only job: whether it failed, and what it said.
     var program: (ran: Bool, failed: Bool, said: Bool)?
+    /// The runs of a program-only job, the newest first.
+    var programRuns: [WFProgramRun] = []
     var holds: (WFRun) -> Bool
     var setEnabled: (Bool) -> Void
     var runNow: () -> Void
@@ -28,7 +31,8 @@ struct WFWorkflowView: View {
     @Environment(Workforce.self) private var workforce
     var job: WFFlowJob
     var close: () -> Void
-    @State private var tab = "workflow"
+    /// `-debugWorkflowTab execution` opens the other tab, for a picture.
+    @State private var tab = UserDefaults.standard.string(forKey: "debugWorkflowTab") ?? "workflow"
 
     private typealias Mark = WFFlowMark
     private typealias Box = WFFlowBox
@@ -47,9 +51,11 @@ struct WFWorkflowView: View {
                         Spacer(minLength: 0)
                         if tab == "workflow" { controls }
                     }
-                    if tab == "workflow" { WFFlowBoxes(boxes: boxes) } else {
+                    if tab == "workflow" { WFFlowBoxes(boxes: boxes) } else if job.agent == nil, job.program != nil {
+                        WFProgramRunsView(runs: job.programRuns, running: job.running, stop: job.stop)
+                    } else {
                         WFExecutionView(scope: WFRunScope(holds: job.holds,
-                                                          empty: job.agent == nil ? "A program does this job, so there are no agent steps. Its runs are in Tasks ▸ Execution." : "This workflow has not run yet. Run now starts it.",
+                                                          empty: "This workflow has not run yet. Run now starts it.",
                                                           stop: job.stop))
                     }
                 }
@@ -93,15 +99,19 @@ struct WFWorkflowView: View {
             for (index, step) in steps.enumerated() {
                 add(step.title, agent.displayName, step.points, now ? .now : ok ? .done : failed && index == 0 ? .failed : .none, member: agent)
             }
-            var report = ["The answer appears in CEO Update"]
-            if job.tellsPhone { report.append("It is sent to the CEO's phone") }
-            add("Report to the CEO", "CEO Update", report, ok && !(last?.output.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true) && last?.output.contains("[SILENT]") == false ? .done : .none)
+            var report = [job.telling.point]
+            if !job.telling.shows(failed: false) { report.append("Every run is on the Execution tab") }
+            if job.tellsPhone { report.append(job.telling.phones ? "It is sent to the CEO's phone" : "A failure is sent to the CEO's phone") }
+            add("Report to the CEO", "CEO Update", report, ok && (job.telling.shows(failed: false) || job.telling.phones && job.tellsPhone) && !(last?.output.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true) && last?.output.contains("[SILENT]") == false ? .done : .none)
         } else {
             let program = job.program
             add("Trigger", "Schedule", trigger, program?.ran == true || job.running ? .done : .none)
             add("Run the program", "Program", ["A program on this Mac does the work; no agent takes part"],
                 job.running ? .now : program?.ran != true ? .none : program?.failed == true ? .failed : .done)
-            if job.tellsPhone { add("Report to the CEO", "CEO Update", ["What it has to tell appears in CEO Update", "It is sent to the CEO's phone"], program?.said == true && program?.failed != true ? .done : .none) }
+            var report = [job.telling == .problems ? job.telling.point : "What it has to tell appears in CEO Update"]
+            if job.telling == .problems { report.append("Every run is on the Execution tab") }
+            if job.tellsPhone { report.append(job.telling == .problems ? "A failure is sent to the CEO's phone" : "It is sent to the CEO's phone") }
+            add("Report to the CEO", "CEO Update", report, job.telling != .problems && program?.said == true && program?.failed != true ? .done : .none)
         }
         return all
     }

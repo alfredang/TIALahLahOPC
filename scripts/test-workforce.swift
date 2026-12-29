@@ -770,6 +770,19 @@ struct WorkforceTests {
             equal(WFOnboarding.state(joined, doc: team), .stale, "29: a page changed since then")
             equal(WFMember(json: joined.json).onboardingNote, "I will ask first.", "29: the note is read back")
             check(joined.duplicate().onboardedAt == nil, "29: a copy starts without a confirmation")
+            // Spec sections 23 and 27: what a job tells the CEO, and a program's runs.
+            check(WFTelling.of(nil, agent: true) == .everything && WFTelling.of(nil, agent: false) == .problems, "23: without a setting an agent tells everything, a program its problems")
+            check(WFTelling.of("act", agent: true) == .act && WFTelling.of("act", agent: false) == .problems && WFTelling.of("odd", agent: true) == .everything, "23: the setting is read")
+            check(WFTelling.problems.shows(failed: true) && !WFTelling.problems.shows(failed: false) && !WFTelling.problems.phones && WFTelling.phone.phones && !WFTelling.phone.shows(failed: false) && WFTelling.act.rule?.contains("[SILENT]") == true && WFTelling.phone.rule == WFTelling.act.rule && WFTelling.everything.rule == nil, "23: what shows, and the rule")
+            let clockStart = Date(timeIntervalSince1970: 1_800_000_000)
+            func ran(_ minute: Int, _ text: String = "", failed: Bool = false, job: String = "sync") -> WFProgramRun {
+                WFProgramRun(id: "\(job)\(minute)", job: job, at: clockStart.addingTimeInterval(Double(minute) * 60), seconds: 3, failed: failed, text: text)
+            }
+            let programRuns = [ran(30, "Down.", failed: true), ran(25), ran(20, "Down.", failed: true), ran(15, "Down.", failed: true), ran(10, "Timed out"), ran(5), ran(1, "Said", job: "other")]
+            equal(WFProgramRun.told(programRuns) { _ in .problems }.map(\.id), ["sync30", "sync15"], "23: only problems, and one that goes on is told once")
+            equal(WFProgramRun.told(programRuns) { $0 == "other" ? .everything : .problems }.map(\.id), ["sync30", "sync15", "other1"], "23: each job has its own setting")
+            equal(WFProgramRun.kept(programRuns, quiet: 1, telling: 3).map(\.id), ["sync30", "sync25", "sync20", "sync15"], "27: quiet runs do not push out the ones that said something")
+            check((try? JSONDecoder().decode(WFProgramRun.self, from: Data(#"{"at":1,"failed":false,"id":"a","job":"b","seconds":2,"text":"c"}"#.utf8))) != nil, "27: a run kept by an earlier version is read")
             check(WFUpdate.all([{ var run = WFRun(); run.origin = "onboarding"; run.status = .succeeded; run.output = "CONFIRMED"; return run }()]).isEmpty, "29: an onboarding is not a CEO Update")
 
             let page = "Write the report.\n\nSteps:\n1. Read the data. Use the table.\n   - Not the web.\n2) Pick three: the best ones.\n"

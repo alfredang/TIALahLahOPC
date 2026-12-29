@@ -165,9 +165,10 @@ private struct WFTeamJobs: View {
         case .mac(let job, let next):
             let record = mac.records[job.id]
             return WFFlowJob(id: job.id, name: job.name, enabled: job.enabled, agent: store.doc.member(job.memberId), when: WFWorkflow.words(cron: job.cron), next: next,
-                             instructions: mac.instructions(job), collects: job.before?.isEmpty == false, tellsPhone: job.tellsPhone == true,
+                             instructions: mac.instructions(job), collects: job.before?.isEmpty == false, tellsPhone: job.tellsPhone == true, telling: job.telling,
                              updated: mac.changed(job), running: mac.running.contains(job.id),
                              program: job.memberId == nil ? (record?.lastRun != nil, record?.failed == true, record?.textAt != nil) : nil,
+                             programRuns: job.memberId == nil ? mac.entries.filter { $0.job == job.id } : [],
                              holds: { job.memberId != nil && MacJobs.belongs($0, to: job) },
                              setEnabled: { on in var changed = job; changed.enabled = on; mac.save(changed) },
                              runNow: { if job.memberId == nil || store.settings.consented { mac.run(job) } else { asking = true } },
@@ -386,6 +387,10 @@ private struct WFMacJobEditor: View {
                         ForEach(Workforce.shared.store.doc.openProjects) { Text($0.name).tag(Optional($0.id)) }
                     }
                 }
+                Picker("What it tells me", selection: Binding(get: { job.telling }, set: { job.tells = $0.rawValue })) {
+                    ForEach(WFTelling.allCases.filter { job.memberId != nil || $0 == .everything || $0 == .problems }, id: \.self) { Text($0.name).tag($0) }
+                }
+                .accessibilityIdentifier("workforce.job.telling")
                 Toggle("Send the result to my phone", isOn: Binding(get: { job.tellsPhone == true }, set: { job.tellsPhone = $0 }))
                 if job.memberId != nil {
                     Toggle("May use everything on this Mac", isOn: Binding(get: { job.fullAccess == true }, set: { job.fullAccess = $0 }))

@@ -71,7 +71,7 @@ the workspace `memory/` folder.
   use it, not `.font(.caption)`, in views the Mac compiles (it is the system font on iPhone).
   Buttons and switches: `llButton()`, `LLSegmented`. Icons: `swift scripts/icon/make_icon.swift`.
 - Bundle id `com.tertiaryinfotech.plannerapp` (same as iOS), team `GU9WTSTX9M`, macOS 14+.
-- Mac overrides `CURRENT_PROJECT_VERSION` (currently "92") and `MARKETING_VERSION` ("4.15")
+- Mac overrides `CURRENT_PROJECT_VERSION` (currently "103") and `MARKETING_VERSION` ("4.26")
   separately from the iOS base values.
 - SwiftTerm is pinned `exactVersion: 1.11.2` — 1.12+ needs the Xcode Metal toolchain. Don't bump.
 
@@ -421,6 +421,18 @@ Spec sections 25 to 28. Checks: `scripts/test-workforce.swift` (551) and the new
   Discord, Slack, Matrix, Mattermost and Signal as one shared bot each, paired with a code, handled by `AgentChannels`
   beside Telegram and WhatsApp. **Not tried against the live services yet**: only what they send was tested, from
   their documented shapes. Services that need a public webhook (LINE, Teams, Google Chat…) are listed as not possible.
+
+## 4.26: CEO Update holds only what a CEO reads
+
+Owner's request, 30 Dec 2026. Spec sections 23 and 27. Checks: `scripts/test-workforce.swift` (653); pages seen on sample data.
+
+- **`MacJob.tells`** (`WFTelling` in `WorkforceLive.swift`): `everything`, `act`, `phone` or `problems`. nil is everything for an
+  agent's job and `problems` for a program's. The owner picks it in the job's Edit form (What it tells me). It also hides
+  earlier reports from CEO Update; nothing is deleted. `MacJobs.updates(_:)` is the one list for the page and the badge.
+- **A program's Execution tab** is `Views/WFProgramRunsView.swift`, from `log.json`, which now keeps quiet runs too
+  (100 for each job, beside the 200 newest that said something). Quiet runs stay out of the Execution log.
+- A program gets `PLANNER_JOB_LOG=1`: it may print every small problem, as that stays on its Execution tab.
+- Pictures: `-debugSidebar jobs -debugWorkflow sample-2 -debugWorkflowTab execution`.
 
 ## 4.25: the side panel is LahLah OPC's assistant, with every agent in its menu
 

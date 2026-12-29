@@ -112,6 +112,74 @@ struct WFUpdate: Identifiable, Equatable {
     }
 }
 
+/// What a scheduled job tells the CEO, in CEO Update and on the phone (spec section 23).
+enum WFTelling: String, CaseIterable {
+    case everything, act, phone, problems
+
+    /// The job's setting; without one an agent tells everything and a program only its problems.
+    static func of(_ setting: String?, agent: Bool) -> WFTelling {
+        let chosen = setting.flatMap(WFTelling.init(rawValue:))
+        return agent ? chosen ?? .everything : chosen == .everything ? .everything : .problems
+    }
+    /// Whether a report shows in CEO Update. One that does not is on the job's Execution tab only.
+    func shows(failed: Bool) -> Bool { failed || self == .everything || self == .act }
+    /// Whether a report goes to the phone, for a job that tells the phone.
+    var phones: Bool { self != .problems }
+
+    var name: String {
+        switch self { case .everything: "Everything it reports"; case .act: "Only what I must act on"; case .phone: "On my phone only, when I must act"; case .problems: "Only problems" }
+    }
+    /// The first point of the box Report to the CEO (spec section 27).
+    var point: String {
+        switch self {
+        case .everything: "The answer appears in CEO Update"
+        case .act: "Only what the CEO must act on or decide appears in CEO Update"
+        case .phone, .problems: "Only a run that failed appears in CEO Update"
+        }
+    }
+    /// Goes with the job's instructions.
+    var rule: String? {
+        guard self == .act || self == .phone else { return nil }
+        return "The CEO wants to hear from this job only what matters to a CEO: a client, a sale, a quote, an order or a payment; a deadline or an officer's request; an important or clashing appointment; a decision, or a step only the CEO can take. Leave out routine status, work that went as planned, and problems that clear by themselves. This goes before what the instructions above say about reporting. When nothing of that kind is new, answer exactly [SILENT]."
+    }
+}
+
+/// A run of a program by the scheduler. An agent's run is a `WFRun`.
+struct WFProgramRun: Codable, Equatable, Identifiable {
+    var id = UUID().uuidString
+    var job: String
+    var at: Date
+    var seconds = 0
+    var failed = false
+    var text = ""
+    /// Started with Run now.
+    var byHand: Bool?
+
+    var quiet: Bool { !failed && text.isEmpty }
+    var ended: Date { at.addingTimeInterval(Double(seconds)) }
+
+    /// The runs that are kept, the newest first: for each job its newest quiet ones, and the newest that said something.
+    static func kept(_ runs: [WFProgramRun], quiet: Int = 100, telling: Int = 200) -> [WFProgramRun] {
+        var quietOnes: [String: Int] = [:], tellingOnes = 0
+        return runs.filter { run in
+            if run.quiet { quietOnes[run.job, default: 0] += 1; return quietOnes[run.job]! <= quiet }
+            tellingOnes += 1
+            return tellingOnes <= telling
+        }
+    }
+
+    /// The runs, newest first, that CEO Update shows: a failure that goes on is told once, by its first run.
+    static func told(_ runs: [WFProgramRun], telling: (String) -> WFTelling) -> [WFProgramRun] {
+        var failing: Set<String> = [], shown: [WFProgramRun] = []
+        for run in runs.reversed() {
+            let goesOn = run.failed && failing.contains(run.job)
+            if run.failed { failing.insert(run.job) } else { failing.remove(run.job) }
+            if !goesOn, !run.text.isEmpty, telling(run.job).shows(failed: run.failed) { shown.append(run) }
+        }
+        return shown.reversed()
+    }
+}
+
 /// One hand-over of a task (spec section 14): the task comes in, each piece of work goes out (`ask`) and its
 /// answer comes back to whoever asked (`back`), and the first agent gives the final answer.
 /// `from` and `to` are member ids; nil is the person or the trigger outside the team.

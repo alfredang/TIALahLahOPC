@@ -904,7 +904,7 @@ struct MacRootView: View {
         let today = Date().formatted(.iso8601.year().month().day())
         return agentBrowser.reports.filter {
             $0.date == today && ReportPresentation.isUpdate(file: $0.file, title: $0.displayTitle)
-        }.count + WFUpdate.unopened(WFUpdate.all(Workforce.shared.store.runs) + MacJobs.shared.updates)
+        }.count + WFUpdate.unopened(MacJobs.shared.updates(Workforce.shared.store.runs))
     }
 
     /// Calendar badge: appointments from today onwards (everyone's — the calendar shows all).
