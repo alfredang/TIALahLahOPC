@@ -498,6 +498,9 @@ struct WorkforceTests {
         equal(WFLive.standing(WFLive.execution(run, in: [])), "Now at: C", "40: now at")
         equal(WFLive.standing(WFLive.execution(ended(run, .failed, error: "No network"), in: [])), "Issue at: C", "40: issue at")
         equal(WFLive.standing(WFLive.execution(ended(run, .failed, error: "Stopped."), in: [])), "Stopped at: C", "40: stopped at")
+        var twice = run
+        _ = WFWorkflow.report(step: 1, status: "failed", note: "", to: &twice.flow!, at: at(21))
+        equal(WFLive.standing(WFLive.execution(ended(twice, .failed, error: "No network"), in: []), workflow: true), "Issue at: A, C", "40: every failed step")
         check(states(ended(run, .succeeded, output: "Yes."))[3] == .completed && WFLive.standing(WFLive.execution(ended(run, .succeeded, output: "Yes."), in: [])) == "Done, 1 step not reported", "40: succeeded with one silent step")
         let before = run.flow
         check(WFWorkflow.report(step: 4, status: "done", note: "", to: &run.flow!, at: at(30)) == nil && WFWorkflow.report(step: 0, status: "", note: "", to: &run.flow!, at: at(30)) == nil && run.flow == before, "40: a number outside the list changes nothing")
@@ -729,6 +732,9 @@ struct WorkforceTests {
             steps = WFLive.steps(top, in: [child, top])
             equal(WFLive.standing(steps), "Issue at: Final answer", "steps: issue at")
             equal(steps[3].detail, "No key", "steps: the error is the detail")
+            var broke = child
+            (broke.status, broke.error) = (.failed, "Down")
+            equal(WFLive.standing(WFLive.steps(top, in: [broke, top])), "Issue at: Nova answered", "steps: the first failed step of a task")
             top.status = .succeeded
             equal(WFLive.standing(WFLive.steps(top, in: [child, top])), "All steps done", "steps: all done")
         }

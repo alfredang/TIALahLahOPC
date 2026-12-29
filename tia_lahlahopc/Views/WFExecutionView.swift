@@ -236,7 +236,7 @@ struct WFExecutionView: View {
                     }
                     .font(.ll(.caption)).lineLimit(1)
                 }
-                if narrow { discs(steps) }
+                if narrow { discs(steps, workflow: row.run.map(Self.ofJob) ?? true) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             if !slim {
@@ -244,7 +244,7 @@ struct WFExecutionView: View {
                 Text(row.to.map(Self.stamp) ?? "In progress").foregroundStyle(row.to == nil ? look.tint : LL.muted).frame(width: Self.time, alignment: .leading)
                 length(row).frame(width: Self.length, alignment: .leading)
             }
-            if !narrow { discs(steps).frame(width: Self.marks, alignment: .leading) }
+            if !narrow { discs(steps, workflow: row.run.map(Self.ofJob) ?? true).frame(width: Self.marks, alignment: .leading) }
         }
         .font(.ll(size: 12.5)).monospacedDigit().foregroundStyle(LL.muted).multilineTextAlignment(.leading).padding(.horizontal, 16).padding(.vertical, 10)
     }
@@ -256,11 +256,11 @@ struct WFExecutionView: View {
     }
 
     /// The steps as round marks, on as many lines as they need, and where the run stands.
-    private func discs(_ steps: [WFExecStep]) -> some View {
+    private func discs(_ steps: [WFExecStep], workflow: Bool) -> some View {
         let tint = steps.contains { $0.state == .failed } ? LL.danger : steps.contains { $0.state == .stopped } ? WFStepLook.amber : steps.contains { $0.state == .running } ? WFStepLook.blue : LL.muted
         return VStack(alignment: .leading, spacing: 5) {
             WFFlow(spacing: 4) { ForEach(steps) { WFStepDisc(state: $0.state) } }.accessibilityHidden(true)
-            Text(WFLive.standing(steps)).font(.ll(.caption, .semibold)).foregroundStyle(tint).lineLimit(2).multilineTextAlignment(.leading)
+            Text(WFLive.standing(steps, workflow: workflow)).font(.ll(.caption, .semibold)).foregroundStyle(tint).lineLimit(2).multilineTextAlignment(.leading)
         }
     }
 

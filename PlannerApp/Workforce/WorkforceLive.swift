@@ -649,10 +649,11 @@ enum WFLive {
     }
 
     /// The line under the marks: where the task is, where it went wrong, or that it is done.
-    static func standing(_ steps: [WFExecStep]) -> String {
+    /// `workflow`: of a job's own steps, which can fail one by one, every failed one is named (section 40); of a task the first.
+    static func standing(_ steps: [WFExecStep], workflow: Bool = false) -> String {
         if let stopped = steps.first(where: { $0.state == .stopped }) { return "Stopped at: \(stopped.title)" }
         let failed = steps.filter { $0.state == .failed }.map(\.title)
-        if !failed.isEmpty { return "Issue at: \(failed.joined(separator: ", "))" }
+        if !failed.isEmpty { return "Issue at: \(workflow ? failed.joined(separator: ", ") : failed[0])" }
         if let running = steps.first(where: { $0.state == .running }) { return "Now at: \(running.title)" }
         let silent = steps.filter { $0.state == .notReported }.count
         return silent == 0 ? "All steps done" : "Done, \(silent) step\(silent == 1 ? "" : "s") not reported"
