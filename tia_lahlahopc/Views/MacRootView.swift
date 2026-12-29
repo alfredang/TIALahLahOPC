@@ -290,6 +290,7 @@ struct MacRootView: View {
             detailWithTerminal
         }
         .background(Theme.bg)
+        .background(BlackTopBar())
         .navigationTitle("TIA LahLah OPC")
         // Clicking a folder opens it and folds the others, same as its chevron.
         .onChange(of: selection) {

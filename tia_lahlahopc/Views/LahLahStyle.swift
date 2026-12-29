@@ -102,3 +102,31 @@ struct LLSegmented<Value: Hashable>: View {
         .background(LL.select, in: RoundedRectangle(cornerRadius: 9))
     }
 }
+
+/// The main window's top bar: black in light and dark, with the title in light grey, the same as LahLah OPC's
+/// (`.titlebar` in its `styles.css`, #1c1c1e).
+///
+/// The bar is made see-through and the window behind it black; the page's own background covers the rest. The
+/// title and the three buttons belong to the title bar's view, which is told to draw dark, so the title stays
+/// light when the app is in its light theme.
+struct BlackTopBar: NSViewRepresentable {
+    static let colour = NSColor(srgbRed: 28 / 255, green: 28 / 255, blue: 30 / 255, alpha: 1)
+
+    func makeNSView(context: Context) -> NSView { Probe() }
+    func updateNSView(_ view: NSView, context: Context) { (view as? Probe)?.paint() }
+
+    private final class Probe: NSView {
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            paint()
+        }
+
+        func paint() {
+            guard let window else { return }
+            window.titlebarAppearsTransparent = true
+            window.backgroundColor = BlackTopBar.colour
+            // The close button sits in the title bar's own view; its appearance decides the title's colour.
+            window.standardWindowButton(.closeButton)?.superview?.appearance = NSAppearance(named: .darkAqua)
+        }
+    }
+}

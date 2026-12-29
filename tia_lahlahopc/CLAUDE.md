@@ -421,6 +421,14 @@ Spec sections 25 to 28. Checks: `scripts/test-workforce.swift` (551) and the new
   beside Telegram and WhatsApp. **Not tried against the live services yet**: only what they send was tested, from
   their documented shapes. Services that need a public webhook (LINE, Teams, Google Chat…) are listed as not possible.
 
+## 4.22: the top bar is black
+
+- The main window's top bar is black (#1c1c1e) with the title in light grey, in light and dark, the same as LahLah OPC's
+  (4.11.1) and the company's other desktop apps. `BlackTopBar` in `Views/LahLahStyle.swift`: the bar is see-through over a
+  black window background, and the title bar's own view draws dark so the title stays light in the light theme.
+- The Settings window and the page window keep the system's bar.
+- Seen on sample data in light and dark (the check copy).
+
 ## 4.21: CEO Update lists the newest day first again, and the phone gets the pages again
 
 - **Cause:** some entries of `reports/index.json` had `modified` with a fraction. `Int?` did not decode, the whole index
