@@ -438,6 +438,7 @@ final class WorkforceStore {
         if let openedMemory, let stored = doc.member(member.id) {
             member.memory = WFMember.mergedMemory(stored: stored.memory, opened: openedMemory, edited: member.memory)
         }
+        if let stored = doc.member(member.id) { member.keepFormerName(stored.name) }
         member.updatedAt = Date()
         update { doc in
             if let index = doc.members.firstIndex(where: { $0.id == member.id }) { doc.members[index] = member }

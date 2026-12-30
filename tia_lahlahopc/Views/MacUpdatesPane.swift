@@ -302,7 +302,7 @@ struct MacUpdatesPane: View {
                     }
                     HStack(spacing: 8) {
                         if let agent = report.agent, !agent.isEmpty {
-                            Text(agent).font(.ll(.caption, .medium)).foregroundStyle(Theme.accent)
+                            Text(Workforce.shared.store.doc.shownName(agent)).font(.ll(.caption, .medium)).foregroundStyle(Theme.accent)
                         }
                         if let modified = report.modified {
                             Text(Date(timeIntervalSince1970: TimeInterval(modified))

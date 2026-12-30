@@ -16,7 +16,7 @@ import Observation
 final class ItemResearcher {
     static let shared = ItemResearcher()
 
-    static let agentName = "Nova"
+    static var agentName: String { Workforce.shared.store.doc.shownName("Nova") }
 
     /// Each run is a long, costly research session, so only this many go at once.
     private static let maxConcurrent = 2

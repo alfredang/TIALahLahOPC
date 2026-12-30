@@ -121,6 +121,7 @@ struct DigitalWorkforceArtifactView: NSViewRepresentable {
     }
 }
 
+@MainActor
 enum WorkforceArtifactHTML {
     /// Column headings for the principal's direct reports, so the chart reads like the Human
     /// Workforce chart (one column per department). Unknown leads fall back to their title.
@@ -191,7 +192,7 @@ enum WorkforceArtifactHTML {
         footer{margin-top:20px;font-size:12px;color:var(--muted)}
         </style></head><body>
         <header><div><h1>Agent Workforce Org Chart</h1>
-        <p>\(staffCount) AI staff for \(escape(chart.name)): one owner per job, no overlaps. Nova finds and sizes growth; Oracle owns strategy and recommends; Alfred decides.</p>
+        <p>\(staffCount) AI staff for \(escape(chart.name)): one owner per job, no overlaps. \(escape(ItemResearcher.agentName)) finds and sizes growth; \(escape(Workforce.shared.store.doc.shownName("Oracle"))) owns strategy and recommends; Alfred decides.</p>
         <p>Click an agent for what they own, their schedule and model, and the button to chat with them. Scroll sideways if the chart is wider than the pane.</p>
         <div class="tools"><button type="button" id="openall">Expand all</button><button type="button" id="closeall">Collapse all</button></div></div>\(zoomButton)</header>
         <div class="principal"><h2>\(escape(chart.name))</h2><p>\(escape(chart.title))</p></div>
@@ -248,7 +249,7 @@ enum WorkforceArtifactHTML {
         <div class="kv"><span>Schedule</span><b>\(escape(when))</b></div>
         <div class="kv"><span>Model</span><b>\(escape(agent.modelName))</b></div>
         \(ownsBlock)
-        <button type="button" class="chat" data-agent="\(escape(agent.id))">Chat with \(escape(agent.displayName)) →</button>
+        <button type="button" class="chat" data-agent="\(escape(agent.id))">Chat with \(escape(agent.teamName)) →</button>
         </div></details>
         """
     }

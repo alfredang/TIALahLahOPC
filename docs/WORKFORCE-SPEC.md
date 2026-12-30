@@ -2039,3 +2039,21 @@ a workflow will run again; the status here says how its newest execution went.
 - No run and no time of a last run: `Not run yet`, no marks. No run, but a last run at 9:00: `Ran earlier`.
 - Statuses completed, failed, completed, running, not run yet: `5 workflows: 1 running, 2 completed, 1 failed, 1 not run yet`.
   One completed: `1 workflow: 1 completed`. None: the line is not there.
+
+## 51. An agent's former names, and names in Chinese
+
+An agent can be renamed at any time. Agent files, knowledge pages, reports and people keep using the old name for a
+while, so the old name keeps finding the agent.
+
+- `member.formerly`: the names an agent had before, newest first, at most five. Left out when empty. Only agents have it.
+  Saving an agent under a new name puts the old one first; its present name is never in the list. Compared without case.
+- An agent answers to, in this order: its name; when the name has a Chinese character, each word of it ("承宇 Chengyu"
+  answers to 承宇 and to Chengyu); its former names; its `claudeAgent`. This holds for `delegate_task`, `send_message`,
+  the board's assignee and a chat message that starts with a name. A name an agent has now wins over another's former name.
+- System prompt: "You are 承宇 Chengyu, Chief of Staff at Kopi Studio. You were called Atlas before; where a text uses that
+  name, it means you." In the lists of colleagues: "启明 Qiming (Chief Growth Officer; formerly Nova)".
+- Where a page shows the agent of a report by an old name, it shows the name the agent has now.
+- Initials: a name that starts with a Chinese character shows that character alone (承).
+
+Test vectors: name "承宇 Chengyu", formerly ["Atlas"] → answers to "承宇 Chengyu", "承宇", "Chengyu", "Atlas"; initials "承".
+Renaming "Atlas" to "承宇 Chengyu" gives formerly ["Atlas"]; saving it again without a new name changes nothing.

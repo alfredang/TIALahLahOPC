@@ -611,8 +611,10 @@ struct WFMember: Hashable, Sendable, Identifiable {
     var displayName: String { name.isEmpty ? "Unnamed" : name }
     /// "Atlas (Coordinator)" for prompts and pickers.
     var nameAndRole: String { role.isEmpty ? displayName : "\(displayName) (\(role))" }
+    /// "SC" for Sam Chen; a name that starts with a Chinese character shows that character alone.
     var initials: String {
         let words = displayName.split(separator: " ")
+        if let first = displayName.first, first.isHan { return String(first) }
         return words.count > 1 ? words.prefix(2).compactMap(\.first).map(String.init).joined().uppercased()
             : String(displayName.prefix(1)).uppercased()
     }
@@ -1425,6 +1427,7 @@ struct WorkforceDoc: Hashable, Sendable {
         guard !needle.isEmpty else { return nil }
         return candidates.first { $0.id == needle }
             ?? candidates.first { $0.name.lowercased() == needle }
+            ?? candidates.first { $0.callNames.contains { $0.lowercased() == needle } }
             ?? candidates.first { $0.id.hasPrefix(needle) && needle.count >= 8 }
     }
 

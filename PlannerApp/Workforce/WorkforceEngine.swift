@@ -341,7 +341,11 @@ final class WorkforceEngine {
         var first = "You are \(member.displayName)"
         if !member.role.isEmpty { first += ", \(member.role)" }
         if !doc.companyName.isEmpty { first += " at \(doc.companyName)" }
-        parts.append(first + ".")
+        first += "."
+        if !member.formerly.isEmpty {
+            first += " You were called \(member.formerly.joined(separator: " and ")) before; where a text uses that name, it means you."
+        }
+        parts.append(first)
         let duties = member.responsibilities.trimmingCharacters(in: .whitespacesAndNewlines)
         if !duties.isEmpty { parts.append("## Your responsibilities\n\(duties)") }
         if !doc.mission.isEmpty { parts.append("Company mission: \(doc.mission)") }
@@ -396,7 +400,7 @@ final class WorkforceEngine {
         }
         var team = "## Your team\n"
         if let manager = doc.member(member.managerId) {
-            team += "You report to \(manager.nameAndRole)."
+            team += "You report to \(manager.isAgent ? WorkforceEngine.label(manager) : manager.nameAndRole)."
         } else {
             team += "You are at the top of the org chart."
         }
@@ -427,7 +431,8 @@ final class WorkforceEngine {
     /// "Nova (Researcher)", or "Sam [human] (Designer)".
     static func label(_ member: WFMember) -> String {
         let name = member.isAgent ? member.displayName : "\(member.displayName) [human]"
-        return member.role.isEmpty ? name : "\(name) (\(member.role))"
+        let about = [member.role, member.isAgent && !member.formerly.isEmpty ? "formerly \(member.formerly.joined(separator: ", "))" : ""].filter { !$0.isEmpty }
+        return about.isEmpty ? name : "\(name) (\(about.joined(separator: "; ")))"
     }
 
     func collaborationText(mode: WFMode, hasReports: Bool, team: WFTeam = WFTeam()) -> String {

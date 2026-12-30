@@ -50,13 +50,13 @@ extension WorkspaceChartView {
     static var humanWorkforce: WorkspaceChartView {
         WorkspaceChartView(fileName: "human-workforce.html", windowTitle: "Human Workforce Org Chart",
                            emptyTitle: "No org chart yet",
-                           emptyHint: "Vesta builds it from the HRMS every morning. Run ~/DigitalWorkforce/bin/hr-sync.sh to build it now.")
+                           emptyHint: "\(Workforce.shared.store.doc.shownName("Vesta")) builds it from the HRMS every morning. Run ~/DigitalWorkforce/bin/hr-sync.sh to build it now.")
     }
 
     static var trainers: WorkspaceChartView {
         WorkspaceChartView(fileName: "trainers.html", windowTitle: "Trainer Directory",
                            emptyTitle: "No trainer directory yet",
-                           emptyHint: "Vesta builds it from the LMS/TMS every morning. Run ~/DigitalWorkforce/bin/trainers-sync.sh to build it now.")
+                           emptyHint: "\(Workforce.shared.store.doc.shownName("Vesta")) builds it from the LMS/TMS every morning. Run ~/DigitalWorkforce/bin/trainers-sync.sh to build it now.")
     }
 }
 

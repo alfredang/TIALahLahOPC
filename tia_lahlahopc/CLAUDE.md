@@ -230,10 +230,13 @@ the workspace `memory/` folder.
   `FollowUpDigest`: Telegram if WhatsApp is not connected), `PowerSettings` (pmset wake schedule),
   `AppearanceController` (`appearanceMode`; ⇧⌘D toggle), `AgentRoster` (`~/.claude/agents`),
   `AgentChat` (`~/DigitalWorkforce/bin/chat-agent.py`).
-- Staff agents show as "Name ROLE" (Atlas CSO, Oracle CST, Nova CGO, Mercury SBD, Muse CMO, Sage CLO,
-  Sentinel QCD, Forge CTO, Ledger CFO, Helm PMO, Vesta CHRO): `AgentProfile.fullName` from
-  `AgentRoster.roleCodes`, display only. Lists stay named "Atlas" etc., because lists are matched to agents by
-  `displayName`; don't rename them.
+- Staff agents show as "Name ROLE" ("承宇 Chengyu CSO"): `AgentProfile.fullName` (end of `WorkforceMac.swift`) is the name of
+  the team member linked by `claudeAgent`, plus `AgentRoster.roleCodes`; display only. The agent files, `COMPANY.md`, report
+  file names and the planner lists keep the English names ("Atlas"), because lists are matched to agents by `displayName`
+  (the file's name); don't rename those.
+- **Chinese names (31 Dec 2026, owner's choice)**: the 17 agents of the live team have a name in Chinese characters and pinyin,
+  and their English name in `formerly` (spec section 51). To find an agent in code use `doc.resolve(_:among:)`, never `name ==`;
+  to show an agent named in an older text use `doc.shownName(_:)`. The starter teams, templates and samples keep English names.
 
 ## 4.8 to 4.10: independent of Hermes Agent, with its own jobs, teams and executions
 
