@@ -1595,6 +1595,45 @@ its loop's state in words: "Not started", "Agent is evaluating", "Plan waits for
   **Continue with my comment**, **Ask for a new plan** and **Goal reached**; **Try again**; **Stop the goal** in every
   state that is not ended; **Start again** when it is.
 - A run with the origin `goal` is an entry of CEO Update like any task, titled `Goal: <name>`.
+
+**The loop picture.** Under the box that adds a goal, a moving picture shows how agents reach a goal for the CEO. It has six
+stops. Each shows a face (the CEO's or the agent's), a title and one line:
+
+| Stop | Title | Who | Line |
+|---|---|---|---|
+| 0 | Goal | CEO | You set it |
+| 1 | Evaluate and plan | agent | Agent recommends actions |
+| 2 | Approve | CEO | You approve or change them |
+| 3 | Act | agent | Agent takes the actions |
+| 4 | Review | CEO | You review the results |
+| 5 | Goal reached | CEO | You close it |
+
+- Stops 1 to 4 are a ring: 1 → 2 → 3 → 4, and 4 → 1 with the words **Next actions** on it. 0 leads in to 1, and 4 leads out to 5.
+  The middle of the ring says who speaks, the round and their words.
+- **Example.** With no loop to follow, the picture plays an example (marked "Example") and starts again at its end. One beat takes
+  3.6 seconds: a dot runs along the line to the stop, the stop lights up and its words appear. The ten beats, as stop, round and words:
+  - 0, 1: `Open a second shop by June.`
+  - 1, 1: `I recommend: shortlist three sites, set a rent limit and plan the hiring.`
+  - 2, 1: `Approved. Keep the rent under $6,000.`
+  - 3, 1: `Done. Three sites are shortlisted, all under $6,000.`
+  - 4, 1: `Good work. Take site two, and plan the next actions.`
+  - 1, 2: `I recommend: book the fit-out for April and hire two people.`
+  - 2, 2: `Approved. Go ahead.`
+  - 3, 2: `Done. The fit-out is finished and two people are hired.`
+  - 4, 2: `The shop is ready to open. No more actions needed.`
+  - 5, 2: `Goal reached in two rounds.`
+- **Following a goal.** While a goal is open whose loop is not `stopped`, the picture shows that loop instead, with the goal's name,
+  and does not play the example. The stop is `evaluating` 1, `plan` 2, `acting` 3, `review` 4, `reached` 5, and `problem` the stop
+  of its `phase` (1 or 3), in red. The round is the number of `report` steps, plus one unless the state is `review` or `reached`;
+  never less than 1. A working stop has the dot running into it; a stop that waits for the CEO pulses. The words:
+  `evaluating` "I am evaluating the goal and writing a plan."; `plan` "My plan is ready. Approve it, or ask for changes.";
+  `acting` "I am taking the actions you approved."; `review` "My report is ready. Review it and give me the next actions.";
+  `problem` "I ran into a problem. Read it below, then try again."; `reached` "Goal reached."
+- **Pause** stops all movement and **Play** goes on. With the system's reduced motion setting the picture starts paused and nothing
+  slides or pulses. **Hide** folds the picture to one line with **Show**; the choice is kept on this device.
+- On a page that leaves it less than 760 wide, the way in is above the ring and the way out below it, so the words stay readable.
+- The picture only explains and shows. It starts no run and saves nothing in the team file.
+
 - The sidebar's CEO Goal row shows how many goals wait for the CEO (`plan`, `review` or `problem`).
 
 ### Test vectors
@@ -1613,6 +1652,9 @@ its loop's state in words: "Not started", "Agent is evaluating", "Plan waits for
 - With 15 steps the task has `(3 earlier steps left out)` and 12 blocks.
 - The boxes: `plan` marks the third; `problem` with phase `act` marks the fourth as failed; `reached` marks none as
   present and all five as done.
+- The loop picture: no loop and `stopped` give the example; `problem` with phase `act` gives stop 3, failed; `review` with one
+  report gives stop 4, round 1; `acting` with one report gives stop 3, round 2; `reached` with no report gives stop 5, round 1.
+  The example has ten beats, and each beat's stop follows the one before it on a line of the picture.
 - Two goals in `plan` and `review` and one in `acting` give the sidebar count 2.
 - Lists "Shop" (two tasks, one already in the project "Launch", and one appointment) and "shop" with no project named
   so: one project "Shop" is made, the task without a project gets it, the other keeps "Launch", the appointment has no
