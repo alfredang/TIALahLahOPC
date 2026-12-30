@@ -1667,8 +1667,14 @@ assistant keeps that app's own chat (its model menu, access and terminal view), 
   second colon; a link shows its words. A line may name several topics, and the sentence may be missing (`CEO: risk, schedule`):
   the report is then one entry with these topics. With any other word in the place of the topic the line is part of the report.
 - `CEO: none` is not an entry of CEO Update. It still goes to the phone when the job tells the phone. Beside other lines it does not count.
-- **Not twice.** The task of the next run lists the sentences the CEO got from this job in the last two days, and asks for them again only
-  when something changed. The same sentence (letters and digits, capitals aside) from the same job within two days is one entry, the first.
+- **Not twice.** The task of a run lists the sentences the CEO got in the last two days from this job and from every other job whose reports
+  show in CEO Update, the newest 40, and asks for them again only when something changed. The same sentence (letters and digits, capitals
+  aside) within two days is one entry, the first, whichever job says it.
+- **Weekdays.** The task of a run names today and the next ten Mondays, to check each weekday against. When a report is shown or sent, a weekday
+  that does not fit the date beside it is put right; the date stays. Read are `Mon 5 Jan`, `Monday, 5 January 2027`, `Mon, Jan 5` and `5 Jan (Mon)`,
+  short or in full, in capitals as here. Without a year it is the year that puts the date nearest to the run, and only within 100 days of it; a
+  written year counts when it is at most two years from the run's. Left alone: a date that does not exist, and words in double quotes,
+  where the report cites somebody.
 - **The title without a sentence** (older reports): the first point of the report's first list, without Markdown marks, list mark and
   sources in brackets, 140 characters at most, and "+2 more" when that list has two more points. Without a list it is the first line
   that is not a heading (`#`, all bold, or ending with a colon) and has a sentence. With none of them it is the name of the job.
@@ -1683,7 +1689,10 @@ assistant keeps that app's own chat (its model menu, access and terminal view), 
 ### Test vectors
 - `CEO: risk: The hall is not confirmed; call [the venue](https://example.com) today.`, `- **CEO: opportunity** — Quote GASCA_RFQ_1 is due on Friday.`,
   an empty line and the report are two entries, "The hall is not confirmed; call the venue today." (risk) and "Quote GASCA_RFQ_1 is due on Friday." (opportunity).
-- The same report two hours later adds no entry; with "due on Monday" it adds one.
+- The same report two hours later adds no entry, also from another job; with "due on Monday" it adds one.
+- In a report of 30 Dec 2026: `by Mon 5 Jan;` is shown as `by Tue 5 Jan;`, `Thu 22 Jan 2027` as `Fri 22 Jan 2027`, `Monday, 5 January` as
+  `Tuesday, 5 January`, `Mon, Jan 5` as `Tue, Jan 5` and `5 Jan (Mon)` as `5 Jan (Tue)`. Unchanged: `Mon 4 Jan`, `Wed 22 Apr` (too far away),
+  `Mon 31 Feb`, `Mon 5 Jan 2014`, and `They wrote "Mon 5 Jan".`
 - `Checks done.`, `**New since the 12:00 run**`, `1. **The [hall](https://example.com/a) is not confirmed.** ([Gmail](https://example.com/#all/1))`, `   - Asked twice.`,
   `2. **An invoice is late.**`, `**Still open:**`, `- One more.` has the title "The hall is not confirmed." and "+1 more".
 - `**CEO: Schedule, risk**`, an empty line, `Two classes clash.` has the topics risk and schedule and the text `Two classes clash.`

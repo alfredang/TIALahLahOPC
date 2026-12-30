@@ -56,7 +56,7 @@ extension WFLive {
 
     /// What a run of a job said to the CEO; empty when it had nothing to tell.
     static func said(_ run: WFRun) -> String {
-        let (points, text) = WFTopic.read(run.output)
+        let (points, text) = WFTopic.read(run.output, at: run.startedAt)
         return points?.isEmpty == true || text.hasPrefix("[SILENT]") || text.hasSuffix("[SILENT]") ? "" : text
     }
 

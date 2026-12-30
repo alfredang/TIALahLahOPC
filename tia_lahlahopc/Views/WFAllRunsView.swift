@@ -25,7 +25,7 @@ struct WFAllRunsView: View {
         let jobs = MacJobs.shared.jobs, doc = workforce.store.doc
         let agents = workforce.store.topLevelRuns.filter { MacJobs.isJob($0.origin) || $0.origin == "schedule" }.map { run in
             let name = run.origin == "schedule" ? doc.member(run.memberId)?.schedules.first { $0.id == run.job || (run.job == nil && $0.prompt == run.input) }?.name : jobs.first { MacJobs.belongs(run, to: $0) }?.name
-            let said = MacJobs.toSay(WFTopic.read(run.output).text)
+            let said = MacJobs.toSay(WFTopic.read(run.output, at: run.startedAt).text)
             return Row(id: run.id, workflow: name.flatMap { $0.isEmpty ? nil : $0 } ?? WFUpdate.short(run.input.replacingOccurrences(of: "Scheduled job: ", with: ""), 60),
                        who: doc.member(run.memberId)?.displayName ?? run.memberName, at: run.startedAt, ended: run.endedAt, status: run.status,
                        text: run.status == .failed ? (run.error.isEmpty ? "It did not finish." : run.error) : said)

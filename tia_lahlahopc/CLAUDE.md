@@ -71,7 +71,7 @@ the workspace `memory/` folder.
   use it, not `.font(.caption)`, in views the Mac compiles (it is the system font on iPhone).
   Buttons and switches: `llButton()`, `LLSegmented`. Icons: `swift scripts/icon/make_icon.swift`.
 - Bundle id `com.tertiaryinfotech.plannerapp` (same as iOS), team `GU9WTSTX9M`, macOS 14+.
-- Mac overrides `CURRENT_PROJECT_VERSION` (currently "109") and `MARKETING_VERSION` ("4.28.2")
+- Mac overrides `CURRENT_PROJECT_VERSION` (currently "110") and `MARKETING_VERSION` ("4.28.3")
   separately from the iOS base values.
 - SwiftTerm is pinned `exactVersion: 1.11.2` — 1.12+ needs the Xcode Metal toolchain. Don't bump.
 
@@ -421,6 +421,13 @@ Spec sections 25 to 28. Checks: `scripts/test-workforce.swift` (551) and the new
   Discord, Slack, Matrix, Mattermost and Signal as one shared bot each, paired with a code, handled by `AgentChannels`
   beside Telegram and WhatsApp. **Not tried against the live services yet**: only what they send was tested, from
   their documented shapes. Services that need a public webhook (LINE, Teams, Google Chat…) are listed as not possible.
+
+## 4.28.3: CEO Update without repeats across jobs, and the right weekday
+
+- `WFUpdate.toldBefore` takes what CEO Update shows (`MacJobs.updates`), so a job knows what the other jobs told the CEO in the last two days.
+  The key of a repeated sentence is the sentence alone. Two jobs that run at the same minute cannot know of each other.
+- `WFWeekday` (spec section 39) puts a weekday right that does not fit the date beside it, when a report is shown or sent
+  (`WFTopic.read(_:at:)`); the stored run keeps what the agent wrote. `WFWeekday.rule` gives every agent job today and the next ten Mondays.
 
 ## 4.28.2: the company profile file, and a connected connector card that can be pressed
 

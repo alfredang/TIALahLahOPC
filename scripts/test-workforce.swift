@@ -983,8 +983,23 @@ struct WorkforceTests {
             equal(things.map(\.title), ["The hall is not confirmed; call the venue today.", "Quote GASCA_RFQ_1 is due on Friday."], "39: an entry for each thing")
             check(things.map(\.id) == ["r1", "r1#2"] && things.allSatisfy { $0.runId == "r1" && $0.source == "Alerts" && $0.summary.isEmpty && $0.text.hasPrefix("**Report**") }, "39: each opens the whole report")
             several.endedAt = clockStart
-            check(WFUpdate.toldBefore([several], now: clockStart.addingTimeInterval(3_600)).hasSuffix("is today.\n- The hall is not confirmed; call the venue today.\n- Quote GASCA_RFQ_1 is due on Friday."), "39: the next run knows what was told")
-            check(WFUpdate.toldBefore([several], now: clockStart.addingTimeInterval(200_000)).isEmpty, "39: for two days")
+            check(WFUpdate.toldBefore(WFUpdate.all([several]), now: clockStart.addingTimeInterval(3_600)).hasSuffix("is today.\n- The hall is not confirmed; call the venue today.\n- Quote GASCA_RFQ_1 is due on Friday."), "39: the next run knows what was told")
+            check(WFUpdate.toldBefore(WFUpdate.all([several]), now: clockStart.addingTimeInterval(200_000)).isEmpty, "39: for two days")
+            var other = several
+            (other.id, other.memberId, other.input, other.endedAt) = ("r9", "m9", "Scheduled job: Morning Brief\n\nLook.", clockStart.addingTimeInterval(3_600))
+            equal(WFUpdate.all([other, several]).map(\.id), ["r1", "r1#2"], "39: another job does not tell it again")
+            // Weekdays, in a report of 30 Dec 2026.
+            let reportDay = Date(timeIntervalSince1970: 1_798_610_400)
+            for (said, right) in [("by Mon 5 Jan; send it", "by Tue 5 Jan; send it"), ("ends Thu 22 Jan 2027.", "ends Fri 22 Jan 2027."), ("Monday, 5 January", "Tuesday, 5 January"),
+                                  ("Mon, Jan 5", "Tue, Jan 5"), ("5 Jan (Mon)", "5 Jan (Tue)"), ("Mon 4 Jan", "Mon 4 Jan"), ("Wed 22 Apr", "Wed 22 Apr"), ("Mon 31 Feb", "Mon 31 Feb"),
+                                  ("Mon 5 Jan 2014", "Mon 5 Jan 2014"), ("They wrote \"Mon 5 Jan\".", "They wrote \"Mon 5 Jan\"."), ("\"Yes\", \u{201C}no\u{201D}: Mon 5 Jan and Thu 22 Jan", "\"Yes\", \u{201C}no\u{201D}: Tue 5 Jan and Fri 22 Jan"),
+                                  ("Tue 29 Dec, Wed 30 Dec 2026, Fri 1 Jan", "Tue 29 Dec, Wed 30 Dec 2026, Fri 1 Jan"), ("Sun 2\u{2013}3 Jan, Mon Jan 2027", "Sun 2\u{2013}3 Jan, Mon Jan 2027")] {
+                equal(WFWeekday.corrected(said, at: reportDay), right, "39: weekday, \(said)")
+            }
+            equal(WFTopic.read("CEO: risk: Send the list by Mon 5 Jan.\nDue Mon 5 Jan.", at: reportDay).points?.first?.text, "Send the list by Tue 5 Jan.", "39: the line has the right weekday")
+            var utc = Calendar(identifier: .gregorian); utc.timeZone = TimeZone(identifier: "UTC")!
+            check(WFWeekday.rule(reportDay, calendar: utc).hasPrefix("Today is Wednesday 30 Dec 2026. The next Mondays are 4 Jan, 11 Jan, 18 Jan, 25 Jan, 1 Feb, 8 Feb, 15 Feb, 22 Feb, 1 Mar, 8 Mar. "), "39: the calendar for the agent")
+            check(WFWeekday.rule(reportDay.addingTimeInterval(5 * 86_400), calendar: utc).contains("Today is Monday 4 Jan 2027. The next Mondays are 11 Jan,"), "39: on a Monday, the next one")
             var again = several, moved = several, later = several
             (again.id, again.endedAt) = ("r2", clockStart.addingTimeInterval(7_200))
             (moved.id, moved.output, moved.endedAt) = ("r3", "CEO: opportunity: Quote GASCA_RFQ_1 is due on Monday.\nx", clockStart.addingTimeInterval(9_000))

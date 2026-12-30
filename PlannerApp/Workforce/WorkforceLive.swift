@@ -91,11 +91,11 @@ struct WFUpdate: Identifiable, Equatable {
 
     /// The ends of the top-level runs, the newest first. A chat, a look back and a report with nothing to tell are left out.
     static func all(_ runs: [WFRun]) -> [WFUpdate] {
-        // The same sentence again from the same job within two days is told once: the first time.
+        // The same sentence again within two days is told once, whichever job says it: the first time.
         var shown: [String: Date] = [:]
         let told = runs.flatMap(entries).enumerated().sorted { $0.element.at != $1.element.at ? $0.element.at < $1.element.at : $0.offset < $1.offset }.map(\.element).filter { entry in
             guard entry.isPoint else { return true }
-            let key = "\(entry.memberId)|\(entry.source)|" + entry.title.lowercased().split { !$0.isLetter && !$0.isNumber }.joined(separator: " ")
+            let key = entry.title.lowercased().split { !$0.isLetter && !$0.isNumber }.joined(separator: " ")
             if let before = shown[key], entry.at.timeIntervalSince(before) < repeatAfter { return false }
             shown[key] = entry.at
             return true
@@ -113,7 +113,7 @@ struct WFUpdate: Identifiable, Equatable {
         guard run.parentRunId == nil, run.status != .running, !["chat", "review", WFOnboarding.origin].contains(run.origin) else { return [] }
         let failed = run.status == .failed
         let isReport = ["job", "jobnow", "schedule"].contains(run.origin)
-        let (points, said) = isReport ? WFTopic.read(run.output) : (nil, run.output.trimmingCharacters(in: .whitespacesAndNewlines))
+        let (points, said) = isReport ? WFTopic.read(run.output, at: run.startedAt) : (nil, run.output.trimmingCharacters(in: .whitespacesAndNewlines))
         // `CEO: none`: nothing in it is for the CEO. It stays with the job's executions.
         if !failed, points == [] { return [] }
         if !failed, said.isEmpty || said.hasPrefix("[SILENT]") || said.hasSuffix("[SILENT]") { return [] }
@@ -139,11 +139,12 @@ struct WFUpdate: Identifiable, Equatable {
         return [entry]
     }
 
-    /// What a job told the CEO in the last two days, for its next run: the agent gives a line again only when something changed (spec section 39).
-    static func toldBefore(_ runs: [WFRun], now: Date = Date()) -> String {
-        let told = all(runs).filter { !$0.failed && !$0.source.isEmpty && now.timeIntervalSince($0.at) < repeatAfter }.prefix(20)
+    /// What the jobs told the CEO in the last two days, for the next run of any of them: the agent gives a line again only when
+    /// something changed (spec section 39). `updates` is what CEO Update shows.
+    static func toldBefore(_ updates: [WFUpdate], now: Date = Date()) -> String {
+        let told = updates.filter { !$0.failed && !$0.source.isEmpty && now.timeIntervalSince($0.at) < repeatAfter }.prefix(40)
         guard !told.isEmpty else { return "" }
-        return "## What the CEO already has from this job\nGive none of these a `CEO:` line again, also not in other words, unless something about it changed or its deadline is today.\n"
+        return "## What the CEO already has, from this job and the others\nGive none of these a `CEO:` line again, also not in other words, unless something about it changed since or its deadline is today.\n"
             + told.map { "- \($0.title)" }.joined(separator: "\n")
     }
 
@@ -183,8 +184,9 @@ enum WFTopic: String, CaseIterable {
     static let rule = "Begin the report with what in it is for the CEO: one line for each thing, the most important first, five lines at most. A line is `CEO:`, one word, a colon and one plain sentence of at most 18 words that says who or what it is and what the CEO has to do. The word is opportunity (a lead, an enquiry, a quote or a sale), risk (a deadline, a complaint, money, security or something that went wrong) or schedule (an important or clashing appointment). For example: `CEO: risk: The hall is not confirmed for Friday; call the venue today.` Give a line only to what is new in this report or has become urgent since the last one, and that the CEO can act on now. So no line for what is still open from before, for what is settled, or for what waits for somebody else; those stay in the full report. When nothing is left, write the one line `CEO: none`. After these lines comes the full report. The app shows the lines in CEO Update and takes them off the report."
 
     /// The `CEO:` lines at the start of a report, and the report without them. Nil when there are none; empty for `CEO: none`.
-    static func read(_ report: String) -> (points: [Point]?, text: String) {
-        var rest = report.trimmingCharacters(in: .whitespacesAndNewlines)
+    /// With the time of the run, its weekdays are put right.
+    static func read(_ report: String, at: Date? = nil) -> (points: [Point]?, text: String) {
+        var rest = (at.map { WFWeekday.corrected(report, at: $0) } ?? report).trimmingCharacters(in: .whitespacesAndNewlines)
         var points: [Point]?
         while true {
             let end = rest.firstIndex(where: \.isNewline) ?? rest.endIndex
@@ -220,6 +222,62 @@ enum WFTopic: String, CaseIterable {
         if has("risk", "project update") { topics.append(.risk) }
         if has("morning brief", "daily brief") { topics.append(.schedule) }
         return topics
+    }
+}
+
+/// The weekdays of a report (spec section 39). A model knows the date from the mail and works out the weekday itself, at times for the wrong year.
+enum WFWeekday {
+    private static let days = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
+    private static let months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+    private static let utc: Calendar = { var calendar = Calendar(identifier: .gregorian); calendar.timeZone = TimeZone(identifier: "UTC")!; return calendar }()
+    /// `Mon 5 Jan 2027`, `Mon, Jan 5` and `5 Jan (Mon)`.
+    private static let pattern: NSRegularExpression = {
+        func day(_ n: Int) -> String { "(?<w\(n)>Mon(?:day)?|Tue(?:s(?:day)?)?|Wed(?:nesday)?|Thu(?:r(?:s(?:day)?)?)?|Fri(?:day)?|Sat(?:urday)?|Sun(?:day)?)" }
+        func month(_ n: Int) -> String { "(?<m\(n)>Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|June?|July?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)" }
+        func date(_ n: Int) -> String { "(?<d\(n)>[0-9]{1,2})(?:st|nd|rd|th)?" }
+        func year(_ n: Int) -> String { "(?:,? (?<y\(n)>20[0-9]{2}))?" }
+        return try! NSRegularExpression(pattern: "\\b\(day(1))[.,]? \\(?\(date(1)) \(month(1))\(year(1))\\b|\\b\(day(2))[.,]? \\(?\(month(2)) \(date(2))\(year(2))\\b|\\b\(date(3)) \(month(3))\(year(3)) \\(\(day(3))\\)")
+    }()
+
+    static func corrected(_ text: String, at: Date) -> String {
+        let whole = text as NSString, result = NSMutableString(string: text)
+        for match in pattern.matches(in: text, range: NSRange(location: 0, length: whole.length)).reversed() {
+            func part(_ name: String) -> (text: String, range: NSRange)? {
+                for n in 1...3 { let range = match.range(withName: "\(name)\(n)"); if range.location != NSNotFound { return (whole.substring(with: range), range) } }
+                return nil
+            }
+            guard let word = part("w"), let day = part("d").flatMap({ Int($0.text) }), let named = part("m"), let month = months.firstIndex(of: String(named.text.prefix(3))),
+                  let right = weekday(day: day, month: month + 1, year: part("y").flatMap { Int($0.text) }, at: at), !word.text.hasPrefix(right.prefix(3)),
+                  !isQuoted(whole, before: match.range.location) else { continue }
+            result.replaceCharacters(in: word.range, with: word.text.hasSuffix("day") ? right : String(right.prefix(3)))
+        }
+        return result as String
+    }
+
+    private static func weekday(day: Int, month: Int, year: Int?, at: Date) -> String? {
+        let now = utc.component(.year, from: at)
+        if let year, abs(year - now) > 2 { return nil }
+        let dates = (year.map { [$0] } ?? [now - 1, now, now + 1]).compactMap { year -> Date? in
+            let parts = DateComponents(year: year, month: month, day: day)
+            return utc.date(from: parts).flatMap { utc.component(.day, from: $0) == day && utc.component(.month, from: $0) == month ? $0 : nil }
+        }
+        guard let date = dates.min(by: { abs($0.timeIntervalSince(at)) < abs($1.timeIntervalSince(at)) }), year != nil || abs(date.timeIntervalSince(at)) <= 100 * 86_400 else { return nil }
+        return days[utc.component(.weekday, from: date) - 1]
+    }
+
+    /// Inside double quotes on its line: somebody else's words.
+    private static func isQuoted(_ text: NSString, before end: Int) -> Bool {
+        let line = text.substring(to: end).split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).last ?? ""
+        if let open = line.lastIndex(of: "\u{201C}"), !line[open...].contains("\u{201D}") { return true }
+        return line.filter { $0 == "\"" }.count % 2 == 1
+    }
+
+    /// What goes with a job's instructions.
+    static func rule(_ now: Date = Date(), calendar: Calendar = .current) -> String {
+        func said(_ date: Date) -> String { "\(calendar.component(.day, from: date)) \(months[calendar.component(.month, from: date) - 1])" }
+        let today = calendar.startOfDay(for: now), weekday = calendar.component(.weekday, from: today)
+        let mondays = (0..<10).compactMap { calendar.date(byAdding: .day, value: (15 - weekday) % 7 + 1 + $0 * 7, to: today) }.map(said)
+        return "Today is \(days[weekday - 1]) \(said(today)) \(calendar.component(.year, from: today)). The next Mondays are \(mondays.joined(separator: ", ")). Check the weekday of every date you write against them. When a mail or a page gives a weekday and a date that do not fit, say so and cite it in double quotes."
     }
 }
 
