@@ -988,3 +988,18 @@ extension WorkforceMacSupport {
     }
 }
 #endif
+
+@MainActor
+extension AgentProfile {
+    /// The name the team gives this agent ("承宇 Chengyu"), else its file's name.
+    var teamName: String {
+        Workforce.shared.store.doc.members.first { $0.claudeAgent == id }?.displayName ?? displayName
+    }
+
+    var teamInitials: String {
+        Workforce.shared.store.doc.members.first { $0.claudeAgent == id }?.initials ?? initials
+    }
+
+    /// "承宇 Chengyu CSO": the name the owner sees on charts, headers and in the sidebar.
+    var fullName: String { roleCode.map { "\(teamName) \($0)" } ?? teamName }
+}

@@ -265,12 +265,14 @@ final class AgentChannels {
     /// The agent a message is for, when it starts with a name ("Nova, …"), and the rest of it.
     static func addressed(_ text: String, to members: [WFMember]) -> (member: WFMember, text: String)? {
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        for member in members.sorted(by: { $0.displayName.count > $1.displayName.count }) {
+        // The name the agent has now wins over another agent's former name.
+        let names = members.flatMap { member in member.callNames.map { (member: member, name: $0, own: $0 == member.displayName) } }
+        for (member, name, _) in names.sorted(by: { ($0.own ? 1 : 0, $0.name.count) > ($1.own ? 1 : 0, $1.name.count) }) {
             let start = text.hasPrefix("@") ? text.dropFirst() : Substring(text)
-            guard let range = start.range(of: member.displayName, options: [.anchored, .caseInsensitive]) else { continue }
+            guard let range = start.range(of: name, options: [.anchored, .caseInsensitive]) else { continue }
             let rest = start[range.upperBound...]
             guard rest.first.map({ !$0.isLetter && !$0.isNumber && $0 != "'" && $0 != "’" }) ?? true else { continue }
-            return (member, rest.trimmingCharacters(in: CharacterSet(charactersIn: ":,-–. \n\t")))
+            return (member, rest.trimmingCharacters(in: CharacterSet(charactersIn: ":,-–. \n\t，：、。")))
         }
         return nil
     }
@@ -619,7 +621,7 @@ final class AgentChannels {
     func showSample() {
         let agents = workforce.store.doc.members.filter(\.isAgent)
         for (index, agent) in agents.prefix(2).enumerated() {
-            settings.telegram[agent.id] = Telegram(bot: "kaki_\(agent.displayName.lowercased())_bot", chatId: index == 0 ? 1 : nil, name: "Sam")
+            settings.telegram[agent.id] = Telegram(bot: "kaki_\((agent.callNames.last ?? "agent").lowercased())_bot", chatId: index == 0 ? 1 : nil, name: "Sam")
             bots[agent.id] = .on
         }
         if agents.count > 1 { newCode(agents[1].id) }

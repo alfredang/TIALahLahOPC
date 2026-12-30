@@ -129,7 +129,7 @@ struct UpdatesContentView: View {
             }
             HStack(spacing: 8) {
                 if !report.agent.isEmpty {
-                    Text(report.agent).font(.caption.weight(.medium)).foregroundStyle(Theme.accent)
+                    Text(Workforce.shared.store.doc.shownName(report.agent)).font(.caption.weight(.medium)).foregroundStyle(Theme.accent)
                 }
                 Text(report.modifiedAt.formatted(date: .omitted, time: .shortened))
                     .font(.caption).foregroundStyle(Theme.secondaryText)

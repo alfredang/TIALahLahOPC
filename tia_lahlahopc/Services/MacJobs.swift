@@ -437,7 +437,7 @@ final class MacJobs {
         let store = Workforce.shared.store
         var seen = Set<String>()
         store.update { doc in _ = doc.link([MacConnectors.connector(MacConnectors.google, "Google Workspace"), MacConnectors.connector(MacConnectors.github, "GitHub")], seen: &seen, restore: false, now: Date()) }
-        guard let atlas = store.doc.members.first(where: { $0.name == "Atlas" }) else { return .object(report) }
+        guard let atlas = store.doc.resolve("Atlas", among: store.doc.members) else { return .object(report) }
         let task = """
             This is a wiring test. Try each step once and go on when one is refused.
             1. Write a file \(open.path)/a.txt with the word yes.

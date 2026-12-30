@@ -688,7 +688,7 @@ struct MacRootView: View {
                     Text(agent.fullName).padding(.leading, Self.childGutter)
                 }
                 .tag(tag)
-                .accessibilityLabel("Chat with \(agent.displayName)")
+                .accessibilityLabel("Chat with \(agent.teamName)")
             }
         }
     }

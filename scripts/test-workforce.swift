@@ -2487,5 +2487,27 @@ struct WorkforceTests {
         check(doc.assignee(of: gone) == .none && doc.members(of: gone).count == 4, "project: a deleted team reads as no assignee")
         equal(WorkforceDoc.outsideProject(launch), "This task belongs to the project Launch. Give it to one of the project's members.", "project: the refusal")
         check(WFProject(name: "Plain").json.objectValue?["teamId"] == nil, "project: no assignee is left out of the file")
+
+        // Names in Chinese, and the names an agent had before (spec section 51).
+        var renamed = atlas
+        renamed.name = "承宇 Chengyu"
+        renamed.keepFormerName("Atlas")
+        equal(renamed.formerly, ["Atlas"], "names: the old name is kept")
+        renamed.keepFormerName("承宇 Chengyu")
+        equal(renamed.formerly, ["Atlas"], "names: its own name is never a former one")
+        equal(renamed.callNames, ["承宇 Chengyu", "承宇", "Chengyu", "Atlas"], "names: what it answers to")
+        equal(renamed.initials, "承", "names: a Chinese name shows its first character")
+        equal(muse.initials, "M", "names: other names keep their letters")
+        equal(WFMember(json: renamed.json).formerly, ["Atlas"], "names: saved in the team file")
+        check(atlas.json.objectValue?["formerly"] == nil, "names: no former name is left out of the file")
+        doc.members[doc.members.firstIndex { $0.id == atlas.id }!] = renamed
+        for text in ["承宇 Chengyu", "承宇", "chengyu", "ATLAS"] {
+            equal(doc.resolve(text, among: doc.members)?.id, atlas.id, "names: \(text) finds the agent")
+        }
+        equal(doc.shownName("Atlas"), "承宇 Chengyu", "names: an old name is shown as the new one")
+        equal(doc.shownName("Nobody"), "Nobody", "names: an unknown name stays")
+        var taker = WFMember(); taker.kind = .agent; taker.name = "Atlas"
+        doc.members.append(taker)
+        equal(doc.resolve("Atlas", among: doc.members)?.id, taker.id, "names: a name in use wins over a former one")
     }
 }

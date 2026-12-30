@@ -39,9 +39,8 @@ struct AgentProfile: Identifiable, Hashable {
     /// Role code shown after the name on charts and headers ("Atlas CSO"); staff only.
     var roleCode: String? { AgentRoster.roleCodes[id] }
 
-    /// "Atlas CSO": the name the owner sees. `displayName` stays the bare name, which is how
-    /// sidebar lists are matched to agents and how they're addressed in chat.
-    var fullName: String { roleCode.map { "\(displayName) \($0)" } ?? displayName }
+    // `fullName`, the name the owner sees, is in `WorkforceMac.swift`: it comes from the team.
+    // `displayName` stays the agent file's name, which is how sidebar lists are matched to agents.
 
     var initials: String {
         let words = displayName.split(separator: " ")

@@ -614,7 +614,7 @@ struct MacBrowserPanel: View {
                     Button { browser.open(report: report) } label: {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(report.displayTitle).font(.ll(.callout, .semibold))
-                            if let line = [report.agent, report.date].compactMap({ $0 }).joined(separator: " · ").nonEmpty {
+                            if let line = [report.agent.map(Workforce.shared.store.doc.shownName), report.date].compactMap({ $0 }).joined(separator: " · ").nonEmpty {
                                 Text(line).font(.ll(.caption)).foregroundStyle(Theme.secondaryText)
                             }
                             if let summary = report.summary {
