@@ -422,6 +422,12 @@ Spec sections 25 to 28. Checks: `scripts/test-workforce.swift` (551) and the new
   beside Telegram and WhatsApp. **Not tried against the live services yet**: only what they send was tested, from
   their documented shapes. Services that need a public webhook (LINE, Teams, Google Chat…) are listed as not possible.
 
+## 4.29.1: an agent reports every step
+
+Spec section 40. The step prompt (`WFWorkflow.prompt`) asks for every step, also one that needs no tool or goes together with another, and for
+what is still open before the final answer. Tried on Sonnet 5.5 with a made-up mailbox: all five steps reported in 6 of 6 runs, before in 0 of 6.
+The app still fills in nothing itself. Name a job's steps in a numbered list above its other sections: the first numbered list is the workflow.
+
 ## 4.29: chat with one agent or a team, cards with avatars, the AI assistant in the top bar
 
 Spec sections 44 and 38. Checks: `scripts/test-workforce.swift` (791). Seen on sample data only (the check copy);

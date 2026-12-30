@@ -1724,8 +1724,10 @@ Section 27 finds the steps. Two changes:
   The CEO follows this job as a workflow with these steps:
   1. <title>
   2. <title>
-  Call workflow_step with the number of a step when you begin it, together with your first tool call of that step when you can. That marks the step before it as done. Call it with the status skipped when a step is not needed, and with the status failed and a short note when a step could not be done; then go on as the instructions say. Use the numbers of this list. Say nothing about it in your answer.
+  Call workflow_step with the number of a step when you begin it, together with your first tool call of that step when you can. That marks the step before it as done. Report every step of the list. A step that needs no tool, such as reading what you were given here, or that you do together with another one, gets the status done. Call it with the status skipped when a step is not needed, and with the status failed and a short note when a step could not be done; then go on as the instructions say. Before your final answer, report every step that has no report yet, all in one turn. Never report as done what you did not do. Use the numbers of this list. Say nothing about it in your answer.
   ```
+- The prompt asks for a report of every step, because an agent leaves out a step that needs no tool or that it does together with another.
+  The app still never fills in a step itself: without a report it is Not reported.
 - `started` ends the step that was running as `done`. A number outside the list gets `There is no step <n>. This job has <count>
   steps.` as an error and changes nothing.
 - A report is a note of the run (`Step 2 started: <title>`), not a tool call. A model turn with nothing but reports does not

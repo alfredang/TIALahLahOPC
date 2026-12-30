@@ -614,6 +614,7 @@ struct WorkforceTests {
         let real = await engine.run(nova, input: "Scheduled job: X\n\n1. Read\n2. Write\n\n## Found\n1. Not a step", origin: "job", job: "j", workflow: "1. Read\n2. Write", collected: true)
         check(real.flow?.map(\.state) == [.done, .running] && real.flow?[1].note == "Halfway" && real.collected == true, "40: the run keeps what was reported")
         check(stepper.tools.contains("workflow_step") && stepper.system.contains("1. Read\n2. Write\nCall workflow_step"), "40: the tool and the prompt")
+        check(stepper.system.contains("Report every step of the list.") && stepper.system.contains("Before your final answer, report every step that has no report yet"), "40: every step is reported")
         check(stepper.wrong == "There is no step 9. This job has 2 steps.", "40: a wrong number: \(stepper.wrong)")
         check(real.steps.map(\.title) == ["Step 1 started: Read", "Step 2 started: Write"] && real.steps.allSatisfy { $0.kind == .note }, "40: a report is a note")
         let plain = await engine.run(nova, input: "1. Read\n2. Write", origin: "task")

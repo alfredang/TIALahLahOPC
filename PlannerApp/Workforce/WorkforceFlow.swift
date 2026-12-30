@@ -18,7 +18,7 @@ extension WFWorkflow {
             description: "Say which step of this job you are at, so that the CEO can follow it. The steps are listed in your instructions.",
             schema: WFToolSpec.object(["step": WFToolSpec.integer("The step's number, from 1 to \(count)."),
                                        "status": ["type": "string", "enum": ["started", "done", "skipped", "failed"],
-                                                  "description": "started: you begin it now (default); the step before it is then done. skipped: it is not needed. failed: it could not be done."],
+                                                  "description": "started: you begin it now (default); the step before it is then done. done: you did it, also when it needed no tool or went together with another step. skipped: it is not needed. failed: it could not be done."],
                                        "note": WFToolSpec.string("What came out of it, or why it was skipped or failed, in one sentence.")], required: ["step"]))
     }
 
@@ -27,7 +27,7 @@ extension WFWorkflow {
         ## The steps of this job
         The CEO follows this job as a workflow with these steps:
         \(flow.enumerated().map { "\($0.offset + 1). \($0.element.title)" }.joined(separator: "\n"))
-        Call workflow_step with the number of a step when you begin it, together with your first tool call of that step when you can. That marks the step before it as done. Call it with the status skipped when a step is not needed, and with the status failed and a short note when a step could not be done; then go on as the instructions say. Use the numbers of this list. Say nothing about it in your answer.
+        Call workflow_step with the number of a step when you begin it, together with your first tool call of that step when you can. That marks the step before it as done. Report every step of the list. A step that needs no tool, such as reading what you were given here, or that you do together with another one, gets the status done. Call it with the status skipped when a step is not needed, and with the status failed and a short note when a step could not be done; then go on as the instructions say. Before your final answer, report every step that has no report yet, all in one turn. Never report as done what you did not do. Use the numbers of this list. Say nothing about it in your answer.
         """
     }
 
