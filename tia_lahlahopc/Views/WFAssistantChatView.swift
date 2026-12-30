@@ -1,10 +1,32 @@
 import SwiftUI
 
-/// The AI assistant panel's chat with one of the company's agents: the same panel as LahLah OPC's
-/// (spec section 38). The rules are in the shared, tested `WFAssistant`; the turns stay on this Mac.
+/// Opens the assistant panel from a page: Chat on an agent's card or row, and on a team (spec section 44).
+@MainActor
+enum WFAssistantPanel {
+    static let choiceKey = "assistant.member", visibleKey = "hermesPanelVisible"
+    static let turnsKey = "assistant.turns", whoKey = "assistant.turnsOf"
+    /// An answer is being made in the panel's chat with an agent or a team.
+    static var busy = false
+
+    /// `choice` is an agent's id or `team:<team id>`. With someone else in the panel this starts a new chat.
+    static func open(_ choice: String) {
+        let defaults = UserDefaults.standard
+        let next = WFAssistant.opened(choice, from: defaults.string(forKey: choiceKey) ?? "", busy: busy)
+        if next.fresh {
+            defaults.removeObject(forKey: whoKey)
+            defaults.removeObject(forKey: turnsKey)
+            defaults.set(next.choice, forKey: choiceKey)
+        }
+        defaults.set(true, forKey: visibleKey)
+    }
+}
+
+/// The AI assistant panel's chat with one of the company's agents, or with a team: the same panel as LahLah
+/// OPC's (spec sections 38 and 44). The rules are in the shared, tested `WFAssistant`; the turns stay on this Mac.
 struct WFAssistantChatView: View {
     @Environment(Workforce.self) private var workforce
-    let member: WFMember
+    /// One agent, or a team whose lead answers.
+    let who: WFAssistant.Who
     /// Bumped by the header's New chat button.
     var fresh: Int
 
@@ -14,7 +36,10 @@ struct WFAssistantChatView: View {
     @State private var showingConsent = false
     @FocusState private var focused: Bool
 
-    private static let turnsKey = "assistant.turns", whoKey = "assistant.turnsOf"
+    private static let turnsKey = WFAssistantPanel.turnsKey, whoKey = WFAssistantPanel.whoKey
+
+    private var member: WFMember { who.member }
+    private var team: WFTeam? { if case .team(let team, _) = who { team } else { nil } }
 
     private var run: WFRun? { runID.flatMap { id in workforce.store.runs.first { $0.id == id } } }
 
@@ -39,6 +64,8 @@ struct WFAssistantChatView: View {
         .background(LL.panel)
         .sheet(isPresented: $showingConsent) { WFConsentSheet { send() } }
         .onAppear(perform: load)
+        .onDisappear { WFAssistantPanel.busy = false }
+        .onChange(of: runID) { WFAssistantPanel.busy = runID != nil }
         .onChange(of: fresh) { newChat() }
         // The run ended: its answer becomes a turn.
         .onChange(of: run?.status) { finish() }
@@ -47,7 +74,7 @@ struct WFAssistantChatView: View {
     private var empty: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text(WFAssistant.title).font(.ll(.title3, .bold)).foregroundStyle(LL.ink)
-            Text(WFAssistant.intro(member.name)).font(.ll(.body)).foregroundStyle(LL.muted).fixedSize(horizontal: false, vertical: true)
+            Text(team.map { WFAssistant.teamIntro($0.name, lead: member.name) } ?? WFAssistant.intro(member.name)).font(.ll(.body)).foregroundStyle(LL.muted).fixedSize(horizontal: false, vertical: true)
             ForEach(WFAssistant.starters, id: \.group) { group in
                 Text(group.group).font(.ll(size: 11, weight: .bold)).kerning(0.8).foregroundStyle(LL.muted).padding(.top, 8)
                 ForEach(group.lines, id: \.self) { line in
@@ -90,13 +117,14 @@ struct WFAssistantChatView: View {
 
     private var box: some View {
         HStack(alignment: .bottom, spacing: 8) {
-            TextField("Ask \(member.name). Enter sends, Shift+Enter makes a new line.", text: $text, axis: .vertical)
+            TextField(team.map { WFAssistant.teamHint($0.name) } ?? "Ask \(member.name). Enter sends, Shift+Enter makes a new line.", text: $text, axis: .vertical)
                 .textFieldStyle(.plain).font(.ll(.body)).lineLimit(1...6).focused($focused)
                 .padding(10)
                 .background(LL.card, in: RoundedRectangle(cornerRadius: 10))
                 .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(LL.hairlineStrong))
                 .onSubmit(send)
                 .accessibilityIdentifier("assistant.box")
+            WFVoiceButton { focused = true }
             Button(action: send) {
                 Image(systemName: "paperplane.fill").font(.system(size: 14)).foregroundStyle(.white)
                     .frame(width: 36, height: 36).background(canSend ? LL.ink : LL.muted.opacity(0.5), in: RoundedRectangle(cornerRadius: 10))
@@ -117,7 +145,8 @@ struct WFAssistantChatView: View {
         turns = WFAssistant.keep(turns + [WFAssistant.Turn(owner: true, text: typed)])
         text = ""
         save()
-        runID = workforce.engine.start(member, input: input, origin: WFAssistant.origin)
+        // A team: its lead's run, with the team and its structure (spec section 44).
+        runID = team.flatMap { workforce.engine.chat(input, with: $0) } ?? workforce.engine.start(member, input: input, origin: WFAssistant.origin)
     }
 
     private func finish() {
@@ -139,18 +168,46 @@ struct WFAssistantChatView: View {
     /// The chat is the present agent's: another agent starts a new one.
     private func load() {
         let defaults = UserDefaults.standard
-        if defaults.string(forKey: Self.whoKey) == member.id, let data = defaults.data(forKey: Self.turnsKey),
+        if defaults.string(forKey: Self.whoKey) == who.choice, let data = defaults.data(forKey: Self.turnsKey),
            let saved = try? JSONDecoder().decode([WFAssistant.Turn].self, from: data) { turns = saved } else { turns = []; save() }
         focused = true
     }
 
     private func save() {
-        UserDefaults.standard.set(member.id, forKey: Self.whoKey)
+        UserDefaults.standard.set(who.choice, forKey: Self.whoKey)
         UserDefaults.standard.set(try? JSONEncoder().encode(turns), forKey: Self.turnsKey)
     }
 
     /// Headings, lists, bold, code and links, with the line breaks kept.
     private static func rich(_ text: String) -> AttributedString {
         (try? AttributedString(markdown: text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(text)
+    }
+}
+
+/// The microphone of a chat box (spec section 44): LahLah Voice. `focus` puts the keyboard in the box, where
+/// LahLah Voice pastes the words; a second press ends the dictation. Nothing is sent by speaking.
+struct WFVoiceButton: View {
+    var size: CGFloat = 36
+    var focus: () -> Void
+    @ObservedObject private var voice = LahLahVoiceLink.shared
+
+    var body: some View {
+        let listening = voice.state == .listening
+        Button {
+            focus()
+            voice.toggleDictation()
+        } label: {
+            Image(systemName: listening ? "mic.fill" : voice.state == .working ? "ellipsis" : "mic")
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(listening ? Color(red: 0.1, green: 0.1, blue: 0.12) : LL.ink)
+                .frame(width: size, height: size)
+                .background(listening ? LL.ember : LL.card, in: RoundedRectangle(cornerRadius: 10))
+                .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(listening ? LL.ember : LL.hairlineStrong))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(!voice.isInstalled ? "Speak: get LahLah Voice" : listening ? "Listening. Click to finish; your words are typed in the box" : "Speak with LahLah Voice. Click, talk, click again.")
+        .accessibilityLabel("Speak")
+        .accessibilityIdentifier("chat.speak")
     }
 }

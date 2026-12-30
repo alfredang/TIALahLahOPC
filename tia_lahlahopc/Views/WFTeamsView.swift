@@ -40,6 +40,12 @@ struct WFTeamsView: View {
                 Text(kind(team)).font(.ll(size: 11, weight: .semibold)).foregroundStyle(LL.muted)
                     .padding(.horizontal, 8).padding(.vertical, 2).overlay(Capsule().strokeBorder(LL.hairlineStrong))
                 Spacer(minLength: 0)
+                // A team with a lead can be asked in the assistant panel (spec section 44).
+                if let lead = doc.chatLead(of: team) {
+                    Button { WFAssistantPanel.open(WFAssistant.choice(of: team)) } label: { Label("Chat", systemImage: "bubble.left") }
+                        .llButton().help("Ask the \(team.name) team. \(lead.name) answers.")
+                        .accessibilityIdentifier("team.chat.\(team.name)")
+                }
                 if team.kind == .own {
                     Button("Edit") { editing = doc.teams.first { $0.id == team.id } }.llButton()
                     Button("Delete") { deleting = team }.llButton()

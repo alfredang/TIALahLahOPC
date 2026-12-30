@@ -15,6 +15,8 @@ struct WFMembersView: View {
     @State private var naming: Naming?
     @State private var asksForStaff = false
     @State private var staffResult = ""
+    /// Cards or List, one choice for the Human and Agent pages, kept on this Mac (spec section 44).
+    @AppStorage("members.layout") private var layout = "cards"
 
     /// The group being named: a new one, or the one with `id`.
     private struct Naming: Equatable { var id: String?; var name = ""; var problem = "" }
@@ -72,6 +74,7 @@ struct WFMembersView: View {
 
     @ViewBuilder private var bar: some View {
         Group {
+            WFLayoutSwitch(layout: $layout)
             if kind == .agent, only == nil {
                 Menu("Add from…") {
                     Section("Templates") {
@@ -162,30 +165,150 @@ struct WFMembersView: View {
         return first + (reports == 0 ? "Their cards stay on the board without an assignee." : "Their \(reports) direct report\(reports == 1 ? "" : "s") move up to \(above).")
     }
 
-    private func rows(_ members: [WFMember]) -> some View {
-        LazyVStack(spacing: 0) {
-            ForEach(members) { member in
-                row(member)
-                if member.id != members.last?.id { Rectangle().fill(LL.hairline).frame(height: 1) }
+    /// One group's members: a grid of cards, three in a row, or a list.
+    @ViewBuilder private func rows(_ members: [WFMember]) -> some View {
+        if layout != "list" {
+            // Rows of three, so the cards of a row are one height whatever their pills and controls need.
+            Grid(alignment: .topLeading, horizontalSpacing: 10, verticalSpacing: 10) {
+                ForEach(Array(stride(from: 0, to: members.count, by: 3)), id: \.self) { start in
+                    GridRow {
+                        ForEach(0..<3, id: \.self) { offset in
+                            if start + offset < members.count { card(members[start + offset]) }
+                            else { Color.clear.frame(maxWidth: .infinity).frame(height: 1) }
+                        }
+                    }
+                }
+            }
+            .accessibilityIdentifier("workforce.members.cards")
+        } else {
+            LazyVStack(spacing: 0) {
+                ForEach(members) { member in
+                    row(member)
+                    if member.id != members.last?.id { Rectangle().fill(LL.hairline).frame(height: 1) }
+                }
+            }
+            .llRows()
+            .accessibilityIdentifier("workforce.members.list")
+        }
+    }
+
+    /// Coordinator, CEO, Active or Stopped, onboarding: the same on a card and a row.
+    @ViewBuilder private func marks(_ member: WFMember) -> some View {
+        if doc.coordinator?.id == member.id { LLTag("Coordinator") }
+        if doc.ceo?.id == member.id { LLTag("CEO") }
+        if member.isAgent {
+            WFStatusPill.status(member)
+            WFStatusPill.onboarding(workforce.onboarding(member))
+        }
+    }
+
+    /// Opens the assistant panel with this agent as the one who answers (spec section 44).
+    private func chat(_ member: WFMember) -> some View {
+        Button { WFAssistantPanel.open(member.id) } label: { Label("Chat", systemImage: "bubble.left") }
+            .llButton().controlSize(.small)
+            .disabled(!member.enabled)
+            .help(member.enabled ? "Chat with \(member.displayName) in the AI assistant" : "\(member.displayName) is stopped. Make it active to chat.")
+            .accessibilityIdentifier("workforce.member.chat.\(member.displayName)")
+    }
+
+    private func groupPicker(_ member: WFMember) -> some View {
+        Picker("Group of \(member.displayName)", selection: Binding(get: { doc.group(of: member)?.id ?? "" }, set: { store.setGroup($0.isEmpty ? nil : $0, for: member.id) })) {
+            Text("No group").tag("")
+            ForEach(groups) { Text($0.name).tag($0.id) }
+        }
+        .labelsHidden()
+        .controlSize(.small)
+        .help("Move to another group")
+    }
+
+    private func activeSwitch(_ member: WFMember) -> some View {
+        Toggle("\(member.displayName) active", isOn: Binding(get: { member.enabled }, set: { on in
+            var changed = member
+            changed.enabled = on
+            try? store.save(changed)
+        }))
+        .toggleStyle(.switch).controlSize(.small).tint(LL.ember).labelsHidden()
+    }
+
+    @ViewBuilder private func editButtons(_ member: WFMember) -> some View {
+        LLIconButton("pencil", "Edit \(member.displayName)") { editing = member }
+        LLIconButton("copy", "Duplicate \(member.displayName)") { try? store.save(member.duplicate()) }
+        LLDeleteButton(title: member.isAgent ? "Terminate" : "Delete", label: member.isAgent ? "Terminate \(member.displayName)" : "Delete \(member.displayName)") { deleting = member }
+    }
+
+    @ViewBuilder private func menu(_ member: WFMember) -> some View {
+        if member.isAgent {
+            Button("Chat") { WFAssistantPanel.open(member.id) }.disabled(!member.enabled)
+            Button(member.enabled ? "Stop" : "Make active") { var changed = member; changed.enabled.toggle(); try? store.save(changed) }
+            Button(member.onboardedAt == nil ? "Onboard" : "Onboard again") { workforce.engine.onboard(member) }.disabled(!member.enabled)
+            Button("Terminate…", role: .destructive) { deleting = member }
+            Divider()
+        }
+        if member.isAgent { Button("Make coordinator") { store.setMeta { $0.coordinatorId = member.id } } }
+    }
+
+    /// A member as a card: the avatar, the name and marks, the role, what an agent runs on, then the controls of a row.
+    private func card(_ member: WFMember) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Button { editing = member } label: {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(alignment: .top, spacing: 12) {
+                        WFAvatar(member: member, size: 56)
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(member.displayName).font(.ll(size: 15, weight: .semibold)).foregroundStyle(LL.ink).lineLimit(1)
+                            // Pills that do not fit one line go on a second one.
+                            ViewThatFits(in: .horizontal) {
+                                HStack(spacing: 6) { marks(member) }
+                                VStack(alignment: .leading, spacing: 4) { marks(member) }
+                            }
+                        }
+                        Spacer(minLength: 0)
+                    }
+                    .frame(minHeight: 56, alignment: .top)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(member.role.isEmpty ? "No role" : member.role).font(.ll(size: 13)).foregroundStyle(LL.ink)
+                            .lineLimit(2, reservesSpace: true).multilineTextAlignment(.leading)
+                        if member.isAgent { Text(member.modelLine).font(.ll(size: 12.5)).foregroundStyle(LL.muted).lineLimit(1) }
+                        Text(reportsTo(member)).font(.ll(size: 12.5)).foregroundStyle(LL.muted).lineLimit(1)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+                .opacity(member.enabled ? 1 : 0.5)
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("workforce.member.\(member.displayName)")
+            Spacer(minLength: 0)
+            Rectangle().fill(LL.hairline).frame(height: 1)
+            if member.isAgent || !groups.isEmpty {
+                HStack(spacing: 8) {
+                    if member.isAgent { chat(member) }
+                    Spacer(minLength: 0)
+                    if !groups.isEmpty { groupPicker(member).frame(maxWidth: 150) }
+                }
+            }
+            HStack(spacing: 4) {
+                activeSwitch(member)
+                Spacer(minLength: 0)
+                editButtons(member)
             }
         }
-        .llRows()
+        .padding(14)
+        .frame(minWidth: 180, maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(LL.panel, in: RoundedRectangle(cornerRadius: 12))
+        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(LL.hairline))
+        .contextMenu { menu(member) }
     }
 
     private func row(_ member: WFMember) -> some View {
         HStack(spacing: 8) {
             Button { editing = member } label: {
                 HStack(spacing: 10) {
-                    LLDisc(icon: kind == .agent ? "bot" : "user")
+                    WFAvatar(member: member, size: 32)
                     VStack(alignment: .leading, spacing: 1) {
                         HStack(spacing: 7) {
                             Text(member.displayName).font(.ll(size: 14, weight: .semibold)).foregroundStyle(LL.ink)
-                            if doc.coordinator?.id == member.id { LLTag("Coordinator") }
-                            if doc.ceo?.id == member.id { LLTag("CEO") }
-                            if member.isAgent {
-                                WFStatusPill.status(member)
-                                WFStatusPill.onboarding(workforce.onboarding(member))
-                            }
+                            marks(member)
                         }
                         Text(facts(member)).font(.ll(size: 12.5)).foregroundStyle(LL.muted).lineLimit(1)
                     }
@@ -196,45 +319,26 @@ struct WFMembersView: View {
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("workforce.member.\(member.displayName)")
-            if !groups.isEmpty {
-                Picker("Group of \(member.displayName)", selection: Binding(get: { doc.group(of: member)?.id ?? "" }, set: { store.setGroup($0.isEmpty ? nil : $0, for: member.id) })) {
-                    Text("No group").tag("")
-                    ForEach(groups) { Text($0.name).tag($0.id) }
-                }
-                .labelsHidden()
-                .controlSize(.small)
-                .frame(width: 130)
-                .help("Move to another group")
-            }
-            Toggle("\(member.displayName) active", isOn: Binding(get: { member.enabled }, set: { on in
-                var changed = member
-                changed.enabled = on
-                try? store.save(changed)
-            }))
-            .toggleStyle(.switch).controlSize(.small).tint(LL.ember).labelsHidden()
-            LLIconButton("pencil", "Edit \(member.displayName)") { editing = member }
-            LLIconButton("copy", "Duplicate \(member.displayName)") { try? store.save(member.duplicate()) }
-            LLDeleteButton(title: member.isAgent ? "Terminate" : "Delete", label: member.isAgent ? "Terminate \(member.displayName)" : "Delete \(member.displayName)") { deleting = member }
+            if member.isAgent { chat(member) }
+            if !groups.isEmpty { groupPicker(member).frame(width: 130) }
+            activeSwitch(member)
+            editButtons(member)
         }
         .padding(.leading, 12)
         .padding(.trailing, 10)
         .padding(.vertical, 8)
-        .contextMenu {
-            if member.isAgent {
-                Button(member.enabled ? "Stop" : "Make active") { var changed = member; changed.enabled.toggle(); try? store.save(changed) }
-                Button(member.onboardedAt == nil ? "Onboard" : "Onboard again") { workforce.engine.onboard(member) }.disabled(!member.enabled)
-                Button("Terminate…", role: .destructive) { deleting = member }
-                Divider()
-            }
-            if member.isAgent { Button("Make coordinator") { store.setMeta { $0.coordinatorId = member.id } } }
-        }
+        .contextMenu { menu(member) }
+    }
+
+    private func reportsTo(_ member: WFMember) -> String {
+        doc.member(member.managerId).map { "Reports to \($0.displayName)" } ?? "Top of the chart"
     }
 
     private func facts(_ member: WFMember) -> String {
         var parts = [member.role.isEmpty ? "No role" : member.role]
         if member.isAgent { parts.append(member.modelLine) }
         if !member.department.isEmpty { parts.append(member.department) }
-        parts.append(doc.member(member.managerId).map { "Reports to \($0.displayName)" } ?? "Top of the chart")
+        parts.append(reportsTo(member))
         return parts.joined(separator: "   ")
     }
 }

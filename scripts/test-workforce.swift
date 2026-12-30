@@ -808,6 +808,72 @@ struct WorkforceTests {
             check(WorkforceEngine.ownerOrigins.contains(WFAssistant.origin), "38: a chat is the owner's word")
         }
 
+        // Section 44: chat with one agent or with a team.
+        do {
+            let store = makeStore()
+            store.settings.agentsLearn = false
+            let model = store.doc.members.first { $0.isAgent }!.model
+            func one(_ id: String, _ kind: WFMemberKind = .agent, under manager: String? = "you") -> WFMember {
+                var new = person(id: id, kind: kind, name: id.capitalized, managerId: manager)
+                new.model = model
+                return new
+            }
+            store.update(meta: true) { doc in
+                doc.members = [one("you", .human, under: nil), one("atlas"), one("nova"), one("bea", .human), one("cal", .human)]
+                doc.coordinatorId = "atlas"
+                doc.mode = .hub
+                doc.teams = [WFTeamRecord(id: "marketing", name: "Marketing", memberIds: ["nova", "bea"]),
+                             WFTeamRecord(id: "baristas", name: "Baristas", memberIds: ["bea", "cal"]),
+                             WFTeamRecord(id: "board", name: "Board", memberIds: ["nova", "cal"], mode: .kanban)]
+            }
+            var doc = store.doc
+            doc.teams.removeAll { $0.id == "board" }
+            equal(doc.assistantMenu.agents, ["Atlas", "Nova"], "44: the menu lists the agents first, the coordinator first")
+            equal(doc.assistantMenu.teams, ["Team: Everyone", "Team: Marketing"], "44: then every team with a lead, a team of people only left out")
+            equal(doc.assistantTeams.map { doc.chatLead(of: $0)?.name ?? "" }, ["Atlas", "Nova"], "44: each with its lead")
+            equal(WFAssistant.teamsHeading, "Teams", "44: the heading")
+
+            let marketing = doc.assistant("team:marketing")
+            equal(marketing, .team(doc.team("marketing"), lead: doc.member("nova")!), "44: team:marketing reads back as the team Marketing")
+            equal(marketing?.choice, "team:marketing", "44: and is remembered the same way")
+            equal(doc.assistant("team:gone"), .agent(doc.member("atlas")!), "44: a team that is gone reads back as the coordinator")
+            equal(doc.assistant("x-gone"), .agent(doc.member("atlas")!), "44: an agent that is gone reads back as the coordinator")
+            equal(doc.assistant("team:baristas"), .agent(doc.member("atlas")!), "44: a team without a lead is not a choice")
+            equal(doc.assistant("nova")?.choice, "nova", "44: an agent is remembered by its id")
+            equal(doc.assistant(WFAssistant.choice(of: doc.everyone))?.member.name, "Atlas", "44: Everyone is the whole team, led by the coordinator")
+            equal(WFAssistant.choice(of: doc.everyone), "team:", "44: Everyone's choice")
+            check(WorkforceDoc().assistant("team:") == nil, "44: no agent, no one to chat with")
+            equal(WFAssistant.teamIntro("Marketing", lead: "Nova"), "Ask the Marketing team. Nova answers and can hand parts to the team.", "44: the empty chat of a team")
+            equal(WFAssistant.teamHint("Marketing"), "Ask the Marketing team.", "44: the box's hint")
+
+            let http = FakeHTTP()
+            let engine = WorkforceEngine(store: store, http: http)
+            http.handler = { _, _ in chat("Here.") }
+            func finished(_ id: String?) async -> WFRun? {
+                while store.runs.first(where: { $0.id == id })?.status ?? .running == .running { try? await Task.sleep(for: .milliseconds(10)) }
+                return store.runs.first { $0.id == id }
+            }
+            let before = store.runs.count
+            let hub = await finished(engine.chat("What is the plan?", with: store.doc.team("marketing")))
+            equal(store.runs.count, before + 1, "44: a message to a team is one run")
+            check(hub?.memberId == "nova" && hub?.origin == "chat", "44: of the team's lead, with the origin chat")
+            check(hub?.teamId == "marketing" && hub?.mode == "hub", "44: with the team and the structure hub")
+            let told = http.body(0)["messages"].arrayValue?[0]["content"].stringValue ?? ""
+            check(told.contains("This task is for the Marketing team: Nova, Bea [human]. Nova leads it."), "44: the lead is told who is on the team, as in a task")
+            let kanban = await finished(engine.chat("And the board?", with: store.doc.team("board")))
+            check(kanban?.memberId == "nova" && kanban?.mode == "hub" && kanban?.teamId == "board", "44: a Kanban team is asked as hub and spoke")
+            check(store.doc.cards.isEmpty, "44: and no card is made")
+            check(engine.chat("Hello", with: store.doc.team("baristas")) == nil, "44: a team without a lead starts nothing")
+
+            let turns = [WFAssistant.Turn(owner: true, text: "Hi"), WFAssistant.Turn(owner: false, text: "Hello.")]
+            let pressed = WFAssistant.opened("nova", from: "atlas", busy: false)
+            check(pressed.choice == "nova" && (pressed.fresh ? [] : turns).isEmpty, "44: Chat on Nova's card opens the panel on Nova with an empty chat")
+            let same = WFAssistant.opened("atlas", from: "atlas", busy: false)
+            check(same.choice == "atlas" && !same.fresh, "44: Chat on the agent the panel is with keeps the chat")
+            let busy = WFAssistant.opened("nova", from: "atlas", busy: true)
+            check(busy.choice == "atlas" && !busy.fresh, "44: while an answer is being made the press only opens the panel")
+        }
+
         // Section 36: a goal that runs as a loop.
         do {
             let day = at("2026-12-29T00:00:00Z")

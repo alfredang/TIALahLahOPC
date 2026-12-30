@@ -88,6 +88,7 @@ struct MacAgentChatView: View {
                     .focused($composerFocused)
                     .accessibilityLabel("Message \(agent.displayName)")
                     .accessibilityIdentifier("agentChat.composer")
+                WFVoiceButton(size: 32) { composerFocused = true }
                 Button { send() } label: {
                     Image(systemName: "arrow.up.circle.fill").font(.title)
                 }

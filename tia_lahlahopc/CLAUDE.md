@@ -71,7 +71,7 @@ the workspace `memory/` folder.
   use it, not `.font(.caption)`, in views the Mac compiles (it is the system font on iPhone).
   Buttons and switches: `llButton()`, `LLSegmented`. Icons: `swift scripts/icon/make_icon.swift`.
 - Bundle id `com.tertiaryinfotech.plannerapp` (same as iOS), team `GU9WTSTX9M`, macOS 14+.
-- Mac overrides `CURRENT_PROJECT_VERSION` (currently "110") and `MARKETING_VERSION` ("4.28.3")
+- Mac overrides `CURRENT_PROJECT_VERSION` (currently "111") and `MARKETING_VERSION` ("4.29")
   separately from the iOS base values.
 - SwiftTerm is pinned `exactVersion: 1.11.2` — 1.12+ needs the Xcode Metal toolchain. Don't bump.
 
@@ -421,6 +421,35 @@ Spec sections 25 to 28. Checks: `scripts/test-workforce.swift` (551) and the new
   Discord, Slack, Matrix, Mattermost and Signal as one shared bot each, paired with a code, handled by `AgentChannels`
   beside Telegram and WhatsApp. **Not tried against the live services yet**: only what they send was tested, from
   their documented shapes. Services that need a public webhook (LINE, Teams, Google Chat…) are listed as not possible.
+
+## 4.29: chat with one agent or a team, cards with avatars, the AI assistant in the top bar
+
+Spec sections 44 and 38. Checks: `scripts/test-workforce.swift` (791). Seen on sample data only (the check copy);
+**no chat was sent to a model, no Chat button was pressed in the running app, and LahLah Voice was not started**.
+
+- **Human and Agent are cards** (`Views/WFMembersView.swift`): `WFLayoutSwitch`, Cards first, kept in `members.layout` (one
+  choice for both pages; `-members.layout list` for a picture). A card has the avatar at 56 points, the name, the marks, the
+  role, what an agent runs on, then the controls of a row. A list row starts with the avatar at 32 points. The cards are a
+  `Grid` in rows of three, not `WFLayoutSwitch.threeCards`: a `LazyVGrid` leaves the cards of one row at different heights
+  when the pills wrap (they do with the panel open).
+- **Chat** on an agent's card and row, and on each team with a lead on the Teams page, calls `WFAssistantPanel.open`
+  (`Views/WFAssistantChatView.swift`): it opens the panel and sets `assistant.member` to the agent's id or `team:<team id>`
+  (Everyone is `team:`). With someone else in the panel the saved turns are dropped, so it is a new chat. A stopped agent's
+  button is off. While a company agent's answer is being made (`WFAssistantPanel.busy`) the press only opens the panel; a
+  running Codex or Claude Code chat does not hold it back, as in the menu.
+- **The panel's menu** (`whoMenu`) lists, after the agents, the section Teams with `Team: <name>` for every team with a
+  lead. A message to a team is `WorkforceEngine.chat(_:with:)`: one run of the lead with the origin `chat`, the team and
+  its structure; a Kanban team is asked as hub and makes no card. The rules are `WFAssistant.Who`, `WorkforceDoc.assistant(_:)`
+  and `assistantTeams` in `PlannerApp/Workforce/WorkforceAssistant.swift`, pure and tested.
+- **Changed:** a remembered `assistant.member` that is gone now reads as the coordinator (the spec). Before, it read as
+  Codex or Claude Code. Empty still means a general assistant.
+- **Speaking:** `WFVoiceButton` (the LahLah Voice microphone) is in the box of the company agent's chat and of the staff
+  chat (`Views/MacAgentChatView.swift`); `PanelChatView` had its own. It puts the keyboard in the box and calls
+  `LahLahVoiceLink.toggleDictation()`; without LahLah Voice that opens its page. Checked only that a focused SwiftUI
+  `TextField` has an editable field editor that answers `paste:` and passes inserted text to its binding.
+- **The top bar has an "AI assistant" button at its right** (`AssistantBarButton` in `Views/LahLahStyle.swift`, commit
+  0bd78c7). It opens and closes the side panel, as the strip at the window's edge and ⌥⌘T do.
+- Pictures: `-hermesPanelVisible YES -assistant.member team:` shows the panel with Everyone chosen.
 
 ## 4.28.3: CEO Update without repeats across jobs, and the right weekday
 

@@ -87,7 +87,8 @@ final class HomeNavigationTests: XCTestCase {
         go(app, "Company", "Calendar")
         XCTAssertTrue(app.navigationBars["Schedule"].waitForExistence(timeout: 5))
         shoot("schedule")
-        go(app, "Schedules", "Scheduled jobs")
+        // Schedules has one page since the Calendar moved to Company, so it shows no bar of pages.
+        go(app, "Schedules")
         XCTAssertTrue(app.navigationBars["Scheduled jobs"].waitForExistence(timeout: 5))
         go(app, "Project", "Projects")
         XCTAssertTrue(app.navigationBars["Projects"].waitForExistence(timeout: 5))

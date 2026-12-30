@@ -1877,3 +1877,43 @@ A profile moves between two installations of LahLah OPC, on any platform, as one
   `revenueModel` of 2 000 characters.
 - A team file whose company is `{ name: "Drama Mama", mission: "Micro dramas.", revenueModel: "Ads and brand deals." }`
   imports as that profile.
+
+## 44. Chat with one agent or with a team, and the Human and Agent pages as cards
+
+The CEO talks to a particular agent, or to a team, from where that agent or team is listed. The chat is the AI
+assistant's panel (section 38); this section adds who it can be with, the ways to open it, and speaking into its box.
+
+- **Cards and List.** The Human and Agent pages have the switch **Cards** | **List** (section 35), and open on Cards.
+  The choice is remembered on the device (`members.layout`), one choice for both pages. A card shows the member's
+  avatar (section 22) at 56 points, the name, the marks of the list (Coordinator, CEO, Active or Stopped, onboarding),
+  the role, and for an agent what it runs on; under them the same controls as a list row. A list row starts with the
+  member's avatar at 32 points. Groups stay: each group is its own grid or list under its heading.
+- **Chat with an agent.** An agent's card and its list row have the button **Chat**. A press opens the panel with that
+  agent as the one who answers. If the panel was with someone else, this starts a new chat, as a change in the panel's
+  menu does. A stopped agent's button is off. While an answer is still being made the press only opens the panel.
+- **Chat with a team.** Each team on the Teams page (section 18) has **Chat** too, Everyone included: that is the whole
+  team. The panel's menu lists the agents first, then, under the heading **Teams**, every team that has a lead, as
+  `Team: <name>`. A message to a team is one run of the team's lead with the origin `chat`, the team and the team's
+  structure, so the lead can hand parts to the team's members as in a task (section 18). A Kanban team is asked as hub
+  and spoke, because a chat has no card. A team without a lead (a team of people only) has no Chat button and is not
+  in the menu.
+- The choice is remembered on the device as the agent's id, or `team:<team id>`. One that is gone falls back to the
+  coordinator. With a team chosen the empty chat says "Ask the <team name> team. <lead> answers and can hand parts to
+  the team." and the box's hint is "Ask the <team name> team."
+- **Speaking.** Every chat box (the panel, and any other chat with an agent the app has) has a microphone button; a
+  press puts the keyboard in the box. In the native Mac app it is LahLah Voice: the press starts dictation, a second
+  press ends it and the words are typed into the box; without LahLah Voice installed the press opens its page. In
+  LahLah OPC the press shows, under the box, how to speak: on a Mac "Hold Fn and speak with LahLah Voice. Your words
+  are typed here.", on Windows "Hold Alt+1 and speak with LahLah Voice, or press Windows + H for Windows voice typing.
+  Your words are typed here.", each followed by the link **Get LahLah Voice**; a second press hides it. Nothing is
+  sent by speaking: the CEO still presses Send.
+- Everyone's team id is empty, so the whole team is remembered as `team:`.
+
+### Test vectors
+- With agents Atlas (coordinator) and Nova, and the teams Everyone (lead Atlas), Marketing (lead Nova) and Baristas
+  (people only): the menu is Atlas, Nova, then Teams: `Team: Everyone`, `Team: Marketing`.
+- The remembered choice `team:marketing` reads back as the team Marketing; `team:gone` and `x-gone` read back as the
+  agent Atlas.
+- A message to Marketing (hub and spoke) starts one run of Nova with the origin `chat`, the team Marketing and the
+  structure hub; to a Kanban team it starts the lead's run with the structure hub and makes no card.
+- Chat on Nova's card with the panel on Atlas and two turns: the panel opens on Nova with an empty chat.

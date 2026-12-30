@@ -1,6 +1,6 @@
 import Foundation
 
-/// The AI assistant panel's chat with one of the company's own agents (spec section 38).
+/// The AI assistant panel's chat with one of the company's own agents, or with a team (spec sections 38 and 44).
 /// Pure: the view only draws, sends and keeps the turns on the device.
 enum WFAssistant {
     static let origin = "chat"
@@ -37,10 +37,85 @@ enum WFAssistant {
     }
 }
 
+// MARK: One agent or a team (spec section 44)
+
+extension WFAssistant {
+    /// Who the panel is with: one agent, or a team whose lead answers.
+    enum Who: Equatable, Sendable {
+        case agent(WFMember)
+        case team(WFTeam, lead: WFMember)
+
+        /// The agent whose run a message starts.
+        var member: WFMember {
+            switch self {
+            case .agent(let member): member
+            case .team(_, let lead): lead
+            }
+        }
+
+        /// What the device remembers: the agent's id, or `team:<team id>`.
+        var choice: String {
+            switch self {
+            case .agent(let member): member.id
+            case .team(let team, _): WFAssistant.choice(of: team)
+            }
+        }
+    }
+
+    static let teamPrefix = "team:", teamsHeading = "Teams"
+    static func choice(of team: WFTeam) -> String { teamPrefix + team.id }
+    static func teamLabel(_ name: String) -> String { "Team: \(name)" }
+    static func teamIntro(_ team: String, lead: String) -> String { "Ask the \(team) team. \(lead) answers and can hand parts to the team." }
+    static func teamHint(_ team: String) -> String { "Ask the \(team) team." }
+
+    /// The structure a chat with this team runs in. A Kanban team is asked as hub and spoke: a chat has no card.
+    static func mode(of team: WFTeam) -> WFMode { team.mode == .kanban ? .hub : team.mode }
+
+    /// A press on Chat: who the panel is with afterwards, and whether that is a new chat. While an answer is
+    /// being made the press changes nothing.
+    static func opened(_ wanted: String, from current: String, busy: Bool) -> (choice: String, fresh: Bool) {
+        busy || wanted == current ? (current, false) : (wanted, true)
+    }
+}
+
 extension WorkforceDoc {
     /// Who can answer in the panel: the active agents, the coordinator first.
     var assistants: [WFMember] {
         let lead = coordinator?.id
         return members.filter { $0.isAgent && $0.enabled }.sorted { ($0.id == lead ? 0 : 1) < ($1.id == lead ? 0 : 1) }
+    }
+
+    /// The active agent that leads this team, if it has one. A team of people only has none.
+    func chatLead(of team: WFTeam) -> WFMember? {
+        member(team.leadId).flatMap { $0.isAgent && $0.enabled ? $0 : nil }
+    }
+
+    /// The teams the panel's menu lists after the agents: every team with a lead.
+    var assistantTeams: [WFTeam] { allTeams.filter { chatLead(of: $0) != nil } }
+
+    /// The panel's menu: the agents, then the teams.
+    var assistantMenu: (agents: [String], teams: [String]) {
+        (assistants.map(\.name), assistantTeams.map { WFAssistant.teamLabel($0.name) })
+    }
+
+    /// A remembered choice read back. One that is gone is the coordinator; nil only without an active agent.
+    func assistant(_ choice: String) -> WFAssistant.Who? {
+        if choice.hasPrefix(WFAssistant.teamPrefix) {
+            let id = String(choice.dropFirst(WFAssistant.teamPrefix.count))
+            if let team = allTeams.first(where: { $0.id == id }), let lead = chatLead(of: team) { return .team(team, lead: lead) }
+        } else if let agent = assistants.first(where: { $0.id == choice }) {
+            return .agent(agent)
+        }
+        return assistants.first.map(WFAssistant.Who.agent)
+    }
+}
+
+extension WorkforceEngine {
+    /// A message to a team: one run of the team's lead, with the team and its structure, as a task given to
+    /// the team starts. Nil when the team has no lead.
+    @discardableResult
+    func chat(_ input: String, with team: WFTeam) -> String? {
+        guard let lead = store.doc.chatLead(of: team) else { return nil }
+        return start(lead, input: input, origin: WFAssistant.origin, team: team.storedID, mode: WFAssistant.mode(of: team))
     }
 }

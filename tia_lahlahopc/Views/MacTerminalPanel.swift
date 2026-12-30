@@ -250,13 +250,16 @@ struct MacTerminalPanel: View {
     @ObservedObject private var claudeChat = PanelChat.claude
     @ObservedObject private var codexChat = PanelChat.codex
     @AppStorage(AgentPanelTabs.terminalViewKey) private var terminalView = false
-    /// The company agent chosen in the menu, by id; empty when Codex or Claude Code answers.
-    @AppStorage("assistant.member") private var memberID = ""
+    /// The company agent chosen in the menu, by id, or `team:<team id>` (spec section 44); empty when Codex or
+    /// Claude Code answers.
+    @AppStorage(WFAssistantPanel.choiceKey) private var memberID = ""
     @State private var freshChat = 0
     /// The panel sits outside the pages' environment.
     private var workforce: Workforce { Workforce.shared }
 
-    private var member: WFMember? { memberID.isEmpty ? nil : workforce.store.doc.assistants.first { $0.id == memberID } }
+    /// A choice that is gone falls back to the coordinator.
+    private var who: WFAssistant.Who? { memberID.isEmpty ? nil : workforce.store.doc.assistant(memberID) }
+    private var member: WFMember? { who?.member }
 
     private var processExited: Bool { tabs.currentTerminal?.exited ?? false }
 
@@ -268,8 +271,8 @@ struct MacTerminalPanel: View {
         VStack(spacing: 0) {
             header
             LL.hairline.frame(height: 1)
-            if let member {
-                WFAssistantChatView(member: member, fresh: freshChat).id(member.id).environment(Workforce.shared)
+            if let who {
+                WFAssistantChatView(who: who, fresh: freshChat).id(who.choice).environment(Workforce.shared)
             } else if chatShown {
                 PanelChatView(chat: PanelChat.of(tabs.selectedTerminal))
                     .id(tabs.selectedTerminal)
@@ -363,11 +366,14 @@ struct MacTerminalPanel: View {
     }
 
     private static func label(_ agent: WFMember) -> String { agent.role.isEmpty ? agent.name : agent.name + ", " + agent.role }
+    private static func label(_ who: WFAssistant.Who) -> String {
+        if case .team(let team, _) = who { WFAssistant.teamLabel(team.name) } else { label(who.member) }
+    }
 
     /// Who answers, as in LahLah OPC's panel: the two general assistants, then the company's active agents.
     private var whoMenu: some View {
         let busy = member == nil && chatShown && (tabs.selectedTerminal == .codex ? codexChat : claudeChat).running
-        let agents = workforce.store.doc.assistants
+        let agents = workforce.store.doc.assistants, teams = workforce.store.doc.assistantTeams
         return Menu {
             ForEach([TerminalAgent.codex, .claude]) { general in
                 Button { memberID = ""; tabs.selectTerminal(general); terminalAgentRaw = general.rawValue } label: {
@@ -378,12 +384,21 @@ struct MacTerminalPanel: View {
             if !agents.isEmpty { Divider() }
             ForEach(agents) { agent in
                 Button { memberID = agent.id } label: {
-                    Label(Self.label(agent), systemImage: member?.id == agent.id ? "checkmark" : "person")
+                    Label(Self.label(agent), systemImage: who == .agent(agent) ? "checkmark" : "person")
+                }
+            }
+            if !teams.isEmpty {
+                Section(WFAssistant.teamsHeading) {
+                    ForEach(teams) { team in
+                        Button { memberID = WFAssistant.choice(of: team) } label: {
+                            Label(WFAssistant.teamLabel(team.name), systemImage: who?.choice == WFAssistant.choice(of: team) ? "checkmark" : "person.3")
+                        }
+                    }
                 }
             }
         } label: {
             HStack(spacing: 6) {
-                Text(member.map(Self.label) ?? tabs.selectedTerminal.title)
+                Text(who.map(Self.label) ?? tabs.selectedTerminal.title)
                     .font(.ll(size: 12.5, weight: .medium)).foregroundStyle(LL.ink).lineLimit(1)
                 Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold)).foregroundStyle(LL.muted)
             }
@@ -393,7 +408,7 @@ struct MacTerminalPanel: View {
             .contentShape(Rectangle())
         }
         .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-        .help("Who answers: Codex, Claude Code or one of your agents")
+        .help("Who answers: Codex, Claude Code, one of your agents or a team")
         .accessibilityIdentifier("assistant.who")
     }
 
