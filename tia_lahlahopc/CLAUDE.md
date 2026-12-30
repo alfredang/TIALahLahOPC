@@ -426,7 +426,13 @@ Spec sections 25 to 28. Checks: `scripts/test-workforce.swift` (551) and the new
   beside Telegram and WhatsApp. **Not tried against the live services yet**: only what they send was tested, from
   their documented shapes. Services that need a public webhook (LINE, Teams, Google Chat…) are listed as not possible.
 
-## Settings in tabs and choosing the AI (spec section 50)
+## 4.32: Settings in tabs, ontology in plain text, agents' former names, the goal picture, CEO Update for the iPhone
+
+Checks: `scripts/test-workforce.swift` (859), `scripts/test-self-update.swift`. A version that waits is announced as "New version …
+is available. Restart to update." (spec 45), and Settings ▸ About then has a dot. Agents' former names: spec 51. The picture of the
+loop on CEO Goal: `Views/WFGoalPictureView.swift`, spec 36.
+
+### Settings in tabs and choosing the AI (spec section 50)
 
 - `Views/MacAIModels.swift` is the page: what new agents run on, eight choices, connect, choose a model. The rules are pure and tested in
   `WorkforceProviders.swift` (`WFAIChoice`, `WFAISetup`); `Views/SubscriptionStatus.swift` asks `claude` and `codex` whether they are signed in.
@@ -436,6 +442,39 @@ Spec sections 25 to 28. Checks: `scripts/test-workforce.swift` (551) and the new
 - `codex` is now called "OpenAI subscription" (it was "ChatGPT subscription").
 - Pictures: `-debugSidebar settings -debugSettingsTab General` (AI models, Agents, General, Data, About). For the connected state, set `HOME` to a
   test folder with a stand-in `.local/bin/claude` that prints `{"loggedIn":true,"subscriptionType":"max"}`.
+
+### Ontology in plain text, default pages, onboarding as a built-in workflow
+
+Spec sections 26, 29, 39 and 47. Checks: `scripts/test-workforce.swift` (814).
+
+- **Pages are plain text**: the first line says what the page holds, a line in capitals is a heading (`WFOntology.isHeading`).
+  Files for assistants are `INDEX.txt` and one `.txt` a page; `HermesBridge.writeOntology` removes the `.md` files of before.
+- **Onboarding gives every page whole** (`WFOnboarding.pagesLimit`: only above 400 000 characters in all, each gets an equal share).
+- **Default pages** (`WFOntology.defaults`, `defaultsLeft`): ten, listed under the real pages of `WFOntologyView`. A default is
+  not in the team file until it is saved (`draft`), so agents are never told about a page with only headings.
+- **Agent onboarding** has the tag Built in, its status and last executions in the list, and its runs in Execution of all
+  workflows. The badge says Onboarded; the state in code is still `.confirmed`.
+- The phone app has the same badge, the status of the last onboarding in Workflows and the executions on the onboarding page.
+  It has no Company Ontology page.
+
+### What the agents told the CEO goes to the iPhone
+
+- `UpdatesSync.publishCEOPage` keeps one `AgentReport` row, `ceo-update.html`, with the lines of the last three days
+  (`WFCEOPage` in `WorkforceLive.swift`, spec section 49). No schema change. Only the Mac with `runsAgentsHere` writes it, and only
+  when a line changed. The iPhone's CEO Update shows it as Opportunities, Reminders and Alerts.
+
+## 4.31: the app updates itself from this Mac
+
+Spec section 45 (Native Mac app). Checks: `scripts/test-self-update.swift` (23; give it the installed app as its argument).
+
+- `build-dmg.sh` ends by putting the notarised app in `~/Library/Application Support/TIA LahLah OPC Updates/`. The installed app looks there
+  10 seconds after it starts and every 10 minutes, and installs what it finds when it is quit, or with **Restart to update**. So run
+  `build-dmg.sh` only for a build that is tested: it reaches the owner at the next quit. Nothing is published.
+- `Services/SelfUpdateFiles.swift` (pure, tested): which build is newer, the signature (the new app must meet the running app's own designated
+  requirement) and the swap of the two apps in one step. `Services/SelfUpdate.swift`: when to look and when to install. `Views/UpdatesSection.swift`: Settings ▸ Updates
+  and the button at the foot of the sidebar.
+- The app never restarts by itself, and the button asks first while a workflow runs. A new version needs a higher version, or the same version and a higher build.
+- Picture: `-debugUpdate 4.99`.
 
 ## 4.30: every workflow shows its status, its last executions and its times; related jobs are one workflow
 
@@ -487,12 +526,6 @@ Spec sections 44 and 38. Checks: `scripts/test-workforce.swift` (791). Seen on s
 - **The top bar has an "AI assistant" button at its right** (`AssistantBarButton` in `Views/LahLahStyle.swift`, commit
   0bd78c7). It opens and closes the side panel, as the strip at the window's edge and ⌥⌘T do.
 - Pictures: `-hermesPanelVisible YES -assistant.member team:` shows the panel with Everyone chosen.
-
-## Next version: what the agents told the CEO goes to the iPhone
-
-- `UpdatesSync.publishCEOPage` keeps one `AgentReport` row, `ceo-update.html`, with the lines of the last three days
-  (`WFCEOPage` in `WorkforceLive.swift`, spec section 49). No schema change. Only the Mac with `runsAgentsHere` writes it, and only
-  when a line changed. The iPhone's CEO Update shows it as Opportunities, Reminders and Alerts.
 
 ## 4.28.3: CEO Update without repeats across jobs, and the right weekday
 
@@ -759,17 +792,3 @@ Spec section 29. Checks: `scripts/test-workforce.swift` (565).
 - The sidebar has a **Workflows** part after Schedules; it holds Agentic workflows (the list of scheduled workflows; each
   opens to Workflow and Execution). Schedules keeps Appointments, Today, Calendar and Archive.
 - The phone app (4.3) has six tabs (Workflows after Schedules) and the same status and onboarding: see `PlannerApp/CLAUDE.md`.
-
-## Unreleased: ontology in plain text, default pages, onboarding as a built-in workflow
-
-Spec sections 26, 29, 39 and 47. Checks: `scripts/test-workforce.swift` (814).
-
-- **Pages are plain text**: the first line says what the page holds, a line in capitals is a heading (`WFOntology.isHeading`).
-  Files for assistants are `INDEX.txt` and one `.txt` a page; `HermesBridge.writeOntology` removes the `.md` files of before.
-- **Onboarding gives every page whole** (`WFOnboarding.pagesLimit`: only above 400 000 characters in all, each gets an equal share).
-- **Default pages** (`WFOntology.defaults`, `defaultsLeft`): ten, listed under the real pages of `WFOntologyView`. A default is
-  not in the team file until it is saved (`draft`), so agents are never told about a page with only headings.
-- **Agent onboarding** has the tag Built in, its status and last executions in the list, and its runs in Execution of all
-  workflows. The badge says Onboarded; the state in code is still `.confirmed`.
-- The phone app has the same badge, the status of the last onboarding in Workflows and the executions on the onboarding page.
-  It has no Company Ontology page.

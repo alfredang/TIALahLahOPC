@@ -226,15 +226,18 @@ final class PlannerMacAppDelegate: NSObject, NSApplicationDelegate {
     /// background jobs keep running; the Dock icon and the menu bar item reopen the window.
     /// Settings ▸ Run in background can switch that off.
     @objc func quit(_ event: NSAppleEventDescriptor, reply: NSAppleEventDescriptor) {
-        MainActor.assumeIsolated {
-            for window in NSApp.windows { for sheet in window.sheets { window.endSheet(sheet) } }
-            if let modal = NSApp.modalWindow { NSApp.stopModal(); modal.orderOut(nil) }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { NSApp.terminate(nil) }
-            // AppKit still says no while a SwiftUI sheet is up. Everything is saved as it changes, so leave anyway.
-            DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
-                NotificationCenter.default.post(name: NSApplication.willTerminateNotification, object: NSApp)
-                exit(0)
-            }
+        MainActor.assumeIsolated { Self.leave() }
+    }
+
+    /// Quits, also while a sheet is open. "Restart to update" uses it too.
+    @MainActor static func leave() {
+        for window in NSApp.windows { for sheet in window.sheets { window.endSheet(sheet) } }
+        if let modal = NSApp.modalWindow { NSApp.stopModal(); modal.orderOut(nil) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { NSApp.terminate(nil) }
+        // AppKit still says no while a SwiftUI sheet is up. Everything is saved as it changes, so leave anyway.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+            NotificationCenter.default.post(name: NSApplication.willTerminateNotification, object: NSApp)
+            exit(0)
         }
     }
 
@@ -247,7 +250,10 @@ final class PlannerMacAppDelegate: NSObject, NSApplicationDelegate {
             NSAppleEventManager.shared().setEventHandler(self, andSelector: #selector(self.quit(_:reply:)),
                                                          forEventClass: AEEventClass(kCoreEventClass), andEventID: AEEventID(kAEQuitApplication))
         }
-        MainActor.assumeIsolated { AppearanceController.shared.apply() }
+        MainActor.assumeIsolated {
+            AppearanceController.shared.apply()
+            SelfUpdate.shared.start()
+        }
         // Before the terminal panel starts Hermes, so its `-s planner-app` skill exists.
         HermesBridge.prepareWorkspace()
     }

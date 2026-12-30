@@ -65,7 +65,7 @@ struct MacSettingsPane: View {
                 case .agents: Form { agentsSection; safetySection; webhookSection; CompanySystemsSection(); terminalSection }
                 case .general: Form { appearanceSection; meSection; alertSection; whatsAppSection; startupSection }
                 case .data: Form { WFTeamFileSection(); backupSection; CalendarSyncSection(); maintenanceSection; morePagesSection }
-                case .about: Form { aboutSection }
+                case .about: Form { UpdatesSection(); aboutSection }
                 }
             }
             .formStyle(.llWide)
@@ -75,16 +75,17 @@ struct MacSettingsPane: View {
         .task { await MacSubscriptions.shared.check() }
     }
 
-    /// A tab with something to do has a dot: no AI that works yet.
+    /// A tab with something to do has a dot: no AI that works yet, or a new version.
     private var tabs: some View {
         HStack(spacing: 4) {
             ForEach(Tab.allCases, id: \.self) { item in
                 let on = item == tab, setup = WFAISetup(workforce.store)
-                let todo = item == .ai && !MacSubscriptions.shared.states.isEmpty && !setup.isReady(setup.inUse)
+                let update = item == .about && SelfUpdate.shared.hasNew
+                let todo = update || (item == .ai && !MacSubscriptions.shared.states.isEmpty && !setup.isReady(setup.inUse))
                 Button { tab = item; Tab.last = item } label: {
                     HStack(spacing: 6) {
                         Text(item.rawValue).font(.ll(size: 13.5, weight: .semibold)).foregroundStyle(on ? LL.ink : LL.muted)
-                        if todo { Circle().fill(LL.ember).frame(width: 7, height: 7).accessibilityLabel("not connected yet") }
+                        if todo { Circle().fill(LL.ember).frame(width: 7, height: 7).accessibilityLabel(update ? "a new version is available" : "not connected yet") }
                     }
                     .padding(.horizontal, 12).padding(.top, 6).padding(.bottom, 9)
                     .overlay(alignment: .bottom) { if on { Capsule().fill(LL.ember).frame(height: 2.5).padding(.horizontal, 10) } }
