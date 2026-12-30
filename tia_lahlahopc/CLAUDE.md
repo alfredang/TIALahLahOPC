@@ -278,6 +278,19 @@ the workspace `memory/` folder.
   not given (`--disallowedTools`), and sends every other call to the team bridge's `approve` tool
   (`--permission-prompt-tool`), which lets reads through and asks the owner for the rest. Full-access runs skip all of this,
   as before. Test: `-seedSampleData -workforceSelfTest <file> -connectorTest YES -claudeAccountTest YES`.
+- **The agent's own AI account first** (spec section 52, after 4.32): the rules are in `PlannerApp/Workforce/WorkforceAccounts.swift`
+  (`WFAccounts`: which door a connector uses, which tool names only read), with test vectors in `scripts/test-workforce.swift`.
+  `MacConnectors.account(_:for:)` decides per run: the app's own connection first (`ownConnected`: a program, the Google
+  sign-in, a stored key, a ready-made one that needs no key), else the account of the agent's plan. The engine asks it before
+  `reach` and passes entries `claude:<server>` or `chatgpt:<app id>` to the runner. The ChatGPT list comes from
+  `codex app-server` (`WFCommandLine.codexApps`, `app/list`), kept in memory; the first run that needs it waits for it.
+  Codex gets `apps._default.enabled=false` plus the given apps with `default_tools_approval_mode="writes"`: with
+  `approval_policy="never"` a read runs and a change is refused, which the step says (`Not done: Gmail, …`). So through
+  ChatGPT an agent only reads. A connector that only an account has is saved as `account:<name>` (`isAccountOnly` also
+  covers the earlier `mac://claude/<server>`). **The owner's Claude Code hooks stay on here** (the guards are hooks), unlike
+  LahLah OPC. Before this, a Codex run without full access could reach every app of the ChatGPT account; now only the given
+  ones. Live check, reads only: `-workforceSelfTest <file> -connectorTest YES -accountDoorTest YES -seedSampleData`.
+  The phone has no command line apps, so none of this runs there; it shows such a connector's card text only.
 - Blender is no longer a built-in program, and DeepWiki is in no sample or hint.
 
 ## Build / run / test

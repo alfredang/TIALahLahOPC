@@ -741,7 +741,7 @@ struct WFMemberEditor: View {
                 })) {
                     VStack(alignment: .leading) {
                         Text(connector.name)
-                        Text((connector.isClaude ? "From your Claude account, for agents on the Claude plan" : "MCP connector") + (connector.enabled ? "" : " (off)")).font(.ll(.caption)).foregroundStyle(Theme.secondaryText)
+                        Text((connector.isAccountOnly ? "From your Claude or ChatGPT account, for agents on that plan" : "MCP connector") + (connector.enabled ? "" : " (off)")).font(.ll(.caption)).foregroundStyle(Theme.secondaryText)
                     }
                 }
             }

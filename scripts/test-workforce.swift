@@ -1,7 +1,7 @@
 // Tests for the Workforce engine (docs/WORKFORCE-SPEC.md, section 10): schedules, the org chart,
 // the team file, iCloud merge, the model wire formats, the MCP client and the agent run loop,
 // against a scripted network. Nothing here calls a real provider.
-// Run: xcrun swiftc -D DEBUG -parse-as-library PlannerApp/Workforce/Workforce{JSON,Models,Schedule,Providers,MCP,Store,Engine,Roster,Live,Flow,Samples,Teams,Goals,Assistant}.swift scripts/test-workforce.swift -o /tmp/lahlah-workforce-tests && /tmp/lahlah-workforce-tests   (prints "OK: N checks passed")
+// Run: xcrun swiftc -D DEBUG -parse-as-library PlannerApp/Workforce/Workforce{JSON,Models,Schedule,Providers,MCP,Store,Engine,Roster,Live,Flow,Samples,Teams,Goals,Assistant,Accounts}.swift scripts/test-workforce.swift -o /tmp/lahlah-workforce-tests && /tmp/lahlah-workforce-tests   (prints "OK: N checks passed")
 import Foundation
 
 /// A network that answers from a script and remembers what it was sent.
@@ -2571,5 +2571,73 @@ struct WorkforceTests {
         var taker = WFMember(); taker.kind = .agent; taker.name = "Atlas"
         doc.members.append(taker)
         equal(doc.resolve("Atlas", among: doc.members)?.id, taker.id, "names: a name in use wins over a former one")
+
+        // An agent uses the connectors of its own AI account (spec section 52).
+        do {
+        let claudeList = WFAccounts.claude("""
+        Checking MCP server health...
+
+        claude.ai Gmail: https://gmail.mcp.claude.com/mcp - ✔ Connected
+        claude.ai Slack: https://mcp.slack.com/mcp - ! Needs authentication
+        claude.ai Microsoft 365: https://microsoft365.mcp.claude.com/mcp - ✔ Connected
+        plugin:github:github: https://api.githubcopilot.com/mcp/ (HTTP) - ✘ Failed to connect
+        notes: npx -y notes-mcp - ✔ Connected
+        """)
+        equal(claudeList.items.map(\.name), ["Gmail", "Microsoft 365"], "accounts: Claude's connected claude.ai connectors")
+        equal(claudeList.items.map(\.key), ["claude_ai_Gmail", "claude_ai_Microsoft_365"], "accounts: a server's key is its name as in a tool's name")
+        equal(claudeList.others.filter { $0 != "claude_ai_Gmail" && $0 != "claude_ai_Microsoft_365" }, ["claude_ai_Slack", "plugin_github_github", "notes"], "accounts: every other server is left out of a run")
+        let chatList = WFAccounts.chatGPT([
+            ["id": "connector_gmail1", "name": "Gmail", "isAccessible": true, "isEnabled": true],
+            ["id": "connector_cal", "name": "Google Calendar", "isAccessible": true, "isEnabled": false],
+            ["id": "connector_openai_pages", "name": "ChatGPT Space", "isAccessible": true],
+            ["id": "connector_notion", "name": "Notion", "isAccessible": false],
+            ["id": "bad id", "name": "Odd", "isAccessible": true],
+        ])
+        equal(chatList.items, [WFAccounts.Item(name: "Gmail", key: "connector_gmail1")], "accounts: ChatGPT's apps that are accessible and on, without its own")
+        equal(WFAccounts.nameKey("claude.ai Google Calendar"), WFAccounts.nameKey("google-calendar"), "accounts: the same connector under two names")
+        let both: [WFRunnerKind: WFAccounts.List] = [.claudeCode: claudeList, .codex: chatList]
+        var gmail = WFConnector(); gmail.name = "My mail"; gmail.url = "https://example.test/gmail"
+        equal(WFAccounts.door(gmail, ready: "Gmail", kind: .claudeCode, own: false, accounts: both), .account([claudeList.items[0]]), "accounts: an agent on Claude takes the Claude account's Gmail")
+        equal(WFAccounts.door(gmail, ready: "Gmail", kind: .codex, own: false, accounts: both), .account(chatList.items), "accounts: an agent on OpenAI takes the ChatGPT account's Gmail")
+        equal(WFAccounts.door(gmail, ready: "Gmail", kind: .api, own: false, accounts: both), .own, "accounts: an agent with an API key has no account")
+        for kind in WFRunnerKind.allCases {
+            equal(WFAccounts.door(gmail, ready: "Gmail", kind: kind, own: true, accounts: both), .own, "accounts: the owner's own sign-in comes first (\(kind.rawValue))")
+        }
+        var office = WFConnector(); office.name = "Microsoft 365"; office.url = WFAccounts.scheme + "Microsoft 365"
+        check(office.isAccountOnly && !gmail.isAccountOnly, "accounts: an address that starts with account: is an account's connector")
+        equal(WFAccounts.door(office, kind: .claudeCode, own: false, accounts: both), .account([claudeList.items[1]]), "accounts: one that only Claude has, for an agent on Claude")
+        equal(WFAccounts.door(office, kind: .codex, own: false, accounts: both), WFAccounts.Door.none, "accounts: one that only Claude has is not available on OpenAI")
+        equal(WFAccounts.door(office, kind: .api, own: false, accounts: both), WFAccounts.Door.none, "accounts: nor with an API key")
+        var earlier = WFConnector(); earlier.name = "Gmail"; earlier.url = WFConnector.claudeScheme + "claude_ai_Gmail"
+        equal(WFAccounts.door(earlier, kind: .claudeCode, own: false, accounts: both), .account([claudeList.items[0]]), "accounts: one read from Claude earlier is found by its server")
+        equal(WFAccounts.door(earlier, kind: .codex, own: false, accounts: both), .account(chatList.items), "accounts: and on OpenAI by its name")
+        var google = WFConnector(); google.name = "Google Workspace"; google.url = WFConnector.localScheme + "google_workspace"
+        equal(WFAccounts.door(google, kind: .claudeCode, own: false, accounts: both), .account([claudeList.items[0]]), "accounts: without the app's Google sign-in, the account's Gmail stands in")
+        equal(WFAccounts.door(google, kind: .claudeCode, own: true, accounts: both), .own, "accounts: the app's own Google sign-in stays first")
+        check(WFAccounts.ownConnection(gmail, stored: true, needsKey: true) && !WFAccounts.ownConnection(gmail, stored: false, needsKey: true)
+              && WFAccounts.ownConnection(gmail, stored: false, needsKey: false) && !WFAccounts.ownConnection(office, stored: true, needsKey: false), "accounts: what counts as the owner's own connection")
+        equal(WFAccounts.kinds(with: gmail, ready: "Gmail", accounts: both), [.claudeCode, .codex], "accounts: which accounts have a connector")
+        equal(WFAccounts.words([.claudeCode, .codex]), "your Claude and ChatGPT accounts", "accounts: both in words")
+        equal(WFAccounts.words([.codex]), "your ChatGPT account", "accounts: one in words")
+        equal(WFAccounts.only(both, connectors: [gmail], readyNames: ["Gmail"]).map(\.name), ["Microsoft 365"], "accounts: the ones only an account has")
+        equal(WFAccounts.only(both, connectors: [office], readyNames: ["Gmail"]).count, 0, "accounts: one already added is not offered again")
+        for name in ["list_labels", "search_threads", "get_thread", "list_drafts"] { check(WFAccounts.reads(name), "accounts: \(name) reads") }
+        for name in ["create_draft", "send_message", "delete_event", "label_thread", "get_and_delete", "foo"] { check(!WFAccounts.reads(name), "accounts: \(name) waits for a yes") }
+        check(WFAccounts.savedAnswer("/Users/me/.claude/projects/-tmp-run/abc/tool-results/a.json", home: "/Users/me"), "accounts: a saved answer may be read")
+        for file in ["/Users/me/.claude/settings.json", "/Users/me/.claude/projects/x/tool-results/../../.ssh/id_rsa", "/etc/passwd", "/Users/me/.claude/projects/x/tool-results/"] {
+            check(!WFAccounts.savedAnswer(file, home: "/Users/me"), "accounts: \(file) is refused")
+        }
+        equal(WFAccounts.codexArguments(apps: ["connector_gmail1"]), ["-c", "apps._default.enabled=false", "-c", "apps.connector_gmail1.enabled=true", "-c", #"apps.connector_gmail1.default_tools_approval_mode="writes""#], "accounts: only the given apps are on in Codex, and they may read")
+        equal(WFAccounts.codexArguments(apps: []), ["-c", "apps._default.enabled=false"], "accounts: no app is on when none was given")
+        equal(WFAccounts.claudeTitle("mcp__claude_ai_Gmail__list_labels", items: claudeList.items), "Gmail: list_labels", "accounts: a call through Claude as a step")
+        check(WFAccounts.claudeTitle("mcp__team__board_list", items: claudeList.items) == nil, "accounts: a team tool is no account call")
+        let readStep = WFAccounts.codexStep(#"{"type":"item.completed","item":{"type":"mcp_tool_call","server":"codex_apps","tool":"gmail.list_labels","arguments":{},"status":"completed"}}"#, items: chatList.items, app: "TIA LahLah OPC")
+        equal(readStep?.title, "Gmail: gmail.list_labels", "accounts: a call through ChatGPT as a step")
+        let refused = WFAccounts.codexStep(#"{"type":"item.completed","item":{"type":"mcp_tool_call","server":"codex_apps","tool":"gmail.create_draft","arguments":{"to":"a"},"status":"failed","error":{"message":"MCP tool call requires approval, but approval policy is never"}}}"#, items: chatList.items, app: "TIA LahLah OPC")
+        equal(refused?.title, "Not done: Gmail, gmail.create_draft", "accounts: a change through ChatGPT is not done")
+        check(refused?.detail.hasPrefix("Through your ChatGPT account an agent can only read from Gmail.") == true, "accounts: and the step says why")
+        check(WFAccounts.codexStep(#"{"type":"item.completed","item":{"type":"mcp_tool_call","server":"team","tool":"board_list"}}"#, items: chatList.items, app: "x") == nil, "accounts: a team tool in Codex is no account call")
+        check(WFAccounts.prompt(.codex, names: ["Gmail"]).contains("only read") && WFAccounts.prompt(.claudeCode, names: ["Gmail"]).contains("mcp__claude_ai_") && WFAccounts.prompt(.api, names: ["Gmail"]).isEmpty && WFAccounts.prompt(.codex, names: []).isEmpty, "accounts: what the agent is told")
+        }
     }
 }

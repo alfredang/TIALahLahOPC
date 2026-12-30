@@ -32,10 +32,14 @@ protocol WFLocalConnectors: AnyObject {
     func close(_ token: String)
     /// A remote connector whose calls this device carries itself, so that it can ask the owner before a change.
     func proxies(_ connector: WFConnector) -> Bool
+    /// The connectors of the member's own AI account that stand in for this one in a run on that subscription
+    /// (spec section 52). Nil is the app's own way. No entries: it cannot be used, and `problem` says why.
+    func account(_ connector: WFConnector, for member: WFMember) async -> (entries: [WFConnector], problem: String)?
 }
 
 extension WFLocalConnectors {
     func proxies(_ connector: WFConnector) -> Bool { false }
+    func account(_ connector: WFConnector, for member: WFMember) async -> (entries: [WFConnector], problem: String)? { nil }
 }
 
 enum WFWebhookSigner {
@@ -684,6 +688,9 @@ final class WorkforceEngine {
         defer { for token in opened { localConnectors?.close(token) } }
         /// Where a connector answers, and its token. One that runs on this device is opened first.
         func reach(_ connector: WFConnector) async throws -> (connector: WFConnector, token: String) {
+            if connector.isAccountOnly {
+                throw WFRunError.message("It is a connector of your Claude or ChatGPT account, so only an agent on that subscription, on the Mac, can use it.")
+            }
             guard connector.isLocal || localConnectors?.proxies(connector) == true else { return (connector, store.secrets.secret(WFSecretKey.connector(connector.id))) }
             guard let localConnectors else { throw WFRunError.message("\(connector.name) runs on the Mac. Start this task there.") }
             let ownLoop = externalRunners[member.runnerKind]?.canRun(member) != true
@@ -735,12 +742,23 @@ final class WorkforceEngine {
             if let external {
                 // The subscription app talks to the connectors itself; it gets this app's own tools through a local bridge.
                 var connectors: [(connector: WFConnector, token: String)] = []
+                // The connectors the agent reaches through its own Claude or ChatGPT account, by name (spec section 52).
+                var through: [String] = []
                 for connector in connectorIds.compactMap({ id in doc.connectors.first { $0.id == id && $0.enabled } }) {
+                    if let door = await localConnectors?.account(connector, for: member) {
+                        try Task.checkCancellation()
+                        if door.entries.isEmpty { note(.note, "Connector \"\(connector.name)\" is not available", door.problem) }
+                        connectors += door.entries.map { ($0, "") }
+                        through += door.entries.map(\.name)
+                        continue
+                    }
                     do { connectors.append(try await reach(connector)) } catch {
                         try Task.checkCancellation()
                         note(.note, "Connector \(connector.name) is not available", WorkforceEngine.text(of: error))
                     }
                 }
+                let told = WFAccounts.prompt(runner, names: through)
+                if !told.isEmpty { system += "\n\n" + told }
                 run.output = try await WorkforceEngine.$isReviewing.withValue(reviewing) {
                     try await external.run(member: member, system: system, input: input, tools: tools, connectors: connectors, callTool: callBuiltin) { title, detail in
                         note(.tool, title, detail)

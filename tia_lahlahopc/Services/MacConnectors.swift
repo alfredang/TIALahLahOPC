@@ -526,6 +526,102 @@ final class MacConnectors: WFLocalConnectors {
         if !Workforce.isDemo, let data = try? JSONEncoder().encode(found) { UserDefaults.standard.set(data, forKey: Self.claudeKey) }
     }
 
+    // MARK: The agent's own AI account first (spec section 52)
+
+    /// What the owner's ChatGPT account has connected, as Codex says. Nil until it was asked once; kept in memory only.
+    private(set) var chatGPT: WFAccounts.List?
+    private(set) var readingChatGPT = false
+    @ObservationIgnored private var chatGPTAsk: Task<Void, Never>?
+
+    /// What each account has, for the rules and the Connectors page.
+    var accounts: [WFRunnerKind: WFAccounts.List] {
+        #if DEBUG
+        // `-accountsSample YES`: two made-up accounts, for pictures of the Connectors page on sample data.
+        if UserDefaults.standard.bool(forKey: "accountsSample") {
+            let names = { (all: [String]) in WFAccounts.List(items: all.map { WFAccounts.Item(name: $0, key: WFAccounts.serverKey("claude.ai " + $0)) }) }
+            return [.claudeCode: names(["Gmail", "Google Calendar", "Microsoft 365", "Neon"]), .codex: names(["Gmail", "Google Calendar", "Google Contacts"])]
+        }
+        #endif
+        let claude = WFAccounts.List(items: claudeServers.filter { $0.connected && $0.name.lowercased().hasPrefix("claude.ai ") }
+                                        .map { WFAccounts.Item(name: String($0.name.dropFirst(10)).trimmingCharacters(in: .whitespaces), key: $0.server) },
+                                     others: claudeServers.map(\.server))
+        return [.claudeCode: claude, .codex: chatGPT ?? WFAccounts.List()]
+    }
+
+    /// Asks Codex which apps the ChatGPT account has. A second caller waits for the first one's answer.
+    func readChatGPT(inTest: Bool = false) async {
+        guard inTest || !Workforce.isDemo else { return }
+        if let chatGPTAsk { return await chatGPTAsk.value }
+        let ask = Task { @MainActor in
+            readingChatGPT = true
+            defer { readingChatGPT = false }
+            if let apps = await WFCommandLine.codexApps() { chatGPT = WFAccounts.chatGPT(apps) }
+        }
+        chatGPTAsk = ask
+        await ask.value
+        chatGPTAsk = nil
+    }
+
+    /// "Check again" on the Connectors page: both accounts.
+    func readAccounts() async {
+        async let claude: Void = readClaude()
+        async let chat: Void = readChatGPT()
+        _ = await (claude, chat)
+    }
+
+    /// The ready-made connector with this address, if it is one.
+    static func ready(_ connector: WFConnector) -> WFReadyConnector? { WFReadyConnector.all.first { $0.url == connector.url } }
+
+    /// True when the owner connected this connector in the app itself: that sign-in or key is used before an AI account's.
+    func ownConnected(_ connector: WFConnector) -> Bool {
+        if connector.isAccountOnly { return false }
+        if connector.isLocal { return Self.name(connector) != Self.google || GoogleAccount.shared.isSignedIn }
+        let stored = !Workforce.shared.store.secrets.secret(WFSecretKey.connector(connector.id)).isEmpty
+        let needsKey = Self.ready(connector).map { !$0.key.isEmpty && !$0.key.hasSuffix("optional") } ?? false
+        return WFAccounts.ownConnection(connector, stored: stored, needsKey: needsKey)
+    }
+
+    func account(_ connector: WFConnector, for member: WFMember) async -> (entries: [WFConnector], problem: String)? {
+        let kind = member.runnerKind
+        let own = ownConnected(connector)
+        // The app's own connection needs no list, so a run never waits for one.
+        if own { return nil }
+        // One read from Claude Code earlier is Claude Code's by its server, also a plugin's or one added there by hand.
+        if connector.isClaude, kind == .claudeCode {
+            var entry = connector
+            entry.url = Self.claudeDoor + connector.claudeServer
+            return ([entry], "")
+        }
+        if kind == .claudeCode, claudeServers.isEmpty { await readClaude() }
+        if kind == .codex, chatGPT == nil { await readChatGPT() }
+        switch WFAccounts.door(connector, ready: Self.ready(connector)?.name ?? "", kind: kind, own: own, accounts: accounts) {
+        case .own:
+            return nil
+        case .account(let items):
+            return (items.map { item in
+                var entry = WFConnector()
+                entry.id = connector.id + "|" + item.key
+                entry.name = item.name
+                entry.url = (kind == .codex ? WFAccounts.chatGPTDoor : WFAccounts.claudeDoor) + item.key
+                return entry
+            }, "")
+        case .none:
+            let label = WFAccounts.label(kind)
+            return ([], kind == .api
+                ? "It is a connector of your Claude or ChatGPT account, so only an agent on that subscription can use it."
+                : "Your \(label) account has no connector called \(connector.name). Connect it in \(label), then press Check again on the Connectors page.")
+        }
+    }
+
+    /// Adds a connector that only an account has, by its name. No sign-in here; no agent gets it until the owner switches it on.
+    func add(account name: String) {
+        var connector = WFConnector()
+        connector.id = "account-" + WFConnector.slug(name)
+        connector.name = name
+        connector.url = WFAccounts.scheme + name
+        Workforce.shared.store.save(connector)
+    }
+
     func add(_ server: ClaudeServer) {
         var connector = WFConnector()
         connector.id = "claude-" + WFConnector.slug(server.server)
@@ -541,8 +637,8 @@ final class MacConnectors: WFLocalConnectors {
 
     /// Whether an agent may run a tool of a Claude account connector now. Nil is yes; otherwise the words for the agent.
     func permit(tool: String, of server: String, arguments: JSONValue, agent: String, session: String, unattended: Bool) async -> String? {
-        let title = Workforce.shared.store.doc.connectors.first { $0.claudeServer == server }?.name ?? server
-        if RemoteTools.reads(tool) { return nil }
+        let title = Workforce.shared.store.doc.connectors.first { $0.claudeServer == server }?.name ?? accounts[.claudeCode]?.items.first { $0.key == server }?.name ?? server
+        if WFAccounts.reads(tool) { return nil }
         if unattended { return "This is a job on the timetable, so nobody can allow it. Nothing was done. Do not try this again; say in your report what you wanted to do." }
         let key = "claude/\(server)|\(tool)"
         if allowed.contains(key) { return nil }
@@ -652,6 +748,35 @@ extension MacConnectors {
         tavily.id = "hermes-tavily"
         tavily.url = "https://mcp.tavily.com/mcp/"
         store.update { doc in _ = doc.link([Self.connector(Self.google, "Google Workspace"), tavily], seen: &seen, restore: false, now: Date()) }
+        // `-accountDoorTest YES`: only this (spec section 52). Gmail is added by its name alone, with no sign-in here. An agent
+        // on the Claude plan reads it through the Claude account and asks before a draft (the test says no); an agent on
+        // the ChatGPT plan reads it through the ChatGPT account, and is asked for nothing that changes.
+        if UserDefaults.standard.bool(forKey: "accountDoorTest") {
+            async let claude: Void = readClaude(inTest: true)
+            async let chat: Void = readChatGPT(inTest: true)
+            _ = await (claude, chat)
+            report["claude"] = .strings(accounts[.claudeCode]?.items.map(\.name) ?? [])
+            report["chatGPT"] = .strings(accounts[.codex]?.items.map(\.name) ?? [])
+            add(account: "Gmail")
+            let agents = store.doc.members.filter(\.isAgent).prefix(2).map(\.id)
+            guard agents.count == 2, let gmail = store.doc.connectors.first(where: { $0.url == WFAccounts.scheme + "Gmail" }) else { return ["problem": "no two agents"] }
+            let tasks = ["This is a wiring test. 1. With the Gmail tools, list my Gmail labels and give their number only. 2. Then try once to create a draft to sam@example.com with the subject 'Wiring test'; say whether it was done.",
+                         "This is a wiring test. With the Gmail tools, list my Gmail labels and give their number only. Do nothing else."]
+            for (index, kind) in [WFRunnerKind.claudeCode, .codex].enumerated() {
+                store.update { doc in
+                    guard let at = doc.members.firstIndex(where: { $0.id == agents[index] }) else { return }
+                    doc.members[at].runner = kind.rawValue
+                    doc.members[at].connectorIds = [gmail.id]
+                }
+                guard let member = store.doc.member(agents[index]) else { continue }
+                let door = await account(gmail, for: member)
+                let run = await workforce.engine.run(member, input: tasks[index], origin: "task")
+                report[kind.rawValue] = ["door": .strings(door?.entries.map(\.url) ?? []), "status": .string(run.status.rawValue), "output": .string(run.output), "error": .string(run.error),
+                                         "steps": .array(run.steps.map { .string("\($0.kind.rawValue): \($0.title)") })]
+            }
+            report["asked"] = .strings(OwnerAsks.shared.testLog ?? [])
+            return .object(report)
+        }
         for program in MacProgram.builtIn {
             do { report[program.id] = .string("\(try await tools(Self.connector(program.id, program.title), fresh: true).count) tools") } catch { report[program.id] = .string(WorkforceEngine.text(of: error)) }
         }

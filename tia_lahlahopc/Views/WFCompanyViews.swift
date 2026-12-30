@@ -92,12 +92,25 @@ struct WFConnectorsView: View {
         let gitHubLink = connectors.first { $0.isLocal && MacConnectors.name($0) == MacConnectors.github }
         let systemsLink = connectors.first { $0.isLocal && MacConnectors.name($0) == CompanySystems.connector }
         let programs = connectors.filter { $0.isLocal && !$0.isClaude && ![MacConnectors.google, MacConnectors.github, CompanySystems.connector].contains(MacConnectors.name($0)) }
-        let claude = connectors.filter(\.isClaude)
-        let remote = connectors.filter { !$0.isLocal }
+        let claude = connectors.filter(\.isAccountOnly)
+        let remote = connectors.filter { !$0.isLocal && !$0.isAccountOnly }
+        // What the owner's Claude and ChatGPT accounts have connected (spec section 52).
+        let accounts = mac.accounts
+        let extras = WFAccounts.only(accounts, connectors: connectors, readyNames: ["GitHub", "Notion"] + WFReadyConnector.all.map(\.name))
         let showsGoogle = googleLink != nil || google.isSignedIn || google.signingIn
         // The same page as in LahLah OPC: what is connected, then what is ready to connect.
         WFPage(intro: "Services and programs your agents can use as tools. Switch them on per agent in the member editor. Anything that sends, changes or deletes waits for your yes, here or in the Telegram or WhatsApp chat the task came from.",
                add: "Add connector", id: "workforce.addConnector", action: { editing = WFConnector() }) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text("An agent on the Claude or ChatGPT plan uses the connectors of that account by itself: no sign-in here. To use another account for a connector, press Use another account on its card.")
+                    .font(.ll(size: 12.5)).foregroundStyle(LL.muted).fixedSize(horizontal: false, vertical: true)
+                Button(mac.readingClaude || mac.readingChatGPT ? "Checking…" : "Check again") { Task { await mac.readAccounts() } }
+                    .buttonStyle(.link).font(.ll(size: 12.5)).disabled(mac.readingClaude || mac.readingChatGPT)
+                    .help("Asks Claude Code and Codex which connectors your accounts have. It can take a minute.")
+                    .accessibilityIdentifier("workforce.checkAccounts")
+                Spacer(minLength: 0)
+            }
+            .accessibilityElement(children: .contain).accessibilityIdentifier("workforce.accounts")
             if !showsGoogle && gitHubLink == nil && programs.isEmpty && claude.isEmpty && remote.isEmpty {
                 Text("No connectors yet. Pick one below, or add your own.").font(.ll(.callout)).foregroundStyle(LL.muted)
                     .accessibilityIdentifier("workforce.noConnectors")
@@ -123,21 +136,28 @@ struct WFConnectorsView: View {
                     program = MacProgram(id: "", title: "Notion", command: ["npx", "-y", "@notionhq/notion-mcp-server"])
                 }
                 ForEach(WFReadyConnector.all) { item in
-                    ready(item.name, item.about, connected: remote.contains { $0.url == item.url }, manage: remote.first { $0.url == item.url }) {
+                    var fresh: WFConnector {
                         var connector = WFConnector()
                         connector.name = item.name
                         connector.url = item.url
-                        editing = connector
+                        return connector
                     }
+                    let mine = remote.first { $0.url == item.url }
+                    // Not connected here with a key of its own, and an account has it: no sign-in is needed.
+                    let through = mine.map(mac.ownConnected) == true ? [] : WFAccounts.kinds(with: mine ?? fresh, ready: item.name, accounts: accounts)
+                    ready(item.name, item.about, connected: mine != nil, manage: mine, through: through, addNow: { workforce.store.save(fresh) }) { editing = fresh }
                 }
-                ForEach(mac.claudeServers.filter { server in server.connected && !claude.contains { $0.claudeServer == server.server } }) { server in
-                    ready(server.title, "From your Claude account, for agents on the Claude plan.", connected: false) { mac.add(server) }
+                // Connectors that only an account has: Gmail, a calendar, Microsoft 365 and the like.
+                ForEach(extras, id: \.name) { extra in
+                    ready(extra.name, extra.kinds == [.codex]
+                          ? "From \(WFAccounts.words(extra.kinds)). Agents on the ChatGPT plan can read from it."
+                          : "From \(WFAccounts.words(extra.kinds)). Agents on that plan can use it; reading runs, a change waits for your yes\(extra.kinds.contains(.codex) ? " (on ChatGPT it is not done)" : "").",
+                          connected: false, button: "Add", id: "workforce.addAccount.\(extra.name)") { mac.add(account: extra.name) }
                 }
-                ready("From your Claude account", "Connectors you signed in to in Claude, such as Microsoft 365, Google Sheets or Higgsfield.",
-                      connected: false, button: mac.readingClaude ? "Reading…" : "Read from Claude", id: "workforce.readClaudeConnectors") {
-                    Task { await mac.readClaude() }
+                // What else Claude Code on this Mac has: a plugin's server, or one added there by hand.
+                ForEach(mac.claudeServers.filter { server in server.connected && !server.name.lowercased().hasPrefix("claude.ai ") && !claude.contains { $0.claudeServer == server.server } }) { server in
+                    ready(server.title, "From Claude Code on this Mac, for agents on the Claude plan.", connected: false, button: "Add", id: "workforce.addClaude.\(server.name)") { mac.add(server) }
                 }
-                .disabled(mac.readingClaude)
                 ready("A program on this Mac", "An MCP server you start with a command, such as npx or uvx.", connected: false, button: "Add program", id: "workforce.addProgram") {
                     program = MacProgram(id: "", title: "", command: [])
                 }
@@ -169,7 +189,8 @@ struct WFConnectorsView: View {
 
     /// One card of "Ready to connect": icon and name, what it does, then Connect or a Connected tag at the foot.
     /// `manage` is the connected connector of this card: the card then has Change… and Disconnect, so it can be pressed again.
-    private func ready(_ name: String, _ about: String, connected: Bool, button: String = "Connect", id: String = "", manage: WFConnector? = nil, action: @escaping () -> Void) -> some View {
+    private func ready(_ name: String, _ about: String, connected: Bool, button: String = "Connect", id: String = "", manage: WFConnector? = nil,
+                       through: [WFRunnerKind] = [], addNow: (() -> Void)? = nil, action: @escaping () -> Void) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
                 LLIcon("cable", size: 18).foregroundStyle(LL.emberInk)
@@ -179,7 +200,22 @@ struct WFConnectorsView: View {
             Spacer(minLength: 4)
             HStack {
                 Spacer(minLength: 0)
-                if connected {
+                if !through.isEmpty {
+                    // The agent's own AI account has it. A key of the app's own takes its place: that is "another account".
+                    Text("\(manage == nil ? "In" : "Through") \(WFAccounts.words(through))").font(.ll(.caption2, .semibold)).foregroundStyle(LL.ok).lineLimit(2)
+                        .padding(.horizontal, 8).padding(.vertical, 2).overlay(Capsule().strokeBorder(LL.ok.opacity(0.5)))
+                        .accessibilityIdentifier("workforce.account.\(name)")
+                    if manage == nil, let addNow {
+                        Button("Add", action: addNow).llButton(prominent: true).fixedSize()
+                            .help("Adds it without a sign-in. Then switch it on for an agent in the member editor.").accessibilityLabel("Add \(name)")
+                    }
+                    Button("Use another account…") { if let manage { editing = manage } else { action() } }.llButton().fixedSize()
+                        .help("Paste a key of your own here. It is then used in place of the AI account's.").accessibilityLabel("Use another account for \(name)")
+                    if let manage {
+                        Button("Remove") { deleting = manage }.llButton().fixedSize()
+                            .help("Removes \(name) from this company. Agents can no longer use it.").accessibilityLabel("Remove \(name)")
+                    }
+                } else if connected {
                     Text("Connected").font(.ll(.caption2, .semibold)).foregroundStyle(LL.ok).fixedSize()
                         .padding(.horizontal, 8).padding(.vertical, 2).overlay(Capsule().strokeBorder(LL.ok.opacity(0.5)))
                     if let manage {
@@ -307,9 +343,13 @@ struct WFConnectorsView: View {
     /// Connectors the owner already has in Claude: Microsoft 365, Google Sheets and Slides, Higgsfield and the like.
     @ViewBuilder private func claudeCards(_ mine: [WFConnector]) -> some View {
         ForEach(mine) { connector in
-            let signedOut = mac.claudeServers.first { $0.server == connector.claudeServer }.map { !$0.connected } ?? false
+            let signedOut = connector.isClaude && (mac.claudeServers.first { $0.server == connector.claudeServer }.map { !$0.connected } ?? false)
+            let kinds = WFAccounts.kinds(with: connector, accounts: mac.accounts)
             row(connector.name, tags: signedOut ? ["Sign in again in Claude"] : [], connector: connector) {
-                Text("From your Claude account, for agents on the Claude plan.")
+                Text(kinds.isEmpty ? (connector.isClaude ? "From Claude Code on this Mac, for agents on the Claude plan." : "None of your accounts has it now. Connect it in Claude or ChatGPT, then press Check again.")
+                     : kinds == [.codex] ? "Through \(WFAccounts.words(kinds)): agents on the ChatGPT plan can read from it."
+                     : "Through \(WFAccounts.words(kinds)). Reading runs; a change waits for your yes\(kinds.contains(.codex) ? " (on ChatGPT it is not done)" : "").")
+                    .fixedSize(horizontal: false, vertical: true)
             } buttons: {
                 LLDeleteButton(label: "Delete \(connector.name)") { deleting = connector }
             }

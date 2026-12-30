@@ -2268,3 +2268,94 @@ while, so the old name keeps finding the agent.
 
 Test vectors: name "承宇 Chengyu", formerly ["Atlas"] → answers to "承宇 Chengyu", "承宇", "Chengyu", "Atlas"; initials "承".
 Renaming "Atlas" to "承宇 Chengyu" gives formerly ["Atlas"]; saving it again without a new name changes nothing.
+
+## 52. An agent uses the connectors of its own AI account
+
+The owner has already signed in to Gmail, a calendar, Notion and others in Claude or in ChatGPT. An agent that works
+on that subscription (section 15) uses those connectors by itself. Nothing is signed in to again in the app, and the
+app never sees those sign-ins: Claude Code and Codex hold them and make the calls.
+
+**What an account has.** Asked when the subscriptions are checked, and with "Check again" on the Connectors page.
+Only names and ids are kept, in memory.
+
+- Claude: `claude mcp list`, one server per line, `<name>: <address or command> - <state>`. The account's connectors
+  are the lines whose name starts with "claude.ai " and whose state says Connected. A server's key is its name as it
+  stands in a tool's name (`mcp__<key>__<tool>`): every character that is not a letter, a digit, `_` or `-` becomes `_`.
+- ChatGPT: Codex's app server, `app/list`, page by page. The account's connectors are the apps with
+  `isAccessible` true and `isEnabled` not false, without ChatGPT's own (ids that start with `connector_openai_`).
+  The key is the app's id.
+
+**Same connector.** Two names are the same connector when they are equal without "claude.ai ", without case, and
+without anything that is not a letter or a digit ("claude.ai Google Calendar" = "Google Calendar"). A connector of
+the app is looked up by its ready-made name first, then by the name the owner gave it.
+
+**Which way an agent reaches a connector it was given**, in this order:
+
+1. The owner connected it in the app itself (a key, a sign-in, a program, an address they typed, or a ready-made one
+   that needs no key): the app's own connection. This is how the owner chooses **another account**.
+2. The agent works on a subscription and that account has the connector: the account's.
+3. Otherwise the app's own, which then says that a sign-in is needed, as before.
+
+An agent with an API key has no account, so it always takes the app's own way. A connector is still given to each
+agent in the member editor; only the sign-in is automatic.
+
+**A connector that only an account has** (for example Microsoft 365) can be added from the Connectors page. Its
+address is `account:<name>`. It has no sign-in of its own, so there is only way 2; an agent that cannot take it gets
+the step `Connector "<name>" is not available`.
+
+**What may run.** Reading runs; a change waits for the owner's yes, as with every connector (section 14).
+
+- Claude: the run reads the owner's Claude settings (the account's connectors come only with them), with the
+  owner's hooks switched off. Every server the agent was not given is left out (`--disallowedTools`). Tools are looked
+  up when needed (`ToolSearch`). Before any other tool runs, Claude Code asks the app (`--permission-prompt-tool`):
+  a tool whose name reads and does not change runs; one the owner allowed "always" runs; any other waits for their
+  yes, and no answer in 10 minutes is a no. A tool of a server the agent was not given is refused. `Read` opens one
+  thing only: a connector's long answer that Claude Code saved under `<home>/.claude/projects/…/tool-results/`.
+- ChatGPT: only the given apps are switched on (`apps._default.enabled=false`, `apps.<id>.enabled=true`) with
+  `default_tools_approval_mode=writes`. Codex cannot stop to ask, so a tool that changes something is refused, and the
+  run's step says so: "Through your ChatGPT account an agent can only read from <name>…". To let such an agent make
+  changes, the owner connects the connector in the app (way 1).
+- A tool's name reads when it has a reading word (get, list, search, read, find, fetch, query, view, show, describe,
+  check, count, download, export, retrieve, status, suggest, lookup, whoami) and no changing word (create, update,
+  delete, send, write, add, remove, set, move, trash, share, reply, forward, label, apply, run, and the like).
+- With "Agents on a subscription may use the shell and edit files" on, Claude Code is not asked, as in section 15.
+
+**The run's steps.** Each call through the account is a step, read from what the program wrote: `Gmail: list_labels`;
+for a refused change on ChatGPT: `Not done: Gmail, gmail.create_draft`.
+
+**The Connectors page.** With a subscription signed in, a line says that agents use their account's connectors by
+themselves, with "Check again". A ready-made card whose connector an account has shows "In your Claude account"
+(or "your ChatGPT account", or both) with **Add**, which adds it without a sign-in, and **Use another account…**,
+which opens the app's own sign-in. Once added it shows "Through your Claude account". Connectors that only an account
+has are cards of their own, with Add.
+
+**TIA LahLah OPC** follows the same rules, with these differences of its own. It already had "From your Claude
+account" (its 4.11); the ChatGPT account and the automatic choice are new there.
+
+- Its Google Workspace connector (the app's own Google sign-in) stays way 1. Without that sign-in, the account's Gmail,
+  Google Calendar, Google Drive, Docs, Sheets and Contacts stand in for it. Each of them can also be added from the
+  account as a connector of its own, for an agent that should use the account's and not the app's.
+- A connector it read from Claude Code earlier (`mac://claude/<server>`) keeps working, also for a plugin's server or
+  one added in Claude Code by hand. For an agent on ChatGPT it is found by its name.
+- The owner's Claude Code hooks stay on in its runs: the company's guards are hooks. Its agents may read files as
+  before, so a saved answer needs no rule of its own.
+- A ready-made remote connector takes a key there, not a browser sign-in, so "Use another account…" opens the key field.
+- With "may use the shell and edit files" on, Codex keeps the owner's own settings; the given apps are switched on in
+  any case.
+
+Test vectors:
+
+- Claude's list with `claude.ai Gmail … ✔ Connected`, `claude.ai Slack … ! Needs authentication`,
+  `plugin:github:github … ✘ Failed`, `notes: npx … ✔ Connected` → the account has Gmail (key `claude_ai_Gmail`);
+  the servers to leave out for an agent given Gmail are `claude_ai_Slack`, `plugin_github_github`, `notes`.
+- Codex's apps: Gmail (accessible, enabled) → in; Google Calendar (enabled false) → out; ChatGPT Space
+  (`connector_openai_pages`) → out; Notion (not accessible) → out.
+- Gmail, not connected in the app: an agent on Claude → the Claude account's Gmail; an agent on OpenAI → the ChatGPT
+  account's Gmail; an agent with an API key → the app's own (needs a sign-in).
+- Gmail, signed in in the app: every agent → the app's own.
+- `account:Microsoft 365`, an account that has it only in Claude: agent on Claude → account; agent on OpenAI or with
+  an API key → not available.
+- Reads: `list_labels`, `search_threads`, `get_thread`, `list_drafts`. Wait for a yes: `create_draft`,
+  `send_message`, `delete_event`, `label_thread`, `get_and_delete`, `foo`.
+- Saved answer: `/Users/me/.claude/projects/-tmp-run/abc/tool-results/a.json` → may be read;
+  `/Users/me/.claude/settings.json`, `…/tool-results/../../.ssh/id_rsa`, `/etc/passwd` → refused.
