@@ -945,6 +945,22 @@ struct WorkforceTests {
             check(WFGoalLoop.boxes(step(review, .reached)) == Array(repeating: .done, count: 5) && WFGoalLoop.boxes(nil) == Array(repeating: .idle, count: 5), "36: reached is all done, no loop is none")
             equal(WFGoalLoop.words(review), "Report waits for your review", "36: the state in words")
 
+            let picture = { (loop: WFGoalLoop?) in WFGoalPicture.live(loop).map { "\($0.stop) \($0.round) \($0.mark!)" } }
+            var bare = started
+            check(picture(nil) == nil && picture(step(started, .stop)) == nil, "36: the loop picture plays the example with no loop, or a stopped one")
+            equal(picture(started), "1 1 working", "36: the picture while evaluating")
+            equal(picture(plan), "2 1 waiting", "36: the picture while the plan waits")
+            (bare.state, bare.phase, bare.steps) = (.problem, .act, [])
+            equal(picture(bare), "3 1 failed", "36: the picture marks the stop of the phase that failed")
+            (bare.state, bare.steps) = (.review, [WFGoalStep(.report, "Did it")])
+            equal(picture(bare), "4 1 waiting", "36: the picture while the report waits")
+            bare.state = .acting
+            equal(picture(bare), "3 2 working", "36: a report starts the next round")
+            (bare.state, bare.steps) = (.reached, [])
+            equal(picture(bare), "5 1 reached", "36: the picture of a reached goal")
+            let beats = WFGoalPicture.example
+            check(beats.count == 10 && zip(beats, beats.dropFirst()).allSatisfy { WFGoalPicture.lines.contains(.init(from: $0.stop, to: $1.stop)) }, "36: the example has ten beats, each along a line of the picture")
+
             var team = WorkforceDoc()
             var second = plan; second.goal = "g2"
             var third = acting; third.goal = "g3"

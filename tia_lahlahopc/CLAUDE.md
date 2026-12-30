@@ -603,6 +603,9 @@ not run against a real model yet**.
 - **CEO Goal** (`Views/WFGoalView.swift`): the goals left Company Profile. A goal is still the planner's goal item; its
   loop is in the team file (`goalLoops`, keyed by the item's id in lower case), so no CloudKit change. The second look,
   "Researched pages", is the old Goals pane.
+- **The loop picture** (`Views/WFGoalPictureView.swift`; words and rounds in `WFGoalPicture`, `WorkforceGoals.swift`, tested):
+  plays an example, or follows the open goal's loop. The clear box under the drawing is what is measured, because a drawing of
+  fixed size widens the page and never turns narrow. Look with `-debugSidebar goals -debugGoalOpen YES`.
 - **The loop** (`PlannerApp/Workforce/WorkforceGoals.swift`, pure and tested; `WorkforceEngine.goal`): the CEO sets the
   goal, the agent evaluates it and recommends a plan, the CEO approves or asks for changes, the agent acts and reports,
   the CEO comments and the agent goes on, until the CEO says the goal is reached or stops it. Each agent turn is one run
