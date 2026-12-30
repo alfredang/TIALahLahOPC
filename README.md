@@ -6,6 +6,9 @@ manager, tools, skills, model, schedules, webhooks) and hand out work in three w
 Spoke**, **Kanban** or **A2A**. The same app keeps your **to-dos, appointments, calendar and
 projects**. On iPhone and iPad they sync through your private iCloud.
 
+**This repository (`tialahlahopc`)** holds the iPhone and iPad app and TIA LahLah OPC, our company's own native Mac edition.
+**LahLah OPC for Windows and Mac**, the app to download, is in [lahlahopc](https://github.com/alfredang/lahlahopc).
+
 Formerly LahLah OPC and Tertiary Planner. Your tasks, appointments and lists are unchanged.
 
 <a href="https://apps.apple.com/app/id6785397240">
@@ -16,7 +19,7 @@ Formerly LahLah OPC and Tertiary Planner. Your tasks, appointments and lists are
   <img src="https://img.shields.io/badge/%EF%A3%BF%20Download%20for%20Mac-DMG-2C2C2C?style=for-the-badge" alt="Download for Mac (DMG)" height="54">
 </a>
 &nbsp;
-<a href="https://github.com/alfredang/lahlahopc_windows/releases/latest/download/LahLah-OPC-Setup.exe">
+<a href="https://github.com/alfredang/lahlahopc/releases/latest/download/LahLah-OPC-Setup.exe">
   <img src="https://img.shields.io/badge/Download%20for%20Windows-EXE-0078D4?style=for-the-badge" alt="Download for Windows (EXE)" height="54">
 </a>
 &nbsp;
@@ -27,15 +30,15 @@ Formerly LahLah OPC and Tertiary Planner. Your tasks, appointments and lists are
 | Platform | Get it | Source |
 |---|---|---|
 | iPhone / iPad | [App Store](https://apps.apple.com/app/id6785397240) (version 4.3; 4.4 is in App Review since 30 Dec 2026) | this repo (`PlannerApp/`) |
-| Mac | [LahLah-OPC.dmg](https://github.com/alfredang/lahlahopc/releases/latest/download/LahLah-OPC.dmg), **version 4.19.0** (30 Dec 2026): macOS 13 or newer, Apple silicon and Intel. Open it and drag the app onto **Applications** (signed and notarized). The same app as on Windows | [lahlahopc_windows](https://github.com/alfredang/lahlahopc_windows) |
-| Windows | [LahLah-OPC-Setup.exe](https://github.com/alfredang/lahlahopc_windows/releases/latest/download/LahLah-OPC-Setup.exe), **version 4.19.0** (30 Dec 2026) (unsigned: Windows SmartScreen asks you to confirm) | [lahlahopc_windows](https://github.com/alfredang/lahlahopc_windows) |
+| Mac | [LahLah-OPC.dmg](https://github.com/alfredang/lahlahopc/releases/latest/download/LahLah-OPC.dmg), **version 4.19.0** (30 Dec 2026): macOS 13 or newer, Apple silicon and Intel. Open it and drag the app onto **Applications** (signed and notarized). The same app as on Windows | [lahlahopc](https://github.com/alfredang/lahlahopc) |
+| Windows | [LahLah-OPC-Setup.exe](https://github.com/alfredang/lahlahopc/releases/latest/download/LahLah-OPC-Setup.exe), **version 4.19.0** (30 Dec 2026) (unsigned: Windows SmartScreen asks you to confirm) | [lahlahopc](https://github.com/alfredang/lahlahopc) |
 | Android | [Google Play](https://play.google.com/store/apps/details?id=com.tertiaryinfotech.tertiaryplannerapp) (version 4.0: an earlier planner, without the company, CEO and workflow pages) | [lahlahopc_android](https://github.com/alfredang/lahlahopc_android) |
 
 The links always give the newest release, and the version you have is at the foot of the app's sidebar.
 
 **On a Mac with version 4.2 or older?** Since 4.3 the Mac download is the same app as on Windows. It keeps its
 data in a new place and does not sync with iCloud, so export your team from the old app first:
-[how to move](https://github.com/alfredang/lahlahopc_windows#moving-from-the-earlier-mac-app).
+[how to move](https://github.com/alfredang/lahlahopc#moving-from-the-earlier-mac-app).
 
 The iPhone and iPad apps share one private iCloud database. A team moves between devices as a file
 (**Settings ▸ Export team file**): all the apps read the same `workforce.json` ([format](docs/WORKFORCE-SPEC.md)).
@@ -259,7 +262,7 @@ The iPhone and iPad apps share one private iCloud database. A team moves between
   on the Tasks, Schedule and Updates pages. The Schedule tab shows when the phone last synced, so stale data is easy to spot.
 - 🖥 **LahLah OPC for Mac and Windows** — one app, the same on both, with the team, the live view of the work, the
   org chart and the planner. Its source and notes are in
-  [lahlahopc_windows](https://github.com/alfredang/lahlahopc_windows). `tia_lahlahopc/` here is TIA LahLah OPC,
+  [lahlahopc](https://github.com/alfredang/lahlahopc). `tia_lahlahopc/` here is TIA LahLah OPC,
   our company's own native Mac edition with the same Workforce features. It is not offered for download; the Mac notes
   below are about it. In both, Connectors, Skills and Channels are cards, three in a row, Projects and Agentic workflows
   have a Cards or List switch, tasks are apart from appointments, and each task shows its executions. In the Mac edition

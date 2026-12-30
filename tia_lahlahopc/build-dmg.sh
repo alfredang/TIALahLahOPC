@@ -2,7 +2,7 @@
 # Build TIA LahLah OPC, the company's own Mac app, and package it as a drag-to-install DMG.
 #
 # NEVER PUBLISH THIS DMG (owner's rule, 27 Dec 2026): no GitHub release, no download link. Learners get
-# LahLah OPC, the training edition, built from github.com/alfredang/lahlahopc_windows (npm run dist:mac).
+# LahLah OPC, the training edition, built from github.com/alfredang/lahlahopc (npm run dist:mac).
 #
 #   ./tia_lahlahopc/build-dmg.sh
 #

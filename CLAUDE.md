@@ -13,7 +13,8 @@ Two Swift apps that share one codebase, built with XcodeGen (the `.xcodeproj` fo
 
 **TIA LahLah OPC is never published**: no GitHub release and no download link. It is installed on the owner's Mac
 only. Learners get a different app, **LahLah OPC** (Electron, for Windows and Mac), from the repository
-`alfredang/lahlahopc_windows`. A Workforce feature added to one of the two is added to the other, and both follow
+`alfredang/lahlahopc` (named `lahlahopc_windows` until 30 Dec 2026; this repository is `alfredang/tialahlahopc`, before that
+`lahlahopc`). A Workforce feature added to one of the two is added to the other, and both follow
 `docs/WORKFORCE-SPEC.md` word for word.
 
 This repository is public. Keep client names, staff names and private business facts out of it.

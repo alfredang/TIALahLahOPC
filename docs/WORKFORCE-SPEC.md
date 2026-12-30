@@ -677,7 +677,7 @@ answered but that has not finished is "checking" their answers. The person is th
 ### Sample companies
 An empty team is offered two: **Kopi Kaki Co.** (`kopi-kakis`, a kopi startup, the first) and **Drama Mama**
 (`drama-mama`, a micro drama studio). All their data is in `shared/workforce/samples.json` in
-`lahlahopc_windows`; the iPhone, iPad and native Mac apps carry a copy. With a team in place, Settings ▸ Team file ▸
+`lahlahopc`; the iPhone, iPad and native Mac apps carry a copy. With a team in place, Settings ▸ Team file ▸
 "Load a sample company…" replaces the company profile, members, skills, connectors and cards after a warning.
 - Members are made in the file's order. `reportsTo` and `assignee` are names. Agents start on the device's default model.
 - Schedules are daily and **switched off**; memory notes carry the time of loading; cards are created by `admin`.

@@ -2,9 +2,10 @@
 
 **Two Mac apps since 27 Dec 2026.** This one, **TIA LahLah OPC**, is the company's own app for the owner's Mac.
 **Never publish it**: no GitHub release, no download link. Learners get **LahLah OPC**, the training edition: the
-same app as on Windows, from `alfredang/lahlahopc_windows` (`npm run dist:mac`, bundle id
-`com.tertiaryinfotech.lahlahopc`, its own data). Its DMG is the `LahLah-OPC.dmg` on this repo's latest release, because
-learners already have that link. A new Workforce feature in the training edition is added here too.
+same app as on Windows, from `alfredang/lahlahopc` (`npm run dist:mac`, bundle id
+`com.tertiaryinfotech.lahlahopc`, its own data). Its `LahLah-OPC.dmg` is attached to that repository's release, beside the
+Windows installer. On 30 Dec 2026 the repositories were renamed: this one from `lahlahopc` to `tialahlahopc`, that one from
+`lahlahopc_windows` to `lahlahopc`, so learners' links did not change. A new Workforce feature in the training edition is added here too.
 
 Renamed from Planner to LahLah Plan, then to LahLah OPC (One Person Company), Dec 2026. Only display names changed: the bundle id (LahLah Voice and
 iCloud key on it), the `planner://` scheme, the `Application Support/Planner` workspace, the
@@ -328,8 +329,9 @@ open "build/mac-dev/Build/Products/Debug/TIA LahLah OPC.app" --args -debugSideba
   build does nothing until copied there. Afterwards `pgrep -fl 'MacOS/TIA LahLah OPC'` must show only
   `/Applications`. Stray registered copies (DerivedData, `build/`) make LaunchServices open
   the wrong one — trash them.
-- GitHub releases of this repo carry only the training edition's `LahLah-OPC.dmg` (exact name; learners' links use
-  `releases/latest/download/LahLah-OPC.dmg`). Never attach this app.
+- This repo gets no new GitHub releases; its old ones hold earlier training-edition DMGs. The training edition's
+  `LahLah-OPC.dmg` (exact name; learners' links use `releases/latest/download/LahLah-OPC.dmg`) goes on the release of
+  `alfredang/lahlahopc`, with `gh release upload <tag> release/LahLah-OPC.dmg -R alfredang/lahlahopc`. Never attach this app anywhere.
 
 ## Gotchas
 
