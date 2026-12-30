@@ -714,14 +714,17 @@ struct WorkforceTests {
         member.use(.claudeCode)
         equal(member.model.model, "claude-haiku-5-5", "4.6: a Claude model stays on the Claude subscription")
         member.use(.codex)
-        equal([member.model.provider, member.model.model], ["openai", ""], "4.6: the ChatGPT subscription starts on its own default model")
+        equal([member.model.provider, member.model.model], ["openai", ""], "4.6: the OpenAI subscription starts on its own default model")
         member.use(.api, apiDefault: store.settings.newAgentModel)
         check(!member.model.model.isEmpty, "4.6: back on an API key there is a model again")
 
         store.settings.defaultRunner = .codex
         equal(store.add(WFRoleTemplate.all[0]).runnerKind, .codex, "4.6: a new agent starts on the chosen subscription")
         let changing = store.doc.members.filter { $0.isAgent && $0.runnerKind != .codex }.count
-        equal(store.useRunnerForAllAgents(.codex), changing, "4.6: all agents move")
+        let onCodex = store.settings.newAgentModel
+        equal(store.useForAllAgents(onCodex, runner: .codex), changing, "4.6: all agents move")
+        equal(store.useForAllAgents(onCodex, runner: .codex), 0, "50: a second time there is nothing to move")
+        choosingTheAI()
         check(store.doc.members.allSatisfy { $0.runnerKind == ($0.isAgent ? .codex : .api) }, "4.6: and people do not")
 
         let http = FakeHTTP(), engine = WorkforceEngine(store: store, http: http)
@@ -735,6 +738,31 @@ struct WorkforceTests {
         equal([claude.ran, codex.ran], [["Quill"], ["Nova"]], "4.6: each on its own runner")
         check(codex.offered.contains("remember"), "4.6: a subscription agent can remember")
         equal(http.requests.count, 0, "4.6: and no API key is used")
+    }
+
+    /// Spec section 50: the ways to power the agents and what each one still needs.
+    @MainActor
+    static func choosingTheAI() {
+        let claude = WFAIChoice.named("claude-code"), openai = WFAIChoice.named("openai"), haiku = WFModelRef()
+        equal(WFAIChoice.all.map(\.title), ["Claude subscription", "Claude API key", "OpenAI subscription", "OpenAI API key", "DeepSeek API key", "Kimi API key", "GLM API key", "OpenRouter API key"], "50: eight choices")
+        equal(WFAIChoice.all.map(\.id), ["claude-code", "anthropic", "codex", "openai", "deepseek", "kimi", "glm", "openrouter"], "50: their ids")
+        equal(WFAIChoice.named("gone").id, "claude-code", "50: an unknown id is the first")
+        let none = WFAISetup(), plan = WFAISetup(signedIn: [.claudeCode])
+        let deepseek = WFModelRef.newAgent(provider: "deepseek", model: "deepseek-v4-pro")
+        equal([none.inUse.id, WFAISetup(runner: .codex).inUse.id, WFAISetup(model: .newAgent(provider: "glm", model: "glm-5")).inUse.id], ["anthropic", "codex", "glm"], "50: the choice in use")
+        equal([none.toOpen.id, plan.toOpen.id, WFAISetup(keys: [.deepseek, .openai]).toOpen.id, WFAISetup(model: deepseek, keys: [.anthropic, .deepseek]).toOpen.id],
+              ["anthropic", "claude-code", "openai", "deepseek"], "50: the page opens on what works")
+        equal([none.modelOnConnect(claude)?.model, none.modelOnConnect(openai)?.model], ["claude-haiku-5-5", "gpt-6.2-sol"], "50: connecting the first one puts it in use")
+        check(WFAISetup(keys: [.anthropic]).modelOnConnect(openai) == nil, "50: not when another one works")
+        check(WFAISetup(model: .newAgent(provider: "anthropic", model: "claude-opus-5-6")).modelOnConnect(.named("anthropic")) == nil, "50: the one in use keeps its model")
+        check(none.modelOnConnect(.named("openrouter")) == nil, "50: no built-in models, so the CEO picks one")
+        equal([WFAISetup(runner: .claudeCode, model: haiku).label, WFAISetup(runner: .codex, model: haiku).label, none.label],
+              ["Claude subscription · Claude Haiku 5.5", "OpenAI subscription", "Claude · Claude Haiku 5.5"], "50: what new agents run on")
+        let loaded = ["gpt-6.2-sol", "gpt-6-nano", "o5-mini", "gpt-6-nano"]
+        equal(WFProvider.openai.models(loaded: loaded, typed: "").more, ["gpt-6-nano", "o5-mini"], "50: the loaded models that are not built in")
+        let nano = WFProvider.openai.models(loaded: loaded, typed: "NANO")
+        equal(nano.more + [nano.own], ["gpt-6-nano", "NANO"], "50: searched")
+        equal([WFProvider.openai.models(loaded: loaded, typed: " gpt-6-nano ").own, WFProvider.openrouter.models(loaded: [], typed: "qwen/qwen4").own], ["", "qwen/qwen4"], "50: or typed")
     }
 
     /// 4.8: the CEO is a person, what every agent knows about them, and learning from finished work.

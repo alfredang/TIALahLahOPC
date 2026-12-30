@@ -454,14 +454,11 @@ final class WorkforceStore {
         return changing.count
     }
 
-    /// Puts every AI agent on one runner (Settings ▸ Subscriptions). Returns how many changed.
+    /// Puts every AI agent on this model and runner (Settings ▸ AI models). Returns how many changed.
     @discardableResult
-    func useRunnerForAllAgents(_ runner: WFRunnerKind) -> Int {
-        let changing = doc.members.filter { $0.isAgent && $0.runnerKind != runner }
-        for var member in changing {
-            member.use(runner, apiDefault: settings.newAgentModel)
-            try? save(member)
-        }
+    func useForAllAgents(_ ref: WFModelRef, runner: WFRunnerKind) -> Int {
+        let changing = doc.agents(notOn: ref, runner: runner)
+        for member in changing { try? save(member.moved(to: ref, runner: runner)) }
         return changing.count
     }
 

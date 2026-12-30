@@ -133,12 +133,44 @@ struct LLToggleStyle: ToggleStyle {
     }
 }
 
-/// A form as LahLah OPC draws it: each part's name above a white card, at most 680 wide, from the left.
+/// A form as LahLah OPC draws it: each part's name above a white card, as wide as the page. `columns` puts the
+/// parts two beside each other when there is room (Settings).
 struct LLFormStyle: FormStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        ScrollView {
+    var columns = false
+
+    func makeBody(configuration: Configuration) -> some View { FormBody(configuration: configuration, columns: columns) }
+
+    private struct FormBody: View {
+        let configuration: Configuration
+        let columns: Bool
+        @State private var width: CGFloat = 0
+
+        var body: some View {
+            ScrollView {
+                Group(sections: configuration.content) { sections in
+                    if columns, width > 980 {
+                        HStack(alignment: .top, spacing: 18) {
+                            column(sections.enumerated().filter { $0.offset % 2 == 0 }.map(\.element))
+                            column(sections.enumerated().filter { $0.offset % 2 == 1 }.map(\.element))
+                        }
+                    } else {
+                        column(Array(sections))
+                    }
+                }
+                .buttonStyle(LLButtonStyle())
+                .toggleStyle(LLToggleStyle())
+                .textFieldStyle(LLFieldStyle())
+                .padding(.horizontal, 20)
+                .padding(.bottom, 16)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+            }
+            .font(.ll(.body))
+        }
+
+        private func column(_ sections: [SectionConfiguration]) -> some View {
             VStack(alignment: .leading, spacing: 14) {
-                ForEach(sections: configuration.content) { section in
+                ForEach(sections) { section in
                     VStack(alignment: .leading, spacing: 6) {
                         if !section.header.isEmpty { section.header.font(.ll(size: 13, weight: .semibold)).foregroundStyle(LL.ink).accessibilityAddTraits(.isHeader) }
                         VStack(alignment: .leading, spacing: 12) { section.content }
@@ -150,18 +182,12 @@ struct LLFormStyle: FormStyle {
                     }
                 }
             }
-            .buttonStyle(LLButtonStyle())
-            .toggleStyle(LLToggleStyle())
-            .textFieldStyle(LLFieldStyle())
-            .frame(maxWidth: 680, alignment: .leading)
-            .padding(.horizontal, 20)
-            .padding(.bottom, 16)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(maxWidth: .infinity, alignment: .topLeading)
         }
-        .font(.ll(.body))
     }
 }
 
 extension FormStyle where Self == LLFormStyle {
     static var ll: LLFormStyle { LLFormStyle() }
+    static var llWide: LLFormStyle { LLFormStyle(columns: true) }
 }

@@ -20,7 +20,7 @@ struct WFTeamsView: View {
                         .font(.ll(size: 12.5)).foregroundStyle(LL.muted).fixedSize(horizontal: false, vertical: true)
                     ForEach(doc.allTeams) { team in card(team, doc) }
                 }
-                .frame(maxWidth: 860, alignment: .leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.init(top: 0, leading: 20, bottom: 16, trailing: 20))
             }

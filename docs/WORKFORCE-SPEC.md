@@ -562,6 +562,7 @@ that already has an item the planner is left exactly as it was.
 Nothing in the team file changes. A 4.1 app reads a 4.2 team exactly as before.
 
 ### Settings ▸ AI models (replaces "model providers" in section 8)
+The desktop apps show this page as section 50 says; the phone keeps the layout below.
 - **Three featured providers, shown open, in this order: Claude (`anthropic`), OpenAI (`openai`),
   DeepSeek (`deepseek`).** Each shows a status tag ("Key set" / "No key"), the API key field with Save and
   Remove, a **Get a key** link opened in the system browser, and a **Test key** button. Test key is the
@@ -722,8 +723,8 @@ subscription) or `codex` (the Codex app on that computer, with the owner's ChatG
 `api`. The last two work in the desktop apps, on Windows and on a Mac. A phone keeps the value and runs that agent on its
 `model` with an API key.
 
-**Names.** `claude-code` is shown as **Claude subscription**, `codex` as **ChatGPT subscription**, `api` by its provider.
-A card or a row says what the agent runs on: `Claude subscription · Haiku 5.5`, or `ChatGPT subscription` alone when the
+**Names.** `claude-code` is shown as **Claude subscription**, `codex` as **OpenAI subscription**, `api` by its provider.
+A card or a row says what the agent runs on: `Claude subscription · Haiku 5.5`, or `OpenAI subscription` alone when the
 subscription picks the model.
 
 **A run on a subscription (desktop).**
@@ -748,22 +749,19 @@ subscription picks the model.
 - Stop ends the program and everything it started. A run that is not finished after 30 minutes is ended the same way and
   fails with `<name> did not finish within 30 minutes.`
 - A program that is not there or not signed in fails the run with one sentence:
-  `Claude Code is not installed on this computer. Install it, then press Check again in Settings ▸ AI subscriptions.` and
+  `Claude Code is not installed on this computer. Install it, then press Check again in Settings ▸ AI models.` and
   `Claude Code is not signed in. In a terminal, run: claude auth login` (for Codex: `Codex`, `codex login`).
 
-**Settings (desktop)** starts with **AI subscriptions**, before **AI models**: one row for each subscription, with
-`Through Claude Code on this Mac` (or `this computer`; `Codex` for ChatGPT) and its state, the steps to install it and sign
-in on Windows and on a Mac while it is not ready, and **Check again**. The states are `Not installed`, `Not signed in`,
-`Signed in, <plan> plan` when the program names the plan, `Signed in with ChatGPT` (Codex) or `Signed in` (Claude Code)
-when it does not, and `Signed in, without a subscription` (Claude Code) or `Signed in with an API key, not a subscription`
-(Codex) when the sign-in is not a subscription. The check asks the program itself (`claude auth status`,
+**Settings (desktop)** shows each subscription as a choice in **AI models** (section 50), with its state, the steps to install
+the program and sign in on Windows and on a Mac while it is not ready, and **Check again**. The states are `Not installed`,
+`Not signed in`, `Signed in, <plan> plan` when the program names the plan, `Signed in with ChatGPT` (Codex) or `Signed in`
+(Claude Code) when it does not, and `Signed in, without a subscription` (Claude Code) or `Signed in with an API key, not a
+subscription` (Codex) when the sign-in is not a subscription. The check asks the program itself (`claude auth status`,
 `codex login status`) and keeps only signed in or not, and the plan's name.
 
-**Choosing it.** The agent editor has **Powered by**: API key, Claude subscription, ChatGPT subscription. A subscription
-that is not ready on this computer cannot be picked, and the editor says why. Under the rows, **New agents are powered by**
-sets the device setting `defaultRunner` (absent: `api`), which is what a new agent runs on, and **Use this for all AI
-agents…** sets `runner` on every AI agent after the owner confirms. `defaultRunner` is a device setting, so it is never in
-the team file.
+**Choosing it.** The agent editor has **Powered by**: API key, Claude subscription, OpenAI subscription. A subscription
+that is not ready on this computer cannot be picked, and the editor says why. The device setting `defaultRunner` (absent:
+`api`) is what a new agent runs on; it is set with the model in Settings ▸ AI models (section 50) and is never in the team file.
 
 **Agents on this computer (desktop)** lists, in this order: Run agents on this computer; Keep running when the window is
 closed; Agents on a subscription may use the shell and edit files; Agents learn from their work; Coordinator (the enabled
@@ -780,7 +778,7 @@ send tasks to model providers, with **Withdraw agreement to send data to model p
 - `runner: "codex"` with `model` `anthropic` / `claude-haiku-5-5`: Codex is started without a model. With `openai` /
   `gpt-5.5`: with `-m gpt-5.5`.
 - `runner: "claude-code"`, Claude Code not found: the run fails with `Claude Code is not installed on this computer. Install
-  it, then press Check again in Settings ▸ AI subscriptions.` and no key is asked for.
+  it, then press Check again in Settings ▸ AI models.` and no key is asked for.
 - The shell switch off: Claude Code is started with `--tools "" --allowedTools mcp__team --permission-mode dontAsk` in an
   empty folder, Codex with `-s read-only`. The switch on: `--permission-mode bypassPermissions` and no `--tools`, Codex with
   `-s danger-full-access`, both in the home folder.
@@ -1847,8 +1845,19 @@ Two companies share nothing.
 - **Remove.** Not the open company (`This company is open. Open another company first, then remove it.`) and not the
   first one (`The first company cannot be removed.`). The folder is not deleted: it moves to `removed companies/` in
   the data folder, so a mistake can be undone by hand.
-- **Where.** The open company's name is a button under the wordmark of the sidebar; it opens the window **Companies**
-  (the list with Open and Remove, and the form to add one). Company Profile has the same window behind **Companies…**.
+- **Where.** The open company's name is a button under the wordmark of the sidebar. It drops down a menu: **Your companies**,
+  **Sample companies**, and **Add or manage companies…**, which opens the window **Companies** (the list with Open and Remove,
+  and the form to add one). The open company has a tick. Choosing another one opens it. Company Profile shows the
+  same choices as cards (section 50). Escape or a press outside closes the menu; the arrow keys move in it.
+- **A sample from the menu.** Every sample company (section 14) is always listed under Sample companies. Choosing one opens it as
+  a company of its own, already filled as section 37 says: nothing is asked and nothing of the open company is replaced. The
+  first time it is added, with the AI model keys and default model of the open company; after that the same one is opened again,
+  as it was left. Removed in the window Companies, it is new the next time. The rules of Open (an agent is working) and the
+  limit of 20 count; the rule that a name is used once does not.
+- **The mark.** An entry of the list has `sample`, the sample's id, while that company holds a sample; it is renewed with the name
+  from the team file's own `sample` (section 37), so a sample loaded in place of a team counts too. When the sample was
+  cleared, the mark goes, and with a blank profile name the listed name goes as well. The menu lists a marked company under
+  Sample companies only; a second one with the same mark is under Your companies.
 - An app that holds one company by design (the phone, and the company's own Mac edition, whose planner is one iCloud
   store) has no list. It reads and writes the profile file of section 43, which is how a profile moves between them.
 
@@ -1867,6 +1876,11 @@ Two companies share nothing.
 
 A profile moves between two installations of LahLah OPC, on any platform, as one JSON file.
 
+- `main` open and named `Kopi Kaki Co.` by hand (no sample): choosing the sample Kopi Kaki Co. adds a second company with
+  `sample: "kopi-kakis"` and opens it with 19 members; `main` is unchanged. Choosing it again adds nothing.
+- `main` with the sample `kopi-kakis` loaded in place: the menu has no company under Your companies, and a tick at Kopi Kaki Co.
+- That sample cleared: the entry is `main` without `sample` and without a name, listed as `My company`.
+- An unknown sample: `That sample company is not known.`
 ```json
 {
   "schema": "lahlah.company/1",
@@ -1920,12 +1934,16 @@ assistant's panel (section 38); this section adds who it can be with, the ways t
   coordinator. With a team chosen the empty chat says "Ask the <team name> team. <lead> answers and can hand parts to
   the team." and the box's hint is "Ask the <team name> team."
 - **Speaking.** Every chat box (the panel, and any other chat with an agent the app has) has a microphone button; a
-  press puts the keyboard in the box. In the native Mac app it is LahLah Voice: the press starts dictation, a second
-  press ends it and the words are typed into the box; without LahLah Voice installed the press opens its page. In
-  LahLah OPC the press shows, under the box, how to speak: on a Mac "Hold Fn and speak with LahLah Voice. Your words
-  are typed here.", on Windows "Hold Alt+1 and speak with LahLah Voice, or press Windows + H for Windows voice typing.
-  Your words are typed here.", each followed by the link **Get LahLah Voice**; a second press hides it. Nothing is
-  sent by speaking: the CEO still presses Send.
+  press puts the keyboard in the box. On a Mac it is LahLah Voice: the press starts dictation, a second press ends it and
+  the words are typed into the box. LahLah Voice is opened in the background when it is closed; without it installed
+  TIA LahLah OPC opens its page, and LahLah OPC says so under the box with the link **Get LahLah Voice**. The button shows
+  when LahLah Voice listens. It is reached with the notification `com.tertiaryinfotech.lahlahvoice.toggleDictation`, and
+  answers with `com.tertiaryinfotech.lahlahvoice.state` (`listening`, `working` or `idle`); it takes the first only from
+  the app in front, and only from an app it knows (LahLah OPC from LahLah Voice 1.2.0). No answer in 2.5 seconds:
+  "LahLah Voice did not answer. Update it and check that it has the Microphone and Accessibility permissions, or hold Fn
+  and speak." On Windows the press shows, under the box, "Hold Alt+1 and speak with LahLah Voice, or press Windows + H for
+  Windows voice typing. Your words are typed here." with the same link; a second press hides it. Nothing is sent by
+  speaking: the CEO still presses Send.
 - Everyone's team id is empty, so the whole team is remembered as `team:`.
 
 ### Test vectors
@@ -2039,3 +2057,78 @@ a workflow will run again; the status here says how its newest execution went.
 - No run and no time of a last run: `Not run yet`, no marks. No run, but a last run at 9:00: `Ran earlier`.
 - Statuses completed, failed, completed, running, not run yet: `5 workflows: 1 running, 2 completed, 1 failed, 1 not run yet`.
   One completed: `1 workflow: 1 completed`. None: the line is not there.
+
+## 50. Settings in tabs, choosing the AI, and pages as wide as the window
+
+For the desktop apps (LahLah OPC and TIA LahLah OPC). The phone keeps its Settings list (section 12).
+
+**Tabs.** Settings has five tabs: **AI models**, **Agents**, **General**, **Data**, **About**. It opens on AI models, and on the
+tab last opened until the app is closed. A tab with something to do has a dot: AI models when the choice in use does not work,
+About when a new version is there. The parts stand two beside each other when there is room.
+
+| Tab | Holds |
+|---|---|
+| AI models | what new agents run on, and the eight choices |
+| Agents | agents on this computer; in TIA LahLah OPC also agent safety, webhooks, company systems and the terminal panel |
+| General | theme, week start, reminders; in TIA LahLah OPC also the owner's name, WhatsApp reminders, startup and power |
+| Data | team file, planner backup; in TIA LahLah OPC also calendar sync, maintenance and more pages |
+| About | version and updates (section 45), who made it, privacy, terms, feedback |
+
+**The eight choices**, as cards in this order. The id is the runner of a subscription or the provider of a key.
+
+| Id | Title | Under it |
+|---|---|---|
+| `claude-code` | Claude subscription | Your Claude plan, through Claude Code |
+| `anthropic` | Claude API key | Pay for what you use |
+| `codex` | OpenAI subscription | Your ChatGPT plan, through Codex |
+| `openai` | OpenAI API key | Pay for what you use |
+| `deepseek` | DeepSeek API key | Pay for what you use |
+| `kimi` | Kimi API key | Pay for what you use |
+| `glm` | GLM API key | Pay for what you use |
+| `openrouter` | OpenRouter API key | Pay for what you use |
+
+- **The choice in use** is `defaultRunner` when that is a subscription, else the provider of the default model (section 12).
+  Above the cards: "New agents run on", its name with the model (`Claude subscription · Claude Haiku 5.5`), and "Ready to work."
+  or "Not connected yet. Choose one below and connect it."
+- **Ready** means: the subscription's program is there and signed in, or the key is set. A card says **In use** (in use and ready),
+  the state of the subscription (section 15), **Key set** or **No key**.
+- **One card is open**, and under the cards are its two steps. The page opens on the choice in use when it is ready, else on the
+  first one that is ready, else on the choice in use. Opening a card changes nothing.
+- **Step 1, Connect.** A subscription: its state, the lines to run and **Check again**. A key: one box and **Connect**, which saves the
+  key and tries it (the "Load models" call of section 2) in one go, then says "It works: N models available." or the error. A key that is
+  set has **Test key**, **Change key** and **Remove key**. **Get a key** opens the provider's page; the address of the API is under
+  **Advanced**.
+- **Step 2, Choose a model.** The models are shown at once: the built-in ones as cards, then **Another model**, a search in the models
+  the provider lists, where an id can also be typed. They cannot be pressed until step 1 is done. **Pressing a model puts the choice
+  and the model in use** (`defaultRunner`, `defaultProvider`, `defaultModel`) and says "New agents now run on ….". A key that is
+  set brings its list of models by itself, once while the page is open; this is a list only, no model is called.
+- **The first connection works at once.** When a choice becomes ready while the one in use is not, it is put in use with its first
+  built-in model. Not when it is the one in use already (its model stays), and not without built-in models (Kimi, GLM, OpenRouter).
+- **Use for all N AI agents…** is there when the choice in use is ready and an agent is on something else. After the owner confirms,
+  every AI agent gets the runner and the model, with the default effort. People are never changed.
+
+| Provider | Get a key |
+|---|---|
+| Kimi | `https://platform.moonshot.ai/console/api-keys` |
+| GLM | `https://z.ai/manage-apikey/apikey-list` |
+| OpenRouter | `https://openrouter.ai/settings/keys` |
+
+**Pages are as wide as the window lets them be.** Closing the AI assistant's panel gives its room to the page. A line of running text
+stays readable (about 92 characters); boxes, cards and lists take the width.
+
+**Company Profile** (LahLah OPC, which holds several companies): under the profile, **Your companies** as cards with **New company**,
+then **Sample companies** as cards that say what is in them. **Open <name>** opens the sample as a company of its own (section 42)
+and **Replace this company…** loads it over the open one after a warning. Export and import of the profile are at the top.
+
+### Test vectors
+- The titles in order: Claude subscription, Claude API key, OpenAI subscription, OpenAI API key, DeepSeek API key, Kimi API key,
+  GLM API key, OpenRouter API key. An unknown id is the first one.
+- Nothing set: in use `anthropic`, open `anthropic`. Claude Code signed in: open `claude-code`. Keys of DeepSeek and OpenAI: open
+  `openai`. Keys of Claude and DeepSeek with the default model `deepseek-v4-pro`: open `deepseek`.
+- Nothing ready, Claude Code gets signed in: in use `claude-code` with `claude-haiku-5-5`. An OpenAI key: `openai` with `gpt-6.2-sol`.
+  An OpenAI key while a Claude key is set: nothing changes. A Claude key with the default model `claude-opus-5-6`: the model stays. An
+  OpenRouter key: nothing changes, the owner picks a model.
+- `claude-code` with `anthropic` / `claude-haiku-5-5`: `Claude subscription · Claude Haiku 5.5`. `codex` with the same model:
+  `OpenAI subscription`.
+- OpenAI lists `gpt-6.2-sol`, `gpt-6-nano`, `o5-mini`, `gpt-6-nano`: Another model has `gpt-6-nano` and `o5-mini`. Typed `NANO`: `gpt-6-nano`, and
+  `NANO` can be used as an id. Typed ` gpt-6-nano `: nothing to use as an id.

@@ -199,7 +199,7 @@ struct PlannerMacApp: App {
         Settings {
             MacSettingsPane()
                 .environment(\.font, .ll(.body))
-                .frame(width: 520)
+                .frame(minWidth: 760, idealWidth: 940, minHeight: 560, idealHeight: 760)
                 .environment(Workforce.shared)
                 // The Settings scene is separate from the WindowGroup, so it needs the
                 // container too — without it any @Query here silently returns nothing.

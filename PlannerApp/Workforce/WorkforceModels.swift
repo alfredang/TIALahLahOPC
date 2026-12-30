@@ -350,7 +350,7 @@ enum WFRunnerKind: String, CaseIterable, Identifiable, Sendable {
     var title: String {
         switch self {
         case .claudeCode: return "Claude subscription"
-        case .codex: return "ChatGPT subscription"
+        case .codex: return "OpenAI subscription"
         case .api: return "API key"
         }
     }
@@ -591,6 +591,14 @@ struct WFMember: Hashable, Sendable, Identifiable {
         copy.schedules = schedules.map { var s = $0; s.id = UUID().uuidString.lowercased(); s.lastRunAt = nil; return s }
         copy.webhooks = webhooks.map { var w = $0; w.id = UUID().uuidString.lowercased(); return w }
         return copy
+    }
+
+    /// This agent on the device's choice of AI. A subscription of another provider starts on its app's own model.
+    func moved(to ref: WFModelRef, runner: WFRunnerKind) -> WFMember {
+        var next = switched(to: ref)
+        next.runner = runner.rawValue
+        if let provider = runner.provider, provider != ref.provider { next.model = WFModelRef(); next.model.provider = provider; next.model.model = "" }
+        return next
     }
 
     /// Moves the agent to another runner, with a model that runner can use. An empty model is the
@@ -1449,6 +1457,11 @@ struct WorkforceDoc: Hashable, Sendable {
     /// provider and model with the default effort. People are never among them.
     func agents(notOn ref: WFModelRef) -> [WFMember] {
         members.filter { $0.isAgent && $0.model != $0.switched(to: ref).model }
+    }
+
+    /// The AI agents "Use for all AI agents" would change: those not on this runner, provider and model with the default effort.
+    func agents(notOn ref: WFModelRef, runner: WFRunnerKind) -> [WFMember] {
+        members.filter { $0.isAgent && ($0.runnerKind != runner || $0.model != $0.moved(to: ref, runner: runner).model) }
     }
 
     /// The team a new company starts with: you, the CEO, then Atlas, who runs Oracle, Nova, Forge and
