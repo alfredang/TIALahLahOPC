@@ -127,6 +127,47 @@ struct BlackTopBar: NSViewRepresentable {
             window.backgroundColor = BlackTopBar.colour
             // The close button sits in the title bar's own view; its appearance decides the title's colour.
             window.standardWindowButton(.closeButton)?.superview?.appearance = NSAppearance(named: .darkAqua)
+            addAssistantButton(to: window)
         }
+
+        /// "AI assistant" at the right of the top bar, as in LahLah OPC: it opens and closes the side panel.
+        private func addAssistantButton(to window: NSWindow) {
+            guard !window.titlebarAccessoryViewControllers.contains(where: { $0 is AssistantBarButton }) else { return }
+            window.addTitlebarAccessoryViewController(AssistantBarButton())
+        }
+    }
+}
+
+/// The top bar's button for the assistant panel. The strip at the right edge of the window does the same.
+final class AssistantBarButton: NSTitlebarAccessoryViewController {
+    init() {
+        super.init(nibName: nil, bundle: nil)
+        layoutAttribute = .trailing
+        let host = NSHostingView(rootView: AssistantBarLabel())
+        host.frame.size = host.fittingSize
+        view = host
+    }
+
+    @available(*, unavailable) required init?(coder: NSCoder) { fatalError("not used") }
+}
+
+private struct AssistantBarLabel: View {
+    @AppStorage("hermesPanelVisible") private var visible = true
+
+    var body: some View {
+        Button { visible.toggle() } label: {
+            HStack(spacing: 5) {
+                Image(systemName: "sparkles").foregroundStyle(LL.ember)
+                Text("AI assistant").foregroundStyle(Color(white: 0.86))
+            }
+            .font(.system(size: 12, weight: .medium))
+            .padding(.horizontal, 9).padding(.vertical, 3)
+            .background(visible ? Color.white.opacity(0.12) : .clear, in: RoundedRectangle(cornerRadius: 6))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(visible ? "Close the AI assistant" : "Open the AI assistant")
+        .accessibilityIdentifier("topbar.assistant")
+        .padding(.trailing, 8)
     }
 }

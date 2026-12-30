@@ -574,8 +574,9 @@ Nothing in the team file changes. A 4.1 app reads a 4.2 team exactly as before.
   | DeepSeek | `https://platform.deepseek.com/api_keys` |
 - The base URL of a featured provider is under an **Advanced** disclosure, closed by default.
 - GLM, Kimi and OpenRouter are under a collapsed **More providers** group and behave as in 4.1.
-- API keys only. There is no "sign in with a subscription" control. Keep the text that keys are in the
-  platform's secure storage and are never exported or put in the team file.
+- A provider is used with an API key. The page has no "sign in with a subscription" control: the owner signs in to a
+  subscription in its own app (section 15, "What an agent runs on") and the desktop apps only show whether it is ready.
+  Keep the text that keys are in the platform's secure storage and are never exported or put in the team file.
 - The key errors of section 2 now read "Check the API key in Settings ▸ AI models." and
   "Add a <Provider> API key in Settings ▸ AI models."
 
@@ -716,15 +717,62 @@ agent is off, and starts again when its timing changes, so switching a job on or
 already past. An interval counts from that same moment: `max(lastRunAt, appFirstSeenIt) + everyMinutes`. A job due while the app was closed still fires once on the next launch.
 
 ### What an agent runs on
-`runner` is `api` (a provider and an API key), `claude-code` (the Claude Code app on that Mac, with the owner's Claude
-subscription) or `codex` (the Codex app on that Mac, with the owner's ChatGPT subscription). The last two work only in the
-company's own Mac app. The other apps keep the value and run that agent on its `model` with an API key.
+`runner` is `api` (a provider and an API key), `claude-code` (the Claude Code app on that computer, with the owner's Claude
+subscription) or `codex` (the Codex app on that computer, with the owner's ChatGPT subscription). Any other value counts as
+`api`. The last two work in the desktop apps, on Windows and on a Mac. A phone keeps the value and runs that agent on its
+`model` with an API key.
+
+**Names.** `claude-code` is shown as **Claude subscription**, `codex` as **ChatGPT subscription**, `api` by its provider.
+A card or a row says what the agent runs on: `Claude subscription · Haiku 5.5`, or `ChatGPT subscription` alone when the
+subscription picks the model.
+
+**A run on a subscription (desktop).**
+- The app only starts the program (`claude` or `codex`). It never reads, stores or shows the subscription's sign-in, and
+  needs no API key for that agent.
+- The agent gets the same system prompt, and the same tools as on an API key (section 17, with the connectors of its
+  team). They are offered through an MCP endpoint on `127.0.0.1` with a port picked for the run and a token that is good for
+  that run only; the endpoint closes when the run ends. The app runs each tool itself, so the steps are recorded as for an
+  API run and a write still asks the owner.
+- The program cannot run commands, search the web or change files, reads none of the owner's own settings for it (hooks,
+  plugins, connectors, instructions), and starts in an empty folder. Claude Code has the team's tools and no others. Codex
+  is started read-only and keeps a few tools of its own that change nothing on the computer (the time, its own goals,
+  looking at or making an image).
+- The system prompt, the task and the token never go on a command line: they go through standard input, a file only the
+  owner can read that is removed after the run, or the environment.
+- `model.model` is passed on when its provider is the subscription's own (`anthropic` for `claude-code`, `openai` for
+  `codex`). With any other provider, or no model, the subscription's default model is used.
+- Stop ends the program and everything it started. A run that is not finished after 30 minutes is ended the same way and
+  fails with `<name> did not finish within 30 minutes.`
+- A program that is not there or not signed in fails the run with one sentence:
+  `Claude Code is not installed on this computer. Install it, then press Check again in Settings ▸ AI models.` and
+  `Claude Code is not signed in. In a terminal, run: claude auth login` (for Codex: `Codex`, `codex login`).
+
+**Settings ▸ AI models (desktop)** starts with **AI subscriptions**: one row for each, with `Not installed`, `Not signed in`
+or `Ready`, the steps to install it and sign in on Windows and on a Mac, and **Check again**. The check asks the program
+itself (`claude auth status`, `codex login status`) and keeps only signed in or not, and the plan's name.
+
+**Choosing it.** The agent editor has **Runs on**: API key, Claude subscription, ChatGPT subscription. A subscription that is
+not ready on this computer cannot be picked, and the editor says why. The device setting `defaultRunner` (absent: `api`) is
+what a new agent runs on, and "Use this for all AI agents" sets `runner` with the model. `defaultRunner` is a device
+setting, so it is never in the team file.
 
 ### Test vectors
 - A team with group Staff (human) and one human in it survives a write and a read. The same `groupId` on an agent is no group.
 - A second human group named ` staff ` is refused; an agent group named `Staff` is allowed.
 - Daily 08:00, last run yesterday 08:00, switched on again at 09:00 today: not due until tomorrow 08:00.
 - Every 60 minutes, last run days ago, switched on again at 07:30: due at 08:30.
+- `runner: "claude-code"`, no Anthropic key, Claude Code ready, desktop: the run goes through `claude`, its answer is the
+  run's output, and a tool it calls is one step. The same agent on a phone: `Add a Claude API key in Settings ▸ AI models.`
+- `runner: "codex"` with `model` `anthropic` / `claude-haiku-5-5`: Codex is started without a model. With `openai` /
+  `gpt-5.5`: with `-m gpt-5.5`.
+- `runner: "claude-code"`, Claude Code not found: the run fails with `Claude Code is not installed on this computer. Install
+  it, then press Check again in Settings ▸ AI models.` and no key is asked for.
+- `runner: "hermes"` stays in the team file as it is, and that agent runs as `api`.
+- Windows, `PATH` = `C:\Program Files\nodejs;C:\Users\Mei Lin\AppData\Roaming\npm`, `PATHEXT` = `.COM;.EXE;.BAT;.CMD`, only
+  `C:\Users\Mei Lin\AppData\Roaming\npm\codex.cmd` exists: Codex is found there and started through `cmd.exe`, with the
+  path in quotes. No `PATH` entry but `C:\Users\Mei Lin\.local\bin\claude.exe` exists: Claude Code is found there and
+  started directly.
+- A request to the endpoint without the run's token: 401, and no tool runs. After the run ends: the port is closed.
 
 ## 16. The CEO is a person, and only people make the org chart
 
@@ -1576,6 +1624,9 @@ assistant keeps that app's own chat (its model menu, access and terminal view), 
   panel at the right of the window; so does Ctrl+J (⌘J on a Mac). The panel is 380 points wide, the pages take the rest,
   and at a window narrower than 1 000 points it lies over the pages. Open or closed is remembered on the device. On
   Windows the button stands left of the window's three buttons.
+  While the panel is closed, a strip stays at the right edge of the window, with the sparkle icon and "AI assistant"
+  written down it; a press on the strip opens the panel too. Both ways are there in every desktop app. At a window
+  narrower than 1 000 points the strip is left out, and the button in the top bar remains.
 - **Who answers.** At the top of the panel, a menu of the active agents, the coordinator (section 5) first and chosen to
   begin with; the choice is remembered on the device. Beside it, **New chat**, and a button that closes the panel.
   With no active agent the panel says "Add an AI agent first (Workforce ▸ Agent)." and has no box.
