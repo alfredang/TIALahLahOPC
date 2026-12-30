@@ -176,7 +176,7 @@ final class MacJobs {
 
     /// The programs' part of the Execution log.
     var logLines: [WFLogLine] {
-        func name(_ id: String) -> String { jobs.first { $0.id == id }?.name ?? id }
+        func name(_ id: String) -> String { jobs.first { $0.id == id }.map(title) ?? id }
         var lines = entries.filter { !$0.quiet }.reversed().flatMap { entry in
             [WFLogLine(id: "\(entry.id):start", at: entry.at, kind: .started, name: Self.logName, work: "job:\(entry.job)", title: name(entry.job)),
              WFLogLine(id: "\(entry.id):end", at: entry.at.addingTimeInterval(Double(entry.seconds)), kind: entry.failed ? .failed : .finished, name: Self.logName,
@@ -184,7 +184,7 @@ final class MacJobs {
         }
         for job in jobs where job.memberId == nil && running.contains(job.id) {
             let at = records[job.id]?.lastRun ?? Date()
-            lines.append(WFLogLine(id: "\(job.id):now", at: at, kind: .started, name: Self.logName, work: "job:\(job.id)", title: job.name))
+            lines.append(WFLogLine(id: "\(job.id):now", at: at, kind: .started, name: Self.logName, work: "job:\(job.id)", title: title(job)))
         }
         return lines
     }
@@ -202,7 +202,7 @@ final class MacJobs {
         let telling = Dictionary(jobs.map { ($0.id, $0.telling) }, uniquingKeysWith: { first, _ in first })
         return Entry.told(entries) { telling[$0] ?? .problems }.map { entry in
             WFUpdate(id: entry.id, runId: entry.id, at: entry.ended, name: Self.logName,
-                     title: jobs.first { $0.id == entry.job }?.name ?? entry.job, text: entry.text, failed: entry.failed, kind: .report,
+                     title: jobs.first { $0.id == entry.job }.map(title) ?? entry.job, text: entry.text, failed: entry.failed, kind: .report,
                      topics: entry.failed ? [.risk] : [])
         }
     }
@@ -296,14 +296,14 @@ final class MacJobs {
             (failure, said) = (ranOut ? "It took longer than \(minutes) minutes and was stopped." : WorkforceEngine.text(of: error), "")
         }
         var record = records[job.id] ?? Record()
-        let message = Self.message(job: job.name, before: record, failure: failure, said: job.telling.phones ? said : "")
+        let message = Self.message(job: title(job), before: record, failure: failure, said: job.telling.phones ? said : "")
         record.failed = failure != nil
         if let failure { record.text = failure } else if !said.isEmpty { (record.text, record.textAt) = (said, Date()) } else if records[job.id]?.failed == true { record.text = "" }
         if job.memberId == nil {
             let entry = Entry(job: job.id, at: began, seconds: Int(Date().timeIntervalSince(began)), failed: failure != nil, text: failure ?? said, byHand: byHand.contains(job.id) ? true : nil)
             entries = Entry.kept([entry] + entries)
             // A sync every five minutes with nothing to tell would bury the rest of the Execution log.
-            if place == Self.folder, !entry.quiet { ExecutionLog.keep(Array(logLines.reversed().filter { $0.id.hasPrefix(entries[0].id) }), title: "Job \(job.name)") }
+            if place == Self.folder, !entry.quiet { ExecutionLog.keep(Array(logLines.reversed().filter { $0.id.hasPrefix(entries[0].id) }), title: "Job \(title(job))") }
         }
         record.seconds = Int(Date().timeIntervalSince(began))
         records[job.id] = record
@@ -343,7 +343,7 @@ final class MacJobs {
     private func runAgent(_ job: MacJob) async throws -> String {
         let engine = Workforce.shared.engine
         guard let member = Workforce.shared.store.doc.member(job.memberId), member.enabled else { throw WFRunError.message("Its agent is gone or switched off.") }
-        var input = "Scheduled job: \(job.name)\n\n\(instructions(job))"
+        var input = "Scheduled job: \(title(job))\n\n\(instructions(job))"
         if let before = job.before, let program = before.first {
             let output = try await WFCommandLine.run(program, arguments: Array(before.dropFirst()), input: "", folder: job.folder.map { URL(fileURLWithPath: $0) })
             input += "\n\n## What was found just now\n\(String(decoding: output.stdout, as: UTF8.self))"

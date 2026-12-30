@@ -435,6 +435,7 @@ Spec section 47. Checks: `scripts/test-workforce.swift` (803). Seen on sample da
 - **A workflow with parts** (this app only): `MacJob.partOf` is the id of the workflow's first job, `part` is what that first job is called
   among the parts. `MacJobs.workflows`, `parts(_:)` and `title(_:)` are the way to read them. Each part keeps its own times, agent, permissions,
   instructions, notes and records: merge jobs this way when their times or agents differ.
+  Messages, the log and the task text say `<workflow>: <part>`. Hub hand-overs reach only direct reports: agents of different managers are parts, not a hand-over.
 - **Merged jobs**: when one job takes over the work of others, put their ids and names in `formerly`, so that their executions stay with it.
 - `jobs.json` is changed by hand only while the app is closed. Leave the records of the ids that stay, or a job fires at once.
 - Pictures: `-debugSidebar jobs -workflows.layout list -debugWindowSize 980,900` for the narrow window.
