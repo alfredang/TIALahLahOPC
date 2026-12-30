@@ -2045,17 +2045,17 @@ tells them when a newer one exists.
   - The app asks the latest release of its download repository for its version 10 seconds after it starts and every
     4 hours, and when the button is pressed. Nothing about the person or the company is sent.
   - With the switch on, a newer version is downloaded in the background and checked against the release's checksum.
-    When it is ready the state is "Version <new> is ready." with the button **Restart to update**, and the same
-    button is at the foot of the side bar. The app also installs it when it is quit. A restart stops runs that are
+    When it is ready the state is "New version <new> is available. Restart to update." with the button **Restart to update**.
+    The foot of the side bar says "New version <new> is available." over the same button. The app also installs it when it is quit. A restart stops runs that are
     still going, so the app never restarts by itself.
-  - With the switch off, nothing is downloaded: the state is "Version <new> is available." with the button
+  - With the switch off, nothing is downloaded: the state is "New version <new> is available." with the button
     **Download and install**.
-  - The states in words: "Checking for updates…", "LahLah OPC is up to date.", "Version <new> is available.",
-    "Downloading version <new>: <n>%", "Version <new> is ready.", and when it fails "The update could not be
+  - The states in words: "Checking for updates…", "LahLah OPC is up to date.", "New version <new> is available.",
+    "Downloading version <new>: <n>%", "New version <new> is available. Restart to update.", and when it fails "The update could not be
     fetched: <reason>" with the button **Open the download page**. A copy that was not installed (run from source)
     says "Updates come with the installed app."
 - **Phone.** The store installs updates. Once a day, when it opens, the app asks the store which version it serves;
-  when that one is newer, Settings and About show "Version <new> is available." with the button **Update**, which
+  when that one is newer, Settings and About show "New version <new> is available." with the button **Update**, which
   opens the app's store page. Only the app's own id is sent.
 - **Native Mac app.** It is not published, so it has no update check: it shows its version only.
 
@@ -2064,8 +2064,8 @@ tells them when a newer one exists.
 - Not newer: `4.4` than `4.4.0` (equal); `4.21.0-beta` than `4.21.0`; `4.20.0` than `4.21.0`; `abc` than `1.0`;
   `1.0` than `abc`; the empty version than anything.
 - Desktop words, for the app at 4.20.0: checking → "Checking for updates…"; current → "LahLah OPC is up to date.";
-  available 4.21.0 → "Version 4.21.0 is available."; downloading 4.21.0 at 41.6 → "Downloading version 4.21.0: 42%";
-  ready 4.21.0 → "Version 4.21.0 is ready."; error "net::ERR_INTERNET_DISCONNECTED" → "The update could not be
+  available 4.21.0 → "New version 4.21.0 is available."; downloading 4.21.0 at 41.6 → "Downloading version 4.21.0: 42%";
+  ready 4.21.0 → "New version 4.21.0 is available. Restart to update."; error "net::ERR_INTERNET_DISCONNECTED" → "The update could not be
   fetched: net::ERR_INTERNET_DISCONNECTED"; not installed → "Updates come with the installed app."
 
 ## 46. The phone app can be locked with Face ID

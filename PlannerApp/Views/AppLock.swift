@@ -272,7 +272,7 @@ struct AppVersionRows: View {
         .accessibilityIdentifier("app.version")
         if let newer = update.available {
             HStack {
-                Text("Version \(newer) is available.")
+                Text("New version \(newer) is available.")
                 Spacer()
                 Link("Update", destination: StoreUpdate.storePage)
                     .font(.ll(.body, .semibold))
