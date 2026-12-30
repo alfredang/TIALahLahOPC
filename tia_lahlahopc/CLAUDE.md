@@ -424,6 +424,19 @@ Spec sections 25 to 28. Checks: `scripts/test-workforce.swift` (551) and the new
   beside Telegram and WhatsApp. **Not tried against the live services yet**: only what they send was tested, from
   their documented shapes. Services that need a public webhook (LINE, Teams, Google Chat…) are listed as not possible.
 
+## 4.31: the app updates itself from this Mac
+
+Spec section 45 (Native Mac app). Checks: `scripts/test-self-update.swift` (23; give it the installed app as its argument).
+
+- `build-dmg.sh` ends by putting the notarised app in `~/Library/Application Support/TIA LahLah OPC Updates/`. The installed app looks there
+  10 seconds after it starts and every 10 minutes, and installs what it finds when it is quit, or with **Restart to update**. So run
+  `build-dmg.sh` only for a build that is tested: it reaches the owner at the next quit. Nothing is published.
+- `Services/SelfUpdateFiles.swift` (pure, tested): which build is newer, the signature (the new app must meet the running app's own designated
+  requirement) and the swap of the two apps in one step. `Services/SelfUpdate.swift`: when to look and when to install. `Views/UpdatesSection.swift`: Settings ▸ Updates
+  and the button at the foot of the sidebar.
+- The app never restarts by itself, and the button asks first while a workflow runs. A new version needs a higher version, or the same version and a higher build.
+- Picture: `-debugUpdate 4.99`.
+
 ## 4.30: every workflow shows its status, its last executions and its times; related jobs are one workflow
 
 Spec section 47. Checks: `scripts/test-workforce.swift` (803). Seen on sample data only.

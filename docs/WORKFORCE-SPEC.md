@@ -1966,7 +1966,18 @@ tells them when a newer one exists.
 - **Phone.** The store installs updates. Once a day, when it opens, the app asks the store which version it serves;
   when that one is newer, Settings and About show "Version <new> is available." with the button **Update**, which
   opens the app's store page. Only the app's own id is sent.
-- **Native Mac app.** It is not published, so it has no update check: it shows its version only.
+- **Native Mac app.** It is not published, so it takes its updates from a folder on the same Mac, where the build
+  script puts each finished build. Settings has the section **Updates** with the version, the switch **Update TIA
+  LahLah OPC automatically**, the state in words and **Check for updates**.
+  - It looks 10 seconds after it starts, every 10 minutes, and when the button is pressed. A build counts when its
+    version is newer, or when the version is the same and the build number is higher; then the words name both,
+    "4.31 (115)".
+  - A build that is not whole, or is not signed by the same developer for the same app, is never used: "The update
+    could not be used: it is not signed like this app".
+  - With the switch on, the state is "Version <new> is ready." with **Restart to update**, also at the foot of the
+    side bar, and the app installs it when it is quit. With the switch off, the state is "Version <new> is
+    available." and only the button installs it. The app never restarts by itself, and the button asks first when a
+    workflow is running.
 
 ### Test vectors
 - Newer: `4.21.0` than `4.20.0`; `4.10.0` than `4.9.9`; `v4.21.0` than `4.20.9`; `5` than `4.99`.
@@ -1976,6 +1987,8 @@ tells them when a newer one exists.
   available 4.21.0 → "Version 4.21.0 is available."; downloading 4.21.0 at 41.6 → "Downloading version 4.21.0: 42%";
   ready 4.21.0 → "Version 4.21.0 is ready."; error "net::ERR_INTERNET_DISCONNECTED" → "The update could not be
   fetched: net::ERR_INTERNET_DISCONNECTED"; not installed → "Updates come with the installed app."
+- Native Mac app at 4.30 (113): a build 4.31 (114) → "4.31"; 4.30 (114) → "4.30 (114)"; 4.30 (113), 4.30 (112) and
+  4.29 (200) → nothing.
 
 ## 46. The phone app can be locked with Face ID
 

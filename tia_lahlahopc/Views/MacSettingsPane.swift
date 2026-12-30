@@ -135,6 +135,8 @@ struct MacSettingsPane: View {
                 pageLink(.about, "The version, and who made this app")
             }
 
+            UpdatesSection()
+
             aboutSection
         }
         .formStyle(.ll)

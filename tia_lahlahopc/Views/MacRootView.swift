@@ -709,6 +709,7 @@ struct MacRootView: View {
     /// The version and the iCloud state, always in view under the list. Settings is a row of Company.
     private var sidebarFooter: some View {
         VStack(alignment: .leading, spacing: 4) {
+            if case .ready = SelfUpdate.shared.state { RestartToUpdateButton().padding(.horizontal, 9).padding(.bottom, 4) }
             HStack(spacing: 6) {
                 Text(Self.versionLabel)
                 Spacer(minLength: 0)
