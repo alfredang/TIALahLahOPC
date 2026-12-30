@@ -959,7 +959,7 @@ extension WorkforceDoc {
 
     /// `- Customers: Cafes and offices in the east.`
     static func ontologyLine(_ page: WFKnowledge) -> String {
-        let summary = page.text.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }.first { !$0.isEmpty && !$0.hasPrefix("#") } ?? ""
+        let summary = page.text.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }.first { !$0.isEmpty && !WFOntology.isHeading($0) } ?? ""
         return summary.isEmpty ? "- \(page.title)" : "- \(page.title): \(summary.prefix(120))"
     }
 
@@ -973,9 +973,15 @@ extension WorkforceDoc {
 /// The Company Ontology (spec section 26): the pages a new company can start from.
 enum WFOntology {
     static let limit = 40, titleLimit = 80
-    static let indexName = "INDEX.md"
+    static let indexName = "INDEX.txt"
 
-    /// A page's file name without `.md`: letters and digits stay, everything else is one hyphen. "page" when nothing is left.
+    /// A line in capitals, or a Markdown heading in a page from before.
+    static func isHeading(_ line: String) -> Bool {
+        let line = line.trimmingCharacters(in: .whitespaces)
+        return line.hasPrefix("#") || (!line.hasPrefix("- ") && line != line.lowercased() && line == line.uppercased())
+    }
+
+    /// A page's file name without `.txt`: letters and digits stay, everything else is one hyphen. "page" when nothing is left.
     static func fileName(_ title: String) -> String {
         let parts = title.split(whereSeparator: { !($0.isLetter || $0.isNumber) })
         return parts.isEmpty ? "page" : parts.joined(separator: "-")
@@ -991,10 +997,10 @@ enum WFOntology {
             var name = base, number = 2
             while !taken.insert(name.lowercased()).inserted { (name, number) = ("\(base)-\(number)", number + 1) }
             let line = WorkforceDoc.ontologyLine(page)
-            lines.append("- [\(page.title)](\(name).md)" + line.dropFirst(2 + page.title.count))
-            files.append(("\(name).md", page.text.hasSuffix("\n") ? page.text : page.text + "\n"))
+            lines.append("- \(page.title) (\(name).txt)" + line.dropFirst(2 + page.title.count))
+            files.append(("\(name).txt", page.text.hasSuffix("\n") ? page.text : page.text + "\n"))
         }
-        let index = "# Company ontology\n\nThe company in pages. Open the file of a page when the task touches it.\n\n" + lines.joined(separator: "\n") + "\n"
+        let index = "COMPANY ONTOLOGY\n\nThe company in pages. Open the file of a page when the task touches it.\n\n" + lines.joined(separator: "\n") + "\n"
         return [(indexName, index)] + files
     }
 
@@ -1005,7 +1011,7 @@ enum WFOntology {
         var about: String
         var heads: [String]
         var id: String { title }
-        var text: String { "# \(title)\n\n" + heads.map { "## \($0)\n\n" }.joined() }
+        var text: String { "\(about).\n\n" + heads.map { "\($0.uppercased())\n\n" }.joined() }
     }
     static let defaults = [
         Default(title: "Business", about: "What the company does and how it earns money", heads: ["What we do", "Lines of business", "Markets and places", "How we earn money"]),

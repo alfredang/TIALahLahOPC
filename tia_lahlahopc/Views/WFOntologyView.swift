@@ -35,7 +35,7 @@ struct WFOntologyView: View {
                     Button("Empty page") { add(freeTitle("New page"), "") }
                 }
                 .fixedSize().disabled(pages.count >= WFOntology.limit).accessibilityIdentifier("ontology.add")
-                Button("Import Markdown…", action: importFiles).llButton()
+                Button("Import text…", action: importFiles).llButton()
                 Button("Export…", action: export).llButton().disabled(pages.isEmpty)
             }
             HStack(alignment: .top, spacing: 16) {
@@ -121,8 +121,8 @@ struct WFOntologyView: View {
             TextEditor(text: $text)
                 .font(.system(size: 13.5, design: .monospaced)).scrollContentBackground(.hidden).padding(8)
                 .background(LL.panel, in: RoundedRectangle(cornerRadius: 10)).overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(LL.hairline))
-                .accessibilityLabel("Text of \(page.title), in Markdown")
-            Text("Markdown. Agents see this page as “\(WorkforceDoc.ontologyLine(WFKnowledge(title: title, text: text)).dropFirst(2))”. \(text.count) of \(WFKnowledge.textLimit) characters.")
+                .accessibilityLabel("Text of \(page.title)")
+            Text("Plain text: the first line says what the page holds, a line in capitals is a heading. Agents see this page as “\(WorkforceDoc.ontologyLine(WFKnowledge(title: title, text: text)).dropFirst(2))”. \(text.count) of \(WFKnowledge.textLimit) characters.")
                 .font(.ll(.caption)).foregroundStyle(text.count > WFKnowledge.textLimit ? LL.danger : LL.muted).lineLimit(2)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -232,7 +232,7 @@ struct WFOntologyView: View {
         guard panel.runModal() == .OK, let folder = panel.url else { return }
         for page in pages {
             let name = page.title.replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: ":", with: "-")
-            try? Data(page.text.utf8).write(to: folder.appendingPathComponent("\(name).md"), options: .atomic)
+            try? Data(page.text.utf8).write(to: folder.appendingPathComponent("\(name).txt"), options: .atomic)
         }
         NSWorkspace.shared.activateFileViewerSelecting([folder])
     }

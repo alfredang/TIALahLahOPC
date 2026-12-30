@@ -550,7 +550,8 @@ enum WFWorkflow {
 enum WFOnboarding {
     static let origin = "onboarding"
     static let noteLimit = 600
-    static let pageLimit = 6_000
+    /// Pages are given whole. Only when all of them together are longer than this, each is cut to an equal share.
+    static let pagesLimit = 400_000
     static let word = "CONFIRMED"
 
     enum State: String, Equatable { case none, running, confirmed, stale }
@@ -578,8 +579,9 @@ enum WFOnboarding {
             4. Read your role, what you answer for, who you report to and your teams.
             Then answer with the word \(word) alone on the first line, followed by at most five short points: what you will do, and what you will never do, because of what you read. If something you need for your role is missing, end with one line that starts with "Question:". Use no tools.
             """]
+        let long = doc.ontology.reduce(0) { $0 + $1.text.count } > pagesLimit, share = pagesLimit / max(1, doc.ontology.count)
         for page in doc.ontology {
-            parts.append("## \(page.title)\n\(page.text.prefix(pageLimit))")
+            parts.append("## \(page.title)\n\(long ? String(page.text.prefix(share)) : page.text)")
         }
         return parts.joined(separator: "\n\n")
     }

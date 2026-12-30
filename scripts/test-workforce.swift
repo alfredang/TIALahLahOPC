@@ -1005,13 +1005,16 @@ struct WorkforceTests {
             check(WFOntology.files([]).isEmpty, "26: no pages give no files")
             equal(WFOntology.defaultsLeft([]).map(\.title), ["Business", "Customers", "Suppliers", "Products and Services", "Processes", "Rules", "Policies", "Systems", "People and Roles", "Glossary"], "26: ten default pages")
             equal(WFOntology.defaultsLeft([WFKnowledge(title: "customers"), WFKnowledge(title: "Refund policy")]).count, 9, "26: a page that is there is no default any more")
-            equal(WFOntology.defaults.last?.text, "# Glossary\n\n## Words we use\n\n## Short forms\n\n", "26: the text of a default")
+            equal(WFOntology.defaults.last?.text, "The words and short forms used here.\n\nWORDS WE USE\n\nSHORT FORMS\n\n", "26: the text of a default")
+            equal(WorkforceDoc.ontologyLine(WFKnowledge(title: "Glossary", text: WFOntology.defaults.last!.text)), "- Glossary: The words and short forms used here.", "26: the line of a default")
+            equal(WorkforceDoc.ontologyLine(WFKnowledge(title: "Rules", text: "1. ALWAYS\n\nAsk first.")), "- Rules: Ask first.", "26: a line in capitals is a heading")
+            equal(WorkforceDoc.ontologyLine(WFKnowledge(title: "Rules", text: "- WSQ")), "- Rules: - WSQ", "26: a list line is no heading")
             let asFiles = WFOntology.files(team.ontology + [WFKnowledge(title: "HR / Processes", text: "Leave first.")])
-            equal(asFiles.map(\.name), ["INDEX.md", "Customers.md", "HR-Processes.md"], "26: the index and one file a page")
-            check(asFiles[0].text.hasPrefix("# Company ontology\n\nThe company in pages. Open the file of a page when the task touches it.\n\n"), "26: the index starts with its heading")
-            check(asFiles[0].text.hasSuffix("- [Customers](Customers.md): Cafes and offices in the east.\n- [HR / Processes](HR-Processes.md): Leave first.\n"), "26: the index links each page with its summary")
+            equal(asFiles.map(\.name), ["INDEX.txt", "Customers.txt", "HR-Processes.txt"], "26: the index and one file a page")
+            check(asFiles[0].text.hasPrefix("COMPANY ONTOLOGY\n\nThe company in pages. Open the file of a page when the task touches it.\n\n"), "26: the index starts with its heading")
+            check(asFiles[0].text.hasSuffix("- Customers (Customers.txt): Cafes and offices in the east.\n- HR / Processes (HR-Processes.txt): Leave first.\n"), "26: the index names the file of each page with its summary")
             equal(asFiles[2].text, "Leave first.\n", "26: a page's file is its text and a newline")
-            equal(WFOntology.files([WFKnowledge(title: "A&B"), WFKnowledge(title: "a b"), WFKnowledge(title: "!!")]).map(\.name), ["INDEX.md", "A-B.md", "a-b-2.md", "page.md"], "26: file names from titles")
+            equal(WFOntology.files([WFKnowledge(title: "A&B"), WFKnowledge(title: "a b"), WFKnowledge(title: "!!")]).map(\.name), ["INDEX.txt", "A-B.txt", "a-b-2.txt", "page.txt"], "26: file names from titles")
             equal((try? WorkforceDoc(json: team.json))?.ontology.first?.title, "Customers", "26: pages are read back")
 
             // Section 29: onboarding, and an agent that is stopped.
@@ -1023,6 +1026,13 @@ struct WorkforceTests {
             check(WFOnboarding.confirmation("I have read everything.") == nil && WFOnboarding.confirmation("") == nil, "29: an answer without the word confirms nothing")
             let task = WFOnboarding.input(for: agent, doc: team)
             check(task.contains("## Customers\n# Customers") && task.contains("the word CONFIRMED alone"), "29: the task holds every page and asks for the word")
+            var wide = team
+            wide.ontology = (0..<2).map { WFKnowledge(title: "Page \($0)", text: String(repeating: "z", count: 20_000)) }
+            let whole = WFOnboarding.input(for: agent, doc: wide)
+            check(whole.components(separatedBy: String(repeating: "z", count: 20_000)).count == 3, "29: pages of 20 000 characters are given whole")
+            wide.ontology = (0..<30).map { WFKnowledge(title: "Page \($0)", text: String(repeating: "z", count: 20_000)) }
+            let shared = WFOnboarding.input(for: agent, doc: wide).split(whereSeparator: { $0 != "z" }).map(\.count).filter { $0 > 9 }
+            equal(shared, Array(repeating: 13_333, count: 30), "29: too many long pages are each cut to an equal share")
             equal(WFOnboarding.steps(team).map(\.title), ["Company Profile", "Company Ontology", "What the CEO told all agents", "Role and team", "Confirmation"], "29: the five boxes")
             var joined = agent
             joined.onboardedAt = team.ontology[0].updatedAt.addingTimeInterval(60); joined.onboardingNote = "I will ask first."

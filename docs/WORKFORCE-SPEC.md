@@ -1156,8 +1156,13 @@ CEO Notes is the CEO's own notebook: thoughts, ideas and reminders that are not 
 
 The Company Ontology is the company described in pages: who the customers are, who supplies it, how its processes run, what
 its policies say. It is the onboarding of every agent: each one knows which pages there are and opens the ones its task touches.
-- Top-level `ontology`, left out when empty: `[{"id", "title", "text", "updatedAt"}]`. `text` is Markdown. Limits: 40 pages,
+- Top-level `ontology`, left out when empty: `[{"id", "title", "text", "updatedAt"}]`. `text` is plain text. Limits: 40 pages,
   20 000 characters a page, 80 characters a title; titles are unique without regard to case.
+- **How a page is written.** Plain text, not Markdown: the first line says in one sentence what the page holds; a **heading** is a
+  line in capitals; a list line starts with `- ` or a number; there are no tables. In every rule here a heading is a line that has a
+  letter and no small letter and does not start with `- `, or, in a page from before, a line that starts with `#`. A page in Markdown is still
+  read, and an app that draws Markdown still draws it so (a page with a `#` heading, `**` or a table line `|---`); a plain page is shown as it is
+  written, with its headings in bold.
 - **Default pages.** Every company starts from the same ten, in this order, each with one line that says what it holds and
   headings to fill in:
 
@@ -1174,13 +1179,13 @@ its policies say. It is the onboarding of every agent: each one knows which page
   | People and Roles | Who does what, and who decides | Who does what; Who decides what; Who covers for whom |
   | Glossary | The words and short forms used here | Words we use; Short forms |
 
-  A default's text is `# <title>`, an empty line, then each heading as `## <heading>` and an empty line.
+  A default's text is what it holds and a full stop, an empty line, then each heading in capitals and an empty line.
 - The page lists the pages by title and opens one to read and edit. After them, under **Default pages, to fill in**, it lists
   the defaults whose title is not a page yet, each with what it holds; so a new company sees all ten. Opening one shows its
   headings and **Fill in this page**, which opens the editor. **A default is not in the team file until it is saved**: agents are
   not told about it, it is not exported, and it does not count towards the 40. A page that is deleted is a default again.
-- **Add page** offers the same defaults that are not there yet, and "Empty page". An app with files can bring in Markdown files (the file name without `.md` is the title; a page
-  with that title is replaced after a yes) and save all pages as Markdown files to a folder.
+- **Add page** offers the same defaults that are not there yet, and "Empty page". An app with files can bring in text files (`.txt`, and `.md` as before; the file name
+  without its ending is the title; a page with that title is replaced after a yes) and save all pages as `.txt` files to a folder.
 - **In the prompt**, after the company part and before memory, when there is at least one page:
   `## Company ontology` then `The company in pages. Open one with ontology_read, or look through all of them with
   ontology_search, when the task touches it.` then one line a page: `- <title>: <summary>`, where the summary is the first
@@ -1191,24 +1196,26 @@ its policies say. It is the onboarding of every agent: each one knows which page
 - Only the CEO changes the ontology. An agent that learns a fact for it says so in its answer; it has no tool to write it.
 - **As files**, for an assistant that works in a folder and has no `ontology_read` (a command-line assistant the app starts):
   the app keeps a folder `ontology` in that assistant's working folder, rewritten when the app starts and before each run.
-  It holds `INDEX.md` and one file a page. A page's file name is its title with every run of characters that are not letters
-  or digits turned into one hyphen, none at the ends, then `.md`; a title with no letter or digit is `page.md`; a second
+  It holds `INDEX.txt` and one file a page. A page's file name is its title with every run of characters that are not letters
+  or digits turned into one hyphen, none at the ends, then `.txt`; a title with no letter or digit is `page.txt`; a second
   page with the same file name (without regard to case) gets `-2`, a third `-3`. A page's file is its text, ending in a
-  newline. `INDEX.md` is `# Company ontology`, an empty line, `The company in pages. Open the file of a page when the task
-  touches it.`, an empty line, then one line a page: the prompt's line with the title as a link, `- [<title>](<file>): <summary>`.
-  A file that is no longer a page is removed, and with no pages there is no folder. The assistant's instructions tell it to
-  read `ontology/INDEX.md` before it answers a question about the company. The files are copies: nothing reads them back.
+  newline. `INDEX.txt` is `COMPANY ONTOLOGY`, an empty line, `The company in pages. Open the file of a page when the task
+  touches it.`, an empty line, then one line a page: the prompt's line with the file after the title, `- <title> (<file>): <summary>`.
+  A `.txt` or `.md` file that is no longer a page is removed, and with no pages there is no folder. The assistant's instructions tell it to
+  read `ontology/INDEX.txt` before it answers a question about the company. The files are copies: nothing reads them back.
 
 ### Test vectors
 - A team file without `ontology` is written exactly as before, and its agents have neither tool.
 - No pages: ten defaults, from Business to Glossary. With pages "customers" and "Refund policy": nine, without Customers.
-- The default Glossary is `# Glossary\n\n## Words we use\n\n## Short forms\n\n`.
+- The default Glossary is `The words and short forms used here.\n\nWORDS WE USE\n\nSHORT FORMS\n\n`, and its line is
+  `- Glossary: The words and short forms used here.`
+- A page "Rules" with text `1. ALWAYS\n\nAsk first.` is listed as `- Rules: Ask first.`; with text `- WSQ` as `- Rules: - WSQ`.
 - A page "Customers" with text `# Customers\n\nCafes and offices in the east.\n` is listed as `- Customers: Cafes and offices in the east.`
 - `ontology_read {"title": "customer"}` returns that page; `{"title": "nothing"}` answers with the titles.
-- As files, the pages "Customers" (above) and "HR / Processes" (text `Leave first.`) give `INDEX.md`, `Customers.md` and
-  `HR-Processes.md`; the index ends `- [Customers](Customers.md): Cafes and offices in the east.` then
-  `- [HR / Processes](HR-Processes.md): Leave first.`; `HR-Processes.md` is `Leave first.` and a newline.
-- Titles "A&B" and "a b" give `A-B.md` and `a-b-2.md`; a title "!!" gives `page.md`; no pages give no files.
+- As files, the pages "Customers" (above) and "HR / Processes" (text `Leave first.`) give `INDEX.txt`, `Customers.txt` and
+  `HR-Processes.txt`; the index ends `- Customers (Customers.txt): Cafes and offices in the east.` then
+  `- HR / Processes (HR-Processes.txt): Leave first.`; `HR-Processes.txt` is `Leave first.` and a newline.
+- Titles "A&B" and "a b" give `A-B.txt` and `a-b-2.txt`; a title "!!" gives `page.txt`; no pages give no files.
 
 ## 27. Agentic workflows: a scheduled job as a flow, and its executions
 
@@ -1311,7 +1318,8 @@ terminate it.
 - **Onboarding** is one run with the origin `onboarding`. Its task tells the agent to read, in this order, the company profile
   and goals, every page of the Company Ontology, what the CEO told all agents, and its own role and teams; the profile, the
   CEO's instructions and the role are already in the prompt, and every ontology page follows the task as `## <title>` and its
-  text, cut to 6 000 characters a page. The agent is told to answer with the word `CONFIRMED` alone on the first line, then at
+  whole
+  text. Only when all pages together are longer than 400 000 characters, each is cut to 400 000 divided by the number of pages. The agent is told to answer with the word `CONFIRMED` alone on the first line, then at
   most five short points on what it will do and never do, and one line that starts with `Question:` when something is missing.
 - **Confirmed.** When the run succeeds and the first line of the answer that is not empty starts with `CONFIRMED` (letters
   only, any case), the member gets `onboardedAt` (the time) and `onboardingNote` (what follows the word, cut to 600
@@ -1333,6 +1341,7 @@ terminate it.
 - `CONFIRMED\n- I keep reports to one page.` confirms with the note `- I keep reports to one page.`
 - `**Confirmed.**\nI will ask first.` and `CONFIRMED: I will ask first.` both confirm with the note `I will ask first.`
 - `I have read everything.` confirms nothing.
+- Two pages of 20 000 characters are given whole. Of 30 pages of 20 000 characters, each is cut to 13 333.
 - An agent confirmed one minute before a page was changed stands at `Pages changed`; one minute after, at `Onboarded`.
 - Onboarding runs, newest first: succeeded, failed. The row says `Completed`, with the marks Failed, Completed. No run: `Not run yet`.
 - A member that was never onboarded is written without `onboardedAt` and `onboardingNote`.

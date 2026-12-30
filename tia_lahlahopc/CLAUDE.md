@@ -731,17 +731,20 @@ Spec section 29. Checks: `scripts/test-workforce.swift` (565).
   `onboarding` whose task holds every ontology page; the answer must start with `CONFIRMED`. The member then gets
   `onboardedAt` and `onboardingNote`. States: Not onboarded, Onboarding, Onboarded, Pages changed (a page is newer
   than `onboardedAt`). It is the first row of Agentic workflows (`WFOnboardingView`; `-debugWorkflow onboarding`).
-  An onboarding run is not a CEO Update. **Not run against a real model yet.**
+  An onboarding run is not a CEO Update. Run with real models on 31 Dec 2026.
 - **About the CEO**: "What your agents know about you" moved from Company Profile to the first row of Company Ontology.
 - **Notion** is a ready-made program under Connectors (Add program ▸ Notion). **Not tried against Notion yet.**
 - The sidebar has a **Workflows** part after Schedules; it holds Agentic workflows (the list of scheduled workflows; each
   opens to Workflow and Execution). Schedules keeps Appointments, Today, Calendar and Archive.
 - The phone app (4.3) has six tabs (Workflows after Schedules) and the same status and onboarding: see `PlannerApp/CLAUDE.md`.
 
-## Unreleased: default ontology pages, onboarding as a built-in workflow
+## Unreleased: ontology in plain text, default pages, onboarding as a built-in workflow
 
-Spec sections 26, 29, 39 and 47. Checks: `scripts/test-workforce.swift` (809).
+Spec sections 26, 29, 39 and 47. Checks: `scripts/test-workforce.swift` (814).
 
+- **Pages are plain text**: the first line says what the page holds, a line in capitals is a heading (`WFOntology.isHeading`).
+  Files for assistants are `INDEX.txt` and one `.txt` a page; `HermesBridge.writeOntology` removes the `.md` files of before.
+- **Onboarding gives every page whole** (`WFOnboarding.pagesLimit`: only above 400 000 characters in all, each gets an equal share).
 - **Default pages** (`WFOntology.defaults`, `defaultsLeft`): ten, listed under the real pages of `WFOntologyView`. A default is
   not in the team file until it is saved (`draft`), so agents are never told about a page with only headings.
 - **Agent onboarding** has the tag Built in, its status and last executions in the list, and its runs in Execution of all
