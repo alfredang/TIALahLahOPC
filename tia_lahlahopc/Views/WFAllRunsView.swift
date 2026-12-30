@@ -24,18 +24,18 @@ struct WFAllRunsView: View {
     private var rows: [Row] {
         let jobs = MacJobs.shared.jobs, doc = workforce.store.doc
         let agents = workforce.store.topLevelRuns.filter { MacJobs.isJob($0.origin) || $0.origin == "schedule" }.map { run in
-            let name = run.origin == "schedule" ? doc.member(run.memberId)?.schedules.first { $0.id == run.job || (run.job == nil && $0.prompt == run.input) }?.name : jobs.first { MacJobs.belongs(run, to: $0) }?.name
+            let name = run.origin == "schedule" ? doc.member(run.memberId)?.schedules.first { $0.id == run.job || (run.job == nil && $0.prompt == run.input) }?.name : jobs.first { MacJobs.belongs(run, to: $0) }.map(MacJobs.shared.title)
             let said = MacJobs.toSay(WFTopic.read(run.output, at: run.startedAt).text)
             return Row(id: run.id, workflow: name.flatMap { $0.isEmpty ? nil : $0 } ?? WFUpdate.short(run.input.replacingOccurrences(of: "Scheduled job: ", with: ""), 60),
                        who: doc.member(run.memberId)?.displayName ?? run.memberName, at: run.startedAt, ended: run.endedAt, status: run.status,
                        text: run.status == .failed ? (run.error.isEmpty ? "It did not finish." : run.error) : said)
         }
         let programs = MacJobs.shared.entries.map { run in
-            Row(id: run.id, workflow: jobs.first { $0.id == run.job }?.name ?? run.job, who: MacJobs.logName, at: run.at, ended: run.ended,
+            Row(id: run.id, workflow: jobs.first { $0.id == run.job }.map(MacJobs.shared.title) ?? run.job, who: MacJobs.logName, at: run.at, ended: run.ended,
                 status: run.failed ? .failed : .succeeded, text: run.text)
         }
         let now = jobs.filter { $0.memberId == nil && MacJobs.shared.running.contains($0.id) }.map { job in
-            Row(id: "\(job.id):now", workflow: job.name, who: MacJobs.logName, at: MacJobs.shared.records[job.id]?.lastRun ?? Date(), status: .running, text: "")
+            Row(id: "\(job.id):now", workflow: MacJobs.shared.title(job), who: MacJobs.logName, at: MacJobs.shared.records[job.id]?.lastRun ?? Date(), status: .running, text: "")
         }
         return (agents + programs + now).sorted { $0.at > $1.at }
     }

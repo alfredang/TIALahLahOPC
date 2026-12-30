@@ -460,8 +460,11 @@ enum WFWorkflow {
         guard let minute = Int(f[0]) else { return "At \(cron)" }
         if let n = step(f[1]), f[2...] == ["*", "*", "*"] { return (n == 1 ? "Every hour" : "Every \(n) hours") + (minute == 0 ? "" : ", \(minute) minutes past") }
         if f[1] == "*", f[2...] == ["*", "*", "*"] { return minute == 0 ? "Every hour" : "Every hour, \(minute) minutes past" }
-        guard let hour = Int(f[1]) else { return "At \(cron)" }
-        let time = String(format: "%d:%02d", hour, minute)
+        // One hour, or a list of them: 9:00, 12:00 and 15:00.
+        let hours = f[1].split(separator: ",").map { Int($0) }
+        guard !hours.isEmpty, hours.allSatisfy({ $0.map { (0...23).contains($0) } ?? false }) else { return "At \(cron)" }
+        let times = hours.compactMap { $0 }.map { String(format: "%d:%02d", $0, minute) }
+        let time = times.count == 1 ? times[0] : "\(times.dropLast().joined(separator: ", ")) and \(times.last!)"
         let days = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
         switch (f[2], f[3], f[4]) {
         case ("*", "*", "*"): return "Every day at \(time)"

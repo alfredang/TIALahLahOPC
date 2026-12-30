@@ -424,6 +424,21 @@ Spec sections 25 to 28. Checks: `scripts/test-workforce.swift` (551) and the new
   beside Telegram and WhatsApp. **Not tried against the live services yet**: only what they send was tested, from
   their documented shapes. Services that need a public webhook (LINE, Teams, Google Chat…) are listed as not possible.
 
+## 4.30: every workflow shows its status, its last executions and its times; related jobs are one workflow
+
+Spec section 47. Checks: `scripts/test-workforce.swift` (803). Seen on sample data only.
+
+- **Status** (`WFWorkflowStatus` in `WorkforceFlow.swift`): on every card and row the state of the newest execution, when it started, how long it
+  took and up to 7 marks; a press opens the tab Execution. The line above the list counts them. It reads the runs, not
+  `MacJobRecord.failed`, which does not know that a run ended without its last step.
+- **Times in words**: `WFWorkflow.words(cron:)` also says a list of hours. Never show the five fields when they can be said.
+- **A workflow with parts** (this app only): `MacJob.partOf` is the id of the workflow's first job, `part` is what that first job is called
+  among the parts. `MacJobs.workflows`, `parts(_:)` and `title(_:)` are the way to read them. Each part keeps its own times, agent, permissions,
+  instructions, notes and records: merge jobs this way when their times or agents differ.
+- **Merged jobs**: when one job takes over the work of others, put their ids and names in `formerly`, so that their executions stay with it.
+- `jobs.json` is changed by hand only while the app is closed. Leave the records of the ids that stay, or a job fires at once.
+- Pictures: `-debugSidebar jobs -workflows.layout list -debugWindowSize 980,900` for the narrow window.
+
 ## 4.29.1: an agent reports every step
 
 Spec section 40. The step prompt (`WFWorkflow.prompt`) asks for every step, also one that needs no tool or goes together with another, and for

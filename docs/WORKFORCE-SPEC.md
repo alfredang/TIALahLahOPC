@@ -1996,3 +1996,46 @@ The phone holds the company's plans, so the owner can ask for their face, finger
   not locked by a system sheet or the app switcher being opened and closed without leaving the app.
 - Names: Face ID → "Lock with Face ID"; Touch ID → "Lock with Touch ID"; Optic ID → "Lock with Optic ID"; none →
   "Lock with passcode".
+
+## 47. Every workflow shows its status and its last executions
+
+The list of workflows (section 27) says at a glance how each one is doing, without opening it. Active or Paused says whether
+a workflow will run again; the status here says how its newest execution went.
+
+- **All of them.** The list has every scheduled job of every agent and, in the native Mac app, every job of the Mac, also one
+  that a program does alone. Paused ones are in it too.
+- **The status** of a workflow is that of its newest execution: `Running`, `Completed`, `Failed` or `Stopped`. A workflow with no
+  execution says `Not run yet`. One that ran, but whose executions are no longer kept, says `Ran earlier`. A job that has
+  started but has no execution yet, because a program gathers its facts first, is `Running`.
+- **Beside the status**: when the newest execution started and how long it took, `30 Dec, 22:00 · 1 min 57 s`; while it runs only
+  the start.
+- **The last executions**: up to 7 marks in a row, the oldest at the left and the newest at the right, in the colour of their
+  status. The mark's hint is `<status>, <start>`. Runs of other members that an execution handed work to are not marks.
+- **Why it failed**: with the status `Failed` the error of the newest execution is under it, on at most two lines.
+- **Opening.** The status and the marks are one button: it opens the workflow on its **Execution** tab. The name still opens the
+  tab Workflow.
+- **All together**, above the list: `10 workflows: 1 running, 8 completed, 1 failed`, in the order running, completed, failed,
+  stopped, not run yet, ran earlier. A count of 0 is left out. Agent onboarding is not counted.
+- Cards and List both have it. The page Scheduled jobs (section 36), where jobs are made, does not.
+- **Its times in words**, as in the Trigger box (section 27): `Every day at 9:00`, not `Cron 0 9 * * *`. A list of hours is said
+  too: `Every day at 9:00, 12:00 and 15:00`.
+- **A workflow with parts** (native Mac app only, whose jobs can be of different agents and programs). Related jobs can be one
+  workflow: a job with `partOf`, the id of another job, is a part of that one. Each part keeps its own times, agent,
+  instructions, notes and executions. The list shows one card with the workflow's name and, for each part, its name, agent,
+  times, next run and status with marks. The first part is called what `part` says. The switch pauses or resumes all parts,
+  Run now and Edit ask which part, and Delete removes all of them. The workflow page shows the parts one under the other on
+  both tabs. In the line above the list it counts once, with the first of these that one of its parts has: running, failed,
+  stopped, completed, ran earlier, not run yet. The list Execution names a run `<workflow>: <part>`.
+- **Merged jobs.** A job that took over the work of others keeps their ids and names in `formerly`; their executions are its own.
+
+### Test vectors
+- Parts completed and running: Running. Completed and failed: Failed. Not run yet and completed: Completed.
+- `0 9,12,15 * * *` is `Every day at 9:00, 12:00 and 15:00`; `30 8,17 * * 1-5` is `Monday to Friday at 8:30 and 17:30`;
+  `0 9,25 * * *` is `At 0 9,25 * * *`.
+- The runs of a job, newest first: failed, succeeded, succeeded. The status is `Failed`, and the marks from left to right are
+  Completed, Completed, Failed.
+- A failed run whose error is that of a run the CEO stopped is `Stopped`, and no error is under it.
+- Nine runs give 7 marks, the seven newest. A run with a parent is no mark.
+- No run and no time of a last run: `Not run yet`, no marks. No run, but a last run at 9:00: `Ran earlier`.
+- Statuses completed, failed, completed, running, not run yet: `5 workflows: 1 running, 2 completed, 1 failed, 1 not run yet`.
+  One completed: `1 workflow: 1 completed`. None: the line is not there.

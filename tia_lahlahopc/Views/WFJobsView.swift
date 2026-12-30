@@ -30,6 +30,8 @@ struct WFJobsView: View {
 private struct WFTeamJobs: View {
     @Environment(Workforce.self) private var workforce
     @Binding var opened: String?
+    /// The workflow was opened by its status, so it opens on its executions.
+    @State private var onRuns = false
     @State private var editing: Editing?
     @State private var deleting: WFSchedule?
     @State private var asking = false
@@ -68,11 +70,14 @@ private struct WFTeamJobs: View {
     }
 
     private func entries(now: Date) -> [Entry] {
-        (jobs(now: now).map(Entry.team) + mac.jobs.map { job in
-            let agent = store.doc.member(job.memberId)
-            return .mac(job, next: job.memberId == nil || agent?.enabled == true ? mac.next(job, now: now) : nil)
+        (jobs(now: now).map(Entry.team) + mac.workflows.map { job in
+            .mac(job, next: mac.parts(job).compactMap { next($0, now: now) }.min())
         })
         .sorted { ($0.next ?? .distantFuture, $0.name) < ($1.next ?? .distantFuture, $1.name) }
+    }
+
+    private func next(_ job: MacJob, now: Date) -> Date? {
+        job.memberId == nil || store.doc.member(job.memberId)?.enabled == true ? mac.next(job, now: now) : nil
     }
 
     var body: some View {
@@ -81,7 +86,7 @@ private struct WFTeamJobs: View {
             if opened == WFOnboarding.origin {
                 WFOnboardingView(close: { opened = nil })
             } else if let open = jobs.first(where: { $0.id == opened }) {
-                WFWorkflowView(job: flow(open), close: { opened = nil })
+                WFWorkflowView(name: open.name.isEmpty ? "Untitled job" : open.name, parts: flows(open), close: { opened = nil }, opensOn: onRuns ? "execution" : nil)
             } else {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
@@ -107,6 +112,10 @@ private struct WFTeamJobs: View {
                             Button("Review and agree") { asking = true }.llButton()
                         }
                     }
+                    let standings = Dictionary(jobs.map { ($0.id, flows($0).map { ($0, status($0)) }) }, uniquingKeysWith: { first, _ in first })
+                    if let all = WFWorkflowStatus.summary(standings.values.map { WFWorkflowStatus.whole($0.map(\.1.state)) }) {
+                        Text(all).font(.ll(size: 14, weight: .semibold)).foregroundStyle(LL.ink).accessibilityIdentifier("workforce.jobs.summary")
+                    }
                     onboardingRow
                     if jobs.isEmpty {
                         Text("No scheduled jobs yet. Try a morning brief: every day at 7:00, “List today's appointments and the three tasks that matter most.”")
@@ -115,8 +124,8 @@ private struct WFTeamJobs: View {
                         LazyVGrid(columns: WFLayoutSwitch.threeCards, alignment: .leading, spacing: 10) {
                             ForEach(jobs) { job in
                                 switch job {
-                                case .team(let job): card(job)
-                                case .mac(let job, let next): card(job, next: next)
+                                case .team(let team): card(team, standings[job.id] ?? [])
+                                case .mac(let mac, let next): card(mac, next: next, standings[job.id] ?? [])
                                 }
                             }
                         }
@@ -125,8 +134,8 @@ private struct WFTeamJobs: View {
                         VStack(spacing: 0) {
                             ForEach(jobs) { job in
                                 switch job {
-                                case .team(let job): row(job)
-                                case .mac(let job, let next): row(job, next: next)
+                                case .team(let team): row(team, standings[job.id] ?? [])
+                                case .mac(let mac, let next): row(mac, next: next, standings[job.id] ?? [])
                                 }
                                 if job.id != jobs.last?.id { Rectangle().fill(LL.hairline).frame(height: 1) }
                             }
@@ -146,8 +155,8 @@ private struct WFTeamJobs: View {
         .sheet(item: $editingMac) { WFMacJobEditor(job: $0, agents: agents) }
         .confirmationDialog("Delete \(deletingMac?.name ?? "this job")?", isPresented: Binding(get: { deletingMac != nil }, set: { if !$0 { deletingMac = nil } }),
                             titleVisibility: .visible, presenting: deletingMac) { job in
-            Button("Delete", role: .destructive) { mac.delete(job) }
-        } message: { _ in Text("Its instructions and notes go too.") }
+            Button("Delete", role: .destructive) { mac.parts(job).reversed().forEach(mac.delete) }
+        } message: { job in Text(mac.parts(job).count > 1 ? "Its \(mac.parts(job).count) parts, their instructions and notes go too." : "Its instructions and notes go too.") }
         .sheet(isPresented: $asking, onDismiss: { waiting = nil }) {
             WFConsentSheet { if let job = waiting { start(job) } }
         }
@@ -157,12 +166,98 @@ private struct WFTeamJobs: View {
         }
     }
 
+    /// The parts of a workflow, one for most, as the workflow page shows them.
+    private func flows(_ entry: Entry) -> [WFFlowJob] {
+        guard case .mac(let job, _) = entry else { return [flow(entry)] }
+        let parts = mac.parts(job), now = Date()
+        return parts.map { part in
+            var flow = flow(.mac(part, next: next(part, now: now)))
+            if parts.count > 1, part.id == job.id, let name = part.part { flow.name = name }
+            return flow
+        }
+    }
+
+    private func status(_ flow: WFFlowJob) -> WFWorkflowStatus {
+        let last = mac.records[flow.id]?.lastRun ?? agents.lazy.flatMap(\.schedules).first { $0.id == flow.id }?.lastRunAt
+        return WFWorkflowStatus(runs: store.topLevelRuns.filter(flow.holds), programs: flow.programRuns ?? [],
+                                since: flow.running ? last ?? Date() : nil, lastRun: last)
+    }
+
+    /// A workflow with parts: each with its name, its agent, its times and how it goes.
+    @ViewBuilder private func partLines(_ parts: [(WFFlowJob, WFWorkflowStatus)], id: String) -> some View {
+        ForEach(parts, id: \.0.id) { part, status in
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 7) {
+                    Text(part.name).font(.ll(size: 13, weight: .semibold)).foregroundStyle(LL.ink)
+                    LLTag(part.agent?.displayName ?? MacJobs.logName)
+                }
+                Text(part.when).font(.ll(size: 12.5)).foregroundStyle(LL.muted).lineLimit(2)
+                Text(part.running ? "Running now" : part.next.map { "Next run \($0.formatted(.dateTime.weekday().day().month().hour().minute()))" } ?? (part.enabled ? "Its agent is switched off" : "Off"))
+                    .font(.ll(size: 12.5)).foregroundStyle(LL.muted).lineLimit(2)
+                statusLine(status, id: id, name: part.name)
+            }
+        }
+    }
+
+    /// How the newest execution went, and the last ones as marks. A press opens the executions.
+    @ViewBuilder private func statusLine(_ status: WFWorkflowStatus, id: String, name: String) -> some View {
+        do {
+            Button { onRuns = true; opened = id } label: {
+                VStack(alignment: .leading, spacing: 4) {
+                    // On a narrow card the time goes above the marks, so that it is never cut off.
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 8) { pill(status); newest(status); marks(status) }
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack(spacing: 8) { pill(status); marks(status) }
+                            newest(status)
+                        }
+                    }
+                    if !status.error.isEmpty {
+                        Text(status.error).font(.ll(size: 12.5)).foregroundStyle(LL.danger).lineLimit(2).multilineTextAlignment(.leading)
+                    }
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help("Open the executions of \(name)")
+            .accessibilityIdentifier("workforce.job.status.\(name)")
+        }
+    }
+
+    private func pill(_ status: WFWorkflowStatus) -> some View { WFStatusPill(text: status.state.label, color: Self.tint(status.state)).fixedSize() }
+
+    @ViewBuilder private func newest(_ status: WFWorkflowStatus) -> some View {
+        if let at = status.marks.first?.at ?? status.lastRun {
+            Text([Self.stamp(at), status.marks.first?.ended.map { WFLive.duration($0.timeIntervalSince(at)) }].compactMap { $0 }.joined(separator: " · "))
+                .font(.ll(size: 12.5)).foregroundStyle(LL.muted).lineLimit(1)
+        }
+    }
+
+    private func marks(_ status: WFWorkflowStatus) -> some View {
+        HStack(spacing: 3) {
+            ForEach(status.marks.reversed()) { mark in
+                RoundedRectangle(cornerRadius: 2).fill(Self.tint(mark.state)).frame(width: 6, height: 14)
+                    .help("\(mark.state.label), \(Self.stamp(mark.at))")
+            }
+        }
+    }
+
+    private static func tint(_ state: WFWorkflowStatus.State) -> Color {
+        switch state {
+        case .running: LL.emberInk
+        case .completed: LL.ok
+        case .failed: LL.danger
+        case .stopped, .never, .earlier: LL.muted
+        }
+    }
+    private static func stamp(_ date: Date) -> String { "\(date.formatted(.dateTime.day().month())), \(WFLive.clock(date, seconds: false))" }
+
     /// The job as the workflow page shows it.
     private func flow(_ entry: Entry) -> WFFlowJob {
         switch entry {
         case .team(let job):
             let schedule = job.schedule
-            return WFFlowJob(id: job.id, name: name(schedule), enabled: schedule.enabled, agent: job.agent, when: schedule.summary, next: job.next,
+            return WFFlowJob(id: job.id, name: name(schedule), enabled: schedule.enabled, agent: job.agent, when: Self.words(schedule), next: job.next,
                              instructions: schedule.prompt, updated: nil,
                              holds: { $0.job == schedule.id || ($0.job == nil && $0.origin == "schedule" && $0.memberId == job.agent.id && $0.input == schedule.prompt) },
                              setEnabled: { on in var changed = schedule; changed.enabled = on; store.saveJob(changed, for: job.agent.id) },
@@ -215,10 +310,10 @@ private struct WFTeamJobs: View {
         .accessibilityIdentifier("workforce.job.onboarding")
     }
 
-    private func row(_ job: Job) -> some View {
+    private func row(_ job: Job, _ parts: [(WFFlowJob, WFWorkflowStatus)]) -> some View {
         let name = name(job.schedule)
         return HStack(spacing: 8) {
-            Button { opened = job.id } label: {
+            Button { onRuns = false; opened = job.id } label: {
                 HStack(spacing: 10) {
                     LLDisc(icon: "calendar-clock")
                     VStack(alignment: .leading, spacing: 1) {
@@ -235,6 +330,7 @@ private struct WFTeamJobs: View {
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("workforce.job.\(name)")
+            if let status = parts.first?.1 { statusLine(status, id: job.id, name: name) }
             controls(job, spread: false)
         }
         .padding(.leading, 12)
@@ -242,20 +338,19 @@ private struct WFTeamJobs: View {
         .padding(.vertical, 8)
     }
 
-    private func row(_ job: MacJob, next: Date?) -> some View {
-        let record = mac.records[job.id], running = mac.running.contains(job.id)
+    private func row(_ job: MacJob, next: Date?, _ parts: [(WFFlowJob, WFWorkflowStatus)]) -> some View {
+        let running = mac.parts(job).contains { mac.running.contains($0.id) }
         return HStack(spacing: 8) {
-            Button { opened = job.id } label: {
+            Button { onRuns = false; opened = job.id } label: {
                 HStack(spacing: 10) {
                     LLDisc(icon: "calendar-clock")
                     VStack(alignment: .leading, spacing: 1) {
                         HStack(spacing: 7) {
                             Text(job.name).font(.ll(size: 14, weight: .semibold)).foregroundStyle(LL.ink).lineLimit(1)
-                            LLTag(job.memberId == nil ? "This Mac" : store.doc.member(job.memberId)?.displayName ?? "No agent")
+                            if parts.count < 2 { LLTag(job.memberId == nil ? "This Mac" : store.doc.member(job.memberId)?.displayName ?? "No agent") }
                         }
-                        Text(facts(job, record, next: next, running: running)).font(.ll(size: 12.5)).foregroundStyle(LL.muted).lineLimit(1)
-                        if !running, let record, record.failed { Text(record.text).font(.ll(size: 12.5)).foregroundStyle(LL.danger).lineLimit(2) }
-                        else if let note = job.note, !job.enabled { Text(note).font(.ll(size: 12.5)).foregroundStyle(LL.muted).lineLimit(2) }
+                        Text(parts.count > 1 ? "\(parts.count) parts" : facts(job, next: next, running: running)).font(.ll(size: 12.5)).foregroundStyle(LL.muted).lineLimit(1)
+                        if let note = job.note, !job.enabled { Text(note).font(.ll(size: 12.5)).foregroundStyle(LL.muted).lineLimit(2) }
                     }
                     Spacer(minLength: 0)
                 }
@@ -264,6 +359,8 @@ private struct WFTeamJobs: View {
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("workforce.job.\(job.name)")
+            if parts.count > 1 { VStack(alignment: .leading, spacing: 8) { partLines(parts, id: job.id) } }
+            else if let status = parts.first?.1 { statusLine(status, id: job.id, name: job.name) }
             controls(job, running: running, spread: false)
         }
         .padding(.leading, 12)
@@ -286,37 +383,57 @@ private struct WFTeamJobs: View {
         }
         .disabled(!job.agent.enabled)
         LLIconButton("pencil", "Edit \(name)") { editing = Editing(memberID: job.agent.id, schedule: job.schedule) }
-        LLDeleteButton(label: "Delete \(name)") { deleting = job.schedule }
+        LLDeleteButton(label: "Delete \(name)") { deleting = job.schedule }.fixedSize()
     }
 
+    /// The switch and Stop work on every part of a workflow; Run now and Edit ask which one.
     @ViewBuilder private func controls(_ job: MacJob, running: Bool, spread: Bool) -> some View {
+        let parts = mac.parts(job)
         if running { ProgressView().controlSize(.small) }
-        Toggle("\(job.name) on", isOn: Binding(get: { job.enabled }, set: { on in
-            var changed = job
-            changed.enabled = on
-            mac.save(changed)
+        Toggle("\(job.name) on", isOn: Binding(get: { parts.contains(where: \.enabled) }, set: { on in
+            for part in parts where part.enabled != on {
+                var changed = part
+                changed.enabled = on
+                mac.save(changed)
+            }
         }))
         .toggleStyle(.switch).controlSize(.small).tint(LL.ember).labelsHidden()
         if spread { Spacer(minLength: 0) }
-        if running { LLIconButton("square", "Stop \(job.name)") { mac.stop(job) } }
-        else { LLIconButton("play", "Run \(job.name) now") { if job.memberId == nil || store.settings.consented { mac.run(job) } else { asking = true } } }
-        LLIconButton("pencil", "Edit \(job.name)") { editingMac = job }
-        LLDeleteButton(label: "Delete \(job.name)") { deletingMac = job }
+        if parts.count > 1 {
+            pick("play", "Run \(job.name) now", parts.filter { !mac.running.contains($0.id) }, run)
+            if running { LLIconButton("square", "Stop \(job.name)") { parts.forEach(mac.stop) } }
+            pick("pencil", "Edit \(job.name)", parts) { editingMac = $0 }
+        } else {
+            if running { LLIconButton("square", "Stop \(job.name)") { mac.stop(job) } }
+            else { LLIconButton("play", "Run \(job.name) now") { run(job) } }
+            LLIconButton("pencil", "Edit \(job.name)") { editingMac = job }
+        }
+        LLDeleteButton(label: "Delete \(job.name)") { deletingMac = job }.fixedSize()
+    }
+
+    private func run(_ job: MacJob) { if job.memberId == nil || store.settings.consented { mac.run(job) } else { asking = true } }
+
+    private func pick(_ icon: String, _ label: String, _ parts: [MacJob], _ choose: @escaping (MacJob) -> Void) -> some View {
+        Menu {
+            ForEach(parts) { part in Button(part.part ?? part.name) { choose(part) } }
+        } label: { LLIcon(icon, size: 16).foregroundStyle(LL.ink).frame(width: 30, height: 30).contentShape(Rectangle()) }
+        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+        .help(label).accessibilityLabel(label)
     }
 
     /// A workflow as a card: its name and agent, when it runs, and its switch and buttons at the foot.
-    private func jobCard<Controls: View>(id: String, name: String, tag: String, facts: String, note: String?, failed: Bool, dim: Bool,
+    private func jobCard<Controls: View>(id: String, name: String, tag: String, facts: String, note: String?, parts: [(WFFlowJob, WFWorkflowStatus)], dim: Bool,
                                          @ViewBuilder controls: () -> Controls) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Button { opened = id } label: {
+            Button { onRuns = false; opened = id } label: {
                 VStack(alignment: .leading, spacing: 6) {
                     HStack(spacing: 8) {
                         LLIcon("calendar-clock", size: 18).foregroundStyle(LL.emberInk)
                         Text(name).font(.ll(.body, .semibold)).foregroundStyle(LL.ink).lineLimit(2).multilineTextAlignment(.leading)
                     }
-                    LLTag(tag)
-                    ForEach(facts.components(separatedBy: "   "), id: \.self) { Text($0).font(.ll(size: 12.5)).foregroundStyle(LL.muted).lineLimit(1) }
-                    if let note { Text(note).font(.ll(size: 12.5)).foregroundStyle(failed ? LL.danger : LL.muted).lineLimit(2).multilineTextAlignment(.leading) }
+                    if parts.count < 2 { LLTag(tag) }
+                    ForEach(parts.count > 1 ? [] : facts.components(separatedBy: "   "), id: \.self) { Text($0).font(.ll(size: 12.5)).foregroundStyle(LL.muted).lineLimit(2).multilineTextAlignment(.leading) }
+                    if let note { Text(note).font(.ll(size: 12.5)).foregroundStyle(LL.muted).lineLimit(2).multilineTextAlignment(.leading) }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .contentShape(Rectangle())
@@ -324,44 +441,45 @@ private struct WFTeamJobs: View {
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("workforce.job.\(name)")
+            if parts.count > 1 { partLines(parts, id: id) } else if let status = parts.first?.1 { statusLine(status, id: id, name: name) }
             Spacer(minLength: 4)
-            HStack(spacing: 8) { controls() }
+            HStack(spacing: 2) { controls() }
         }
         .padding(12).frame(maxWidth: .infinity, minHeight: 150, alignment: .topLeading)
         .background(LL.panel, in: RoundedRectangle(cornerRadius: 12))
         .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(LL.hairline))
     }
 
-    private func card(_ job: Job) -> some View {
-        jobCard(id: job.id, name: name(job.schedule), tag: job.agent.displayName, facts: facts(job), note: nil, failed: false, dim: job.next == nil) {
+    private func card(_ job: Job, _ parts: [(WFFlowJob, WFWorkflowStatus)]) -> some View {
+        jobCard(id: job.id, name: name(job.schedule), tag: job.agent.displayName, facts: facts(job), note: nil, parts: parts, dim: job.next == nil) {
             controls(job, spread: true)
         }
     }
 
-    private func card(_ job: MacJob, next: Date?) -> some View {
-        let record = mac.records[job.id], running = mac.running.contains(job.id)
-        let failed = !running && record?.failed == true
+    private func card(_ job: MacJob, next: Date?, _ parts: [(WFFlowJob, WFWorkflowStatus)]) -> some View {
+        let running = mac.parts(job).contains { mac.running.contains($0.id) }
         return jobCard(id: job.id, name: job.name, tag: job.memberId == nil ? "This Mac" : store.doc.member(job.memberId)?.displayName ?? "No agent",
-                       facts: facts(job, record, next: next, running: running), note: failed ? record?.text : job.enabled ? nil : job.note,
-                       failed: failed, dim: next == nil && !running) {
+                       facts: facts(job, next: next, running: running), note: job.enabled ? nil : job.note,
+                       parts: parts, dim: next == nil && !running) {
             controls(job, running: running, spread: true)
         }
     }
 
-    private func facts(_ job: MacJob, _ record: MacJobs.Record?, next: Date?, running: Bool) -> String {
-        var parts = [job.schedule.summary]
+    /// The times in words: never the five fields when they can be said.
+    private static func words(_ schedule: WFSchedule) -> String { schedule.kind == .cron ? WFWorkflow.words(cron: schedule.cron) : schedule.summary }
+
+    private func facts(_ job: MacJob, next: Date?, running: Bool) -> String {
+        var parts = [Self.words(job.schedule)]
         if running { parts.append("Running now") }
         else if let next { parts.append("Next run \(next.formatted(.dateTime.weekday().day().month().hour().minute()))") }
         else { parts.append(job.enabled ? "Its agent is switched off" : "Off") }
-        if let last = record?.lastRun { parts.append("Last run \(last.formatted(.dateTime.day().month().hour().minute()))\(record?.failed == true ? ", failed" : "")") }
         return parts.joined(separator: "   ")
     }
 
     private func facts(_ job: Job) -> String {
-        var parts = [job.schedule.summary]
+        var parts = [Self.words(job.schedule)]
         if let next = job.next { parts.append("Next run \(next.formatted(.dateTime.weekday().day().month().hour().minute()))") }
         else { parts.append(!job.schedule.enabled ? "Off" : !job.agent.enabled ? "\(job.agent.displayName) is switched off" : "Never runs") }
-        if let last = job.schedule.lastRunAt { parts.append("Last run \(last.formatted(.dateTime.day().month().hour().minute()))") }
         return parts.joined(separator: "   ")
     }
 }

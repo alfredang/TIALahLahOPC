@@ -572,6 +572,28 @@ struct WorkforceTests {
         let program = WFProgramRun(id: "p", job: "j", at: start, seconds: 3, failed: true, text: "Down.")
         equal([WFLive.execution(program).map(\.state), WFLive.execution(nil, since: start).map(\.state)], [[.completed, .failed, .notReached], [.completed, .running, .notReached]], "40: a program's run")
 
+        // 47: the status of a workflow in the list.
+        func ran(_ minute: Int, _ status: WFRun.Status, error: String = "", parent: String? = nil) -> WFRun {
+            var one = WFRun(memberId: "n", memberName: "Nova", input: "x")
+            (one.startedAt, one.endedAt, one.status, one.error, one.parentRunId) = (at(Double(minute) * 60), status == .running ? nil : at(Double(minute) * 60 + 5), status, error, parent)
+            return one
+        }
+        let doing = WFWorkflowStatus(runs: [ran(3, .failed, error: "No key"), ran(2, .succeeded), ran(1, .succeeded)])
+        equal([doing.state.label, doing.error] + doing.marks.reversed().map(\.state.label), ["Failed", "No key", "Completed", "Completed", "Failed"], "47: the newest execution is the status")
+        let halted = WFWorkflowStatus(runs: [ran(1, .succeeded), ran(2, .failed, error: WFWorkflow.stopped)])
+        equal([halted.state.label, halted.error], ["Stopped", ""], "47: a run the CEO stopped is not a failure")
+        let nine = WFWorkflowStatus(runs: (0..<9).map { ran($0, .succeeded) } + [ran(20, .failed, parent: "p")])
+        equal([nine.marks.count, Int(nine.marks.last!.at.timeIntervalSince(at(0))) / 60], [7, 2], "47: the seven newest, without handed-over work")
+        equal([WFWorkflowStatus(runs: []).state.label, WFWorkflowStatus(runs: [], lastRun: start).state.label], ["Not run yet", "Ran earlier"], "47: nothing kept")
+        equal(WFWorkflowStatus(runs: [ran(1, .failed)], since: at(600)).marks.map(\.state), [.running, .failed], "47: started, but no execution yet")
+        equal(WFWorkflowStatus(runs: [ran(1, .running)], since: at(60)).marks.count, 1, "47: a running execution is there once")
+        equal(WFWorkflowStatus(runs: [], programs: [program]).error, "Down.", "47: a program's run")
+        equal(WFWorkflowStatus.summary([.completed, .failed, .completed, .running, .never]), "5 workflows: 1 running, 2 completed, 1 failed, 1 not run yet", "47: all together")
+        equal([[.completed, .running], [.completed, .failed], [.never, .completed], []].map { WFWorkflowStatus.whole($0).label }, ["Running", "Failed", "Completed", "Not run yet"], "47: a workflow with parts")
+        equal([WFWorkflow.words(cron: "0 9,12,15 * * *"), WFWorkflow.words(cron: "30 8,17 * * 1-5"), WFWorkflow.words(cron: "0 9,25 * * *")],
+              ["Every day at 9:00, 12:00 and 15:00", "Monday to Friday at 8:30 and 17:30", "At 0 9,25 * * *"], "47: several hours in words")
+        equal([WFWorkflowStatus.summary([.completed]), WFWorkflowStatus.summary([])], ["1 workflow: 1 completed", nil], "47: one, and none")
+
         // The flowchart.
         let facts = WFFlowFacts(agent: (id: "n", name: "Nova"), trigger: ["Every day at 7:00"], instructions: "1. A. If x, y.\n2. B\n3. C", collects: true, report: ["The answer appears in CEO Update"])
         let chart = WFWorkflow.chart(facts)

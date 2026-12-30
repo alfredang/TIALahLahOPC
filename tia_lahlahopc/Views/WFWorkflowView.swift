@@ -30,39 +30,66 @@ struct WFFlowJob {
 }
 
 struct WFWorkflowView: View {
-    @Environment(Workforce.self) private var workforce
-    var job: WFFlowJob
+    var name: String
+    /// The parts of the workflow, one for most (spec section 47).
+    var parts: [WFFlowJob]
     var close: () -> Void
+    /// The tab it opens on, when that is not the one below.
+    var opensOn: String?
     /// `-debugWorkflowTab execution` opens the other tab, for a picture.
     @State private var tab = UserDefaults.standard.string(forKey: "debugWorkflowTab") ?? "workflow"
 
     var body: some View {
         VStack(spacing: 0) {
-            LLPageHeader(title: job.name, subtitle: WFWorkflow.summary(job.instructions)) {
+            LLPageHeader(title: name, subtitle: WFWorkflow.summary(parts.first?.instructions ?? "")) {
                 Button { close() } label: { Label("All workflows", systemImage: "chevron.left") }.llButton()
                     .accessibilityIdentifier("workflow.back")
             }
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    // On a narrow page the buttons are under the tabs.
-                    ViewThatFits(in: .horizontal) {
-                        HStack(spacing: 10) { tabs; Spacer(minLength: 0); controls }
-                        VStack(alignment: .leading, spacing: 10) { tabs; HStack(spacing: 10) { controls } }
-                        VStack(alignment: .leading, spacing: 10) { tabs; HStack(spacing: 10) { buttons }; HStack(spacing: 10) { standing } }
-                    }
-                    if tab == "workflow" { WFFlowChart(nodes: WFWorkflow.chart(facts, last: last)) } else {
-                        WFExecutionView(scope: WFRunScope(holds: job.holds, empty: "This workflow has not run yet. Run now starts it.", stop: job.stop,
-                                                          programs: job.programRuns, since: job.running ? job.since ?? Date() : nil))
+                    if parts.count == 1 { WFWorkflowPart(job: parts[0], tab: tab) { tabs } } else {
+                        tabs
+                        ForEach(parts, id: \.id) { part in
+                            if part.id != parts[0].id { Divider().overlay(LL.hairline).padding(.vertical, 6) }
+                            WFWorkflowPart(job: part, tab: tab) {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(part.name).font(.ll(size: 17, weight: .bold)).foregroundStyle(LL.ink)
+                                    Text("\(part.when) · \(part.agent?.displayName ?? MacJobs.logName)").font(.ll(size: 12.5)).foregroundStyle(LL.muted)
+                                }
+                            }
+                        }
                     }
                 }
                 .padding(20)
             }
         }
         .background(Theme.bg)
+        .onAppear { if let opensOn { tab = opensOn } }
     }
 
     private var tabs: some View {
         LLSegmented(options: [("workflow", "Workflow"), ("execution", "Execution")], selection: $tab).accessibilityIdentifier("workflow.tab")
+    }
+}
+
+/// One job of a workflow: its buttons, and its flowchart or its executions.
+private struct WFWorkflowPart<Lead: View>: View {
+    @Environment(Workforce.self) private var workforce
+    var job: WFFlowJob
+    var tab: String
+    @ViewBuilder var lead: Lead
+
+    var body: some View {
+        // On a narrow page the buttons are under the tabs.
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 10) { lead; Spacer(minLength: 0); controls }
+            VStack(alignment: .leading, spacing: 10) { lead; HStack(spacing: 10) { controls } }
+            VStack(alignment: .leading, spacing: 10) { lead; HStack(spacing: 10) { buttons }; HStack(spacing: 10) { standing } }
+        }
+        if tab == "workflow" { WFFlowChart(nodes: WFWorkflow.chart(facts, last: last)) } else {
+            WFExecutionView(scope: WFRunScope(holds: job.holds, empty: "This workflow has not run yet. Run now starts it.", stop: job.stop,
+                                              programs: job.programRuns, since: job.running ? job.since ?? Date() : nil))
+        }
     }
 
     @ViewBuilder private var controls: some View { standing; buttons }

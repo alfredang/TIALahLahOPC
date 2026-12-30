@@ -49,6 +49,67 @@ extension WFWorkflow {
     }
 }
 
+// MARK: How a workflow is doing (spec section 47)
+
+/// The status of a workflow in the list: that of its newest execution, with its last ones as marks.
+struct WFWorkflowStatus: Equatable {
+    enum State: String, CaseIterable {
+        case running, completed, failed, stopped, never, earlier
+        var label: String {
+            switch self {
+            case .running: "Running"
+            case .completed: "Completed"
+            case .failed: "Failed"
+            case .stopped: "Stopped"
+            case .never: "Not run yet"
+            case .earlier: "Ran earlier"
+            }
+        }
+    }
+    struct Mark: Equatable, Identifiable {
+        var id: String
+        var at: Date
+        var ended: Date?
+        var state: State
+        var error = ""
+    }
+
+    static let limit = 7
+    /// The last executions, the newest first.
+    var marks: [Mark]
+    /// When it last ran, for a workflow whose executions are no longer kept.
+    var lastRun: Date?
+
+    var state: State { marks.first?.state ?? (lastRun == nil ? .never : .earlier) }
+    var error: String { state == .failed ? marks.first?.error ?? "" : "" }
+
+    /// `runs` and `programs` are those of this workflow, in any order. `since`: it is running now, and started then.
+    init(runs: [WFRun], programs: [WFProgramRun] = [], since: Date? = nil, lastRun: Date? = nil) {
+        var all = runs.filter { $0.parentRunId == nil }.map { run in
+            Mark(id: run.id, at: run.startedAt, ended: run.endedAt,
+                 state: run.status == .running ? .running : run.status == .succeeded ? .completed : WFLive.isStopped(run) ? .stopped : .failed, error: run.error)
+        } + programs.map { Mark(id: $0.id, at: $0.at, ended: $0.ended, state: $0.failed ? .failed : .completed, error: $0.failed ? $0.text : "") }
+        all.sort { $0.at > $1.at }
+        if let since, !all.contains(where: { $0.state == .running }) { all.insert(Mark(id: "now", at: since, state: .running), at: 0) }
+        (marks, self.lastRun) = (Array(all.prefix(Self.limit)), lastRun)
+    }
+
+    /// The status of a workflow with parts: what matters most among theirs.
+    static func whole(_ parts: [State]) -> State {
+        [State.running, .failed, .stopped, .completed, .earlier].first(where: parts.contains) ?? .never
+    }
+
+    /// `10 workflows: 1 running, 8 completed, 1 failed`; nil when there is none.
+    static func summary(_ states: [State]) -> String? {
+        guard !states.isEmpty else { return nil }
+        let parts = State.allCases.compactMap { state in
+            let count = states.filter { $0 == state }.count
+            return count == 0 ? nil : "\(count) \(state.label.lowercased())"
+        }
+        return "\(states.count) \(states.count == 1 ? "workflow" : "workflows"): \(parts.joined(separator: ", "))"
+    }
+}
+
 // MARK: An execution of a job
 
 extension WFLive {

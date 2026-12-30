@@ -33,6 +33,12 @@ struct MacJob: Codable, Equatable, Identifiable {
     var projectId: String?
     /// Shown under the job, such as why it is off.
     var note: String?
+    /// The id of the workflow this job is a part of (spec section 47). It keeps its own times, agent and instructions.
+    var partOf: String?
+    /// What the first job of a workflow with parts does itself, such as "Make a video".
+    var part: String?
+    /// The ids and names of the jobs that were merged into this one: their runs are its runs.
+    var formerly: [String]?
 
     var telling: WFTelling { .of(tells, agent: memberId != nil) }
 
@@ -155,6 +161,7 @@ final class MacJobs {
         stop(job)
         jobs.removeAll { $0.id == job.id }
         records[job.id] = nil
+        for index in jobs.indices where jobs[index].partOf == job.id { jobs[index].partOf = nil }
         [pageFile(job.id), notesFile(job.id)].forEach { try? FileManager.default.removeItem(at: $0) }
         keep()
     }
@@ -231,7 +238,19 @@ final class MacJobs {
 
     /// Whether a run is a run of this job. Runs from before 4.13 are known by how their task starts.
     static func belongs(_ run: WFRun, to job: MacJob) -> Bool {
-        run.job == job.id || (run.job == nil && isJob(run.origin) && run.input.hasPrefix("Scheduled job: \(job.name)\n"))
+        let names = [job.name] + (job.formerly ?? [])
+        return run.job.map { $0 == job.id || job.formerly?.contains($0) == true } ?? (isJob(run.origin) && names.contains { run.input.hasPrefix("Scheduled job: \($0)\n") })
+    }
+
+    /// The workflows of the list: every job that is not a part of another one.
+    var workflows: [MacJob] { jobs.filter { top($0).id == $0.id } }
+    /// A workflow's own job, then its other parts.
+    func parts(_ job: MacJob) -> [MacJob] { [job] + jobs.filter { $0.id != job.id && $0.partOf == job.id } }
+    func top(_ job: MacJob) -> MacJob { job.partOf.flatMap { id in jobs.first { $0.id == id && $0.partOf == nil } } ?? job }
+    /// "Video creation: YouTube release", or the name alone.
+    func title(_ job: MacJob) -> String {
+        let top = top(job)
+        return top.id != job.id ? "\(top.name): \(job.name)" : parts(job).count > 1 ? "\(job.name)\(job.part.map { ": \($0)" } ?? "")" : job.name
     }
 
     /// When the job's instructions or times last changed.
@@ -473,8 +492,8 @@ final class MacJobs {
     /// Made-up jobs, for pictures with sample data.
     func showSample() {
         let first = Workforce.shared.store.doc.coordinator?.id ?? Workforce.shared.store.doc.members.first(where: \.isAgent)?.id
-        jobs = [MacJob(id: "sample-1", name: "Email and calendar alerts", enabled: true, cron: "0 */2 * * *", memberId: first, before: ["/usr/bin/true"], tellsPhone: true),
-                MacJob(id: "sample-2", name: "Calendar sync", enabled: true, cron: "*/5 * * * *", command: ["/usr/bin/true"], tellsPhone: true),
+        jobs = [MacJob(id: "sample-1", name: "Email and calendar", enabled: true, cron: "0 */2 * * *", memberId: first, before: ["/usr/bin/true"], tellsPhone: true, part: "Alerts"),
+                MacJob(id: "sample-2", name: "Calendar sync", enabled: true, cron: "*/5 * * * *", command: ["/usr/bin/true"], tellsPhone: true, partOf: "sample-1"),
                 MacJob(id: "sample-3", name: "Monthly stock count", cron: "0 9 1 * *", memberId: first, note: "On hold since 1 November.")]
         samplePages = ["sample-1": "Tell the CEO what needs an answer today.\n\n1. Read the inbox: only mail from the last two hours.\n   - Skip newsletters and receipts.\n   - If someone asks for a price, look it up in the price list first.\n2. Check the calendar: today and tomorrow.\n   - Look for clashes and meetings without a room.\n3. Write the alert: three lines at most.\n   - Say who is waiting and since when.\n",
                        "sample-3": "Count the stock in the store room and list what runs low."]
