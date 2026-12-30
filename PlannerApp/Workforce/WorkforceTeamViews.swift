@@ -39,7 +39,7 @@ struct WFTeamView: View {
                     if kind != .human {
                     Menu {
                         ForEach(WFRoleTemplate.all) { template in
-                            Button("\(template.title) (\(template.name))") { editing = workforce.store.add(template) }
+                            Button(template.title) { editing = workforce.store.add(template) }
                         }
                     } label: { Label("Add from a template", systemImage: "square.grid.2x2") }
                         .menuStyle(.borderlessButton)

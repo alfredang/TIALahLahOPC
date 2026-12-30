@@ -55,10 +55,10 @@ CloudKit sync with the Mac edition; Mac notes are in `../tia_lahlahopc/CLAUDE.md
   bar is the app's own (buttons `tab.<section>`; hidden while the keyboard is up; a section is built
   when first opened and then kept). Each tab shows a segmented bar of its pages
   (`AppNavigator.Tab`, drawn by `AppSectionView` in `Views/AppSections.swift`, iOS only):
-  Company = Profile, CEO Update, CEO Notes; Workforce = All, Humans, Agents, Teams, Org chart (`OrgChartPhoneView`; on a phone `MainTabView.turn`
+  Company = Profile, CEO Update, CEO Notes, Calendar (the CEO's diary, spec section 36); Workforce = All, Humans, Agents, Teams, Org chart (`OrgChartPhoneView`; on a phone `MainTabView.turn`
   asks for landscape when the page opens and portrait when it is left, and the bar and title shrink
   for the short screen); Project =
-  Projects, Tasks, Work (the composer); Schedules = Scheduled jobs, Calendar; Workflows = Workflows
+  Projects, Tasks, Work (the composer); Schedules = Scheduled jobs; Workflows = Workflows
   (`WorkflowsPhoneView`: onboarding, then each scheduled job with next run and last result) and
   Executions (`ExecutionsPhoneView`: runs of workflows, or All); Settings. The app opens on
   CEO Update, and each tab remembers its page. `-openPage <page>` opens a page at launch.
@@ -120,7 +120,7 @@ CloudKit sync with the Mac edition; Mac notes are in `../tia_lahlahopc/CLAUDE.md
   run uses the member's own instructions, else the agent file (Mac), else `claudeProfile.prompt`.
   The phone never writes them. Org chart: reports without reports stack in a column from three
   up and fold from eight up (`WFOrgNode`).
-- Tests: `scripts/test-workforce.swift` (run line at its top, 646 checks, no simulator),
+- Tests: `scripts/test-workforce.swift` (run line at its top, 732 checks, no simulator),
   `PlannerAppUITests/WorkforceTests.swift` and `HomeNavigationTests.swift` (tabs, Home, Projects,
   More menu; it saves screenshots to `$SHOT_DIR` when run with `TEST_RUNNER_SHOT_DIR=<dir>`).
 - About has the Privacy Policy and Terms of Use links (company pages; never host app-specific ones).

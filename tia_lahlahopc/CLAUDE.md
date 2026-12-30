@@ -71,7 +71,7 @@ the workspace `memory/` folder.
   use it, not `.font(.caption)`, in views the Mac compiles (it is the system font on iPhone).
   Buttons and switches: `llButton()`, `LLSegmented`. Icons: `swift scripts/icon/make_icon.swift`.
 - Bundle id `com.tertiaryinfotech.plannerapp` (same as iOS), team `GU9WTSTX9M`, macOS 14+.
-- Mac overrides `CURRENT_PROJECT_VERSION` (currently "106") and `MARKETING_VERSION` ("4.27.1")
+- Mac overrides `CURRENT_PROJECT_VERSION` (currently "108") and `MARKETING_VERSION` ("4.28.1")
   separately from the iOS base values.
 - SwiftTerm is pinned `exactVersion: 1.11.2` — 1.12+ needs the Xcode Metal toolchain. Don't bump.
 
@@ -421,6 +421,21 @@ Spec sections 25 to 28. Checks: `scripts/test-workforce.swift` (551) and the new
   Discord, Slack, Matrix, Mattermost and Signal as one shared bot each, paired with a code, handled by `AgentChannels`
   beside Telegram and WhatsApp. **Not tried against the live services yet**: only what they send was tested, from
   their documented shapes. Services that need a public webhook (LINE, Teams, Google Chat…) are listed as not possible.
+
+## 4.28.1: role names, the CEO's diary, the revenue model
+
+Owner's requests, 30 Dec 2026. Spec sections 11 (Role templates), 36 and 41. LahLah OPC 4.16.1 has the same three changes.
+Checks: `scripts/test-workforce.swift` (732). Seen on sample data only (the check copy).
+
+- **A ready-made role is named by its role only.** The three lists of role templates (Org Chart ▸ + ▸ Ready-made role…, Agent ▸
+  Add from a template, and the phone's Add from a template) say "Finance", not "Finance (Ledger)": the name in brackets read as
+  an agent already in the team. The new agent still starts with the template's name.
+- **Appointments, Today and Calendar are in the CEO section** of the sidebar, after CEO Notes (`SidebarItem.diary`). Schedules
+  keeps Archive. On the phone the Calendar page moved from the Schedules tab to the Company tab.
+- **Revenue model** (`WorkforceDoc.revenueModel`, `company.revenueModel` in the team file): a field of Company Profile after
+  Vision, and the prompt part `Company revenue model: …` after the vision. Kept and cut like the vision.
+- Not here: LahLah OPC's sample companies on Company Profile and its delete button in the member editor's footer (this app has no
+  sample companies; its editor already deletes), and its retry when Windows holds the team file.
 
 ## 4.28: a workflow is a flowchart, and its executions show the workflow's own steps
 

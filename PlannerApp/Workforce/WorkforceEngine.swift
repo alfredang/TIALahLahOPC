@@ -347,6 +347,8 @@ final class WorkforceEngine {
         if !doc.mission.isEmpty { parts.append("Company mission: \(doc.mission)") }
         let vision = doc.vision.trimmingCharacters(in: .whitespacesAndNewlines)
         if !vision.isEmpty { parts.append("Company vision: \(vision)") }
+        let revenue = doc.revenueModel.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !revenue.isEmpty { parts.append("Company revenue model: \(revenue)") }
         let about = doc.about.trimmingCharacters(in: .whitespacesAndNewlines)
         if !about.isEmpty { parts.append("## About the company\n\(about)") }
         let soul = member.soul.trimmingCharacters(in: .whitespacesAndNewlines)

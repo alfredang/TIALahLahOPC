@@ -30,10 +30,11 @@ final class AppNavigator {
         }
         var pages: [Tab] {
             switch self {
-            case .company: return [.profile, .updates, .notes]
+            // The calendar is the CEO's own diary (spec section 36), so it sits with CEO Update and CEO Notes.
+            case .company: return [.profile, .updates, .notes, .schedule]
             case .workforce: return [.everyone, .humans, .agents, .teams, .chart]
             case .project: return [.projects, .tasks, .work]
-            case .schedules: return [.jobs, .schedule]
+            case .schedules: return [.jobs]
             case .workflows: return [.workflows, .executions]
             case .settings: return [.settings]
             }

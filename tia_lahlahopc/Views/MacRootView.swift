@@ -91,6 +91,8 @@ enum SidebarItem: String, CaseIterable, Identifiable, Hashable {
     /// tasks and the pinned ones are on the Tasks page, as in the iPhone's Tasks tab. Not offered, but
     /// kept for `-debugSidebar`: `.all`, `.pinned`, `.todos` and `.scheduled`.
     static let schedules: [SidebarItem] = [.jobs, .appointments, .today, .calendar, .archive]
+    /// The CEO's own diary, the last three rows of the CEO section (spec section 36).
+    static let diary: [SidebarItem] = [.appointments, .today, .calendar]
 
     /// Whether an active (non-archived) item belongs to this smart category.
     func contains(_ item: PlannerItem) -> Bool {
@@ -544,6 +546,10 @@ struct MacRootView: View {
                 // The number of goals that wait for the CEO: a plan to approve, a report to review, a problem.
                 categoryRow(.goals, count: Workforce.shared.store.doc.goalsWaiting)
                 categoryRow(.ideas, count: Workforce.shared.store.doc.ceoNotes.count)
+                // The CEO's own diary (spec section 36): appointments, today and the calendar.
+                ForEach(SidebarItem.diary) { item in
+                    categoryRow(item, count: item == .calendar ? upcomingAppointmentCount : count(for: item))
+                }
             }
             // Who does it: the org chart → teams → people → agents.
             category("Workforce") {
@@ -581,10 +587,7 @@ struct MacRootView: View {
                 categoryRow(.work, count: count(for: .all))
             }
             category("Schedules") {
-                ForEach(SidebarItem.schedules.filter { $0 != .jobs }) { item in
-                    categoryRow(item, count: item == .calendar ? upcomingAppointmentCount
-                                : item == .archive ? archivedItems.count : count(for: item))
-                }
+                categoryRow(.archive, count: archivedItems.count)
             }
             // The scheduled workflows and their executions have a part of their own, after Schedules.
             category("Workflows") {

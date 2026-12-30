@@ -88,10 +88,11 @@ struct WFCompanyFields: View {
     var saved: () -> Void = {}
     /// What the page shows between Vision and About the business: the goals, on the Mac's Company Profile.
     var middle: AnyView? = nil
-    private enum Field { case name, mission, vision, about }
+    private enum Field { case name, mission, vision, revenue, about }
     @State private var name = ""
     @State private var mission = ""
     @State private var vision = ""
+    @State private var revenue = ""
     @State private var about = ""
     @State private var loaded = false
     @FocusState private var focus: Field?
@@ -104,6 +105,7 @@ struct WFCompanyFields: View {
                 .accessibilityIdentifier("workforce.company.name")
             box("Mission", $mission, "What the company does, and for whom.", 2...6, .mission)
             box("Vision", $vision, "Where the company is going: what you want it to become.", 2...6, .vision)
+            box("Revenue model", $revenue, "How the company earns: what it charges for, who pays, and how often.", 2...6, .revenue)
             if let middle { middle }
             box("About the business", $about, "What you sell and to whom, how the business earns, what you are working on now.", 5...16, .about)
                 .accessibilityIdentifier("workforce.setup.about")
@@ -112,7 +114,7 @@ struct WFCompanyFields: View {
         .onAppear { if !loaded { load() } }
         .onDisappear { save() }
         // Changed on another device, or by an import, while nothing is being typed here.
-        .onChange(of: [doc.companyName, doc.mission, doc.vision, doc.about]) { if focus == nil { load() } }
+        .onChange(of: [doc.companyName, doc.mission, doc.vision, doc.revenueModel, doc.about]) { if focus == nil { load() } }
     }
 
     private func box(_ title: String, _ text: Binding<String>, _ prompt: String, _ lines: ClosedRange<Int>, _ field: Field) -> some View {
@@ -126,16 +128,17 @@ struct WFCompanyFields: View {
     }
 
     private func load() {
-        (name, mission, vision, about) = (doc.companyName, doc.mission, doc.vision, doc.about)
+        (name, mission, vision, revenue, about) = (doc.companyName, doc.mission, doc.vision, doc.revenueModel, doc.about)
         loaded = true
     }
 
     private func save() {
-        guard loaded, (name, mission, vision, about) != (doc.companyName, doc.mission, doc.vision, doc.about) else { return }
+        guard loaded, (name, mission, vision, revenue, about) != (doc.companyName, doc.mission, doc.vision, doc.revenueModel, doc.about) else { return }
         workforce.store.setMeta {
             $0.companyName = String(name.prefix(200))
             $0.mission = String(mission.prefix(2_000))
             $0.vision = String(vision.prefix(2_000))
+            $0.revenueModel = String(revenue.prefix(2_000))
             $0.about = String(about.prefix(8_000))
         }
         saved()

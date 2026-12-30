@@ -13,6 +13,7 @@ extension WFSample {
    "name": "Kopi Kakis",
    "mission": "To celebrate local coffee culture by blending traditional heritage flavors with modern convenience, making rich, freshly brewed specialty kopi an affordable everyday joy that brings friends together.",
    "vision": "To be the everyday kopi brand that every neighbourhood in Singapore calls its own: heritage kopi, modern craft.",
+   "revenueModel": "We earn from drinks sold by the cup at the kiosk and through pre-orders in the app, from bottled kopi in packs of six, and from office subscriptions billed monthly. Seasonal launches with a promo code bring in first-time buyers; repeat orders and subscriptions carry the margin.",
    "about": "Kopi Kakis is a modern, tech-enabled coffee brand inspired by the timeless spirit of camaraderie and local coffee shop culture. Built on the idea that great coffee should be an everyday staple rather than a luxury, we combine seamless mobile ordering with traditional roasting techniques to serve quality brews on the go. Our hero product—our signature Gula Melaka Coffee—pairs bold, aromatic coffee beans with rich, caramelized palm sugar for a nostalgic yet refreshing twist. Whether grabbing a quick cup between meetings or catching up with your kakis, we deliver feel-good local flavors at accessible prices."
   },
   "coordinator": "Denise",
@@ -240,6 +241,7 @@ extension WFSample {
    "name": "Drama Mama",
    "mission": "Make micro dramas people cannot stop watching.",
    "vision": "To be the studio Southeast Asia opens first for a story on the phone.",
+   "revenueModel": "The first episodes of each series are free. Viewers pay with coins to unlock the rest or take a monthly pass, and brands pay for product placement in a series. We also license finished series to streaming platforms in the region.",
    "about": "Drama Mama makes and distributes micro dramas: vertical video series for the phone, with episodes of one to two minutes that each end on a cliffhanger. We write original stories set in everyday Singapore life, make them with AI tools and a very small team, and release them on short-video platforms and micro drama apps. We earn from paid episodes, advertising and brand partners. Now we are working on our first full series and on releasing it in more than one language."
   },
   "coordinator": "Ah Long",

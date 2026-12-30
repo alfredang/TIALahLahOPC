@@ -71,7 +71,7 @@ final class HomeNavigationTests: XCTestCase {
         XCTAssertTrue(tab(app, "Company").isSelected)
         let areas = app.segmentedControls.matching(identifier: "section.areas").firstMatch
         XCTAssertTrue(areas.buttons["CEO Update"].isSelected)
-        for page in ["Company Profile", "CEO Notes"] { XCTAssertTrue(areas.buttons[page].exists, page) }
+        for page in ["Company Profile", "CEO Notes", "Calendar"] { XCTAssertTrue(areas.buttons[page].exists, page) }
 
         go(app, "Workforce")
         for page in ["All", "Human", "Agents", "Teams", "Org chart"] {
@@ -84,7 +84,7 @@ final class HomeNavigationTests: XCTestCase {
         shoot("tasks")
         go(app, "Workflows", "Workflows")
         XCTAssertTrue(element(app, "workflows.onboarding").waitForExistence(timeout: 5))
-        go(app, "Schedules", "Calendar")
+        go(app, "Company", "Calendar")
         XCTAssertTrue(app.navigationBars["Schedule"].waitForExistence(timeout: 5))
         shoot("schedule")
         go(app, "Schedules", "Scheduled jobs")

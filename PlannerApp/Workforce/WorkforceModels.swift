@@ -1106,6 +1106,8 @@ struct WorkforceDoc: Hashable, Sendable {
     var mission = ""
     /// What the company wants to become. Left out of the file when empty, like `about`.
     var vision = ""
+    /// How the company earns: what it charges for, who pays, how often (spec section 41). Left out when empty.
+    var revenueModel = ""
     /// The business profile agents read: what the company sells, to whom, how it earns. Left out when empty.
     var about = ""
     var companyExtra: [String: JSONValue] = [:]
@@ -1144,6 +1146,7 @@ struct WorkforceDoc: Hashable, Sendable {
         companyName = company.string("name")
         mission = company.string("mission")
         vision = WorkforceDoc.tidyVision(company.string("vision"))
+        revenueModel = WorkforceDoc.tidyVision(company.string("revenueModel"))
         about = company.string("about")
         companyExtra = company.rest
         mode = WFMode(rawValue: reader.string("mode")) ?? .hub
@@ -1191,6 +1194,8 @@ struct WorkforceDoc: Hashable, Sendable {
         company["mission"] = .string(mission)
         let vision = WorkforceDoc.tidyVision(vision)
         if !vision.isEmpty { company["vision"] = .string(vision) }
+        let revenueModel = WorkforceDoc.tidyVision(revenueModel)
+        if !revenueModel.isEmpty { company["revenueModel"] = .string(revenueModel) }
         if !about.isEmpty { company["about"] = .string(about) }
         object["company"] = .object(company)
         object["mode"] = .string(mode.rawValue)
@@ -1470,6 +1475,7 @@ struct WorkforceDoc: Hashable, Sendable {
         doc.companyName = sample.company.name
         doc.mission = sample.company.mission
         doc.vision = sample.company.vision
+        doc.revenueModel = sample.company.revenueModel ?? ""
         doc.about = sample.company.about
         doc.skills = sample.skills.map { info in
             var skill = WFSkill()
@@ -1554,7 +1560,7 @@ struct WorkforceDoc: Hashable, Sendable {
 
 /// A made-up company to load and learn with. The data is `WFSample.json` (WorkforceSamples.swift).
 struct WFSample: Decodable, Identifiable, Sendable {
-    struct Company: Decodable, Sendable { var name, mission, vision, about: String }
+    struct Company: Decodable, Sendable { var name, mission, vision, about: String; var revenueModel: String? }
     struct Schedule: Decodable, Sendable { var name, time, prompt: String }
     struct Member: Decodable, Sendable {
         var name, role, kind: String

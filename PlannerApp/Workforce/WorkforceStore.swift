@@ -129,6 +129,7 @@ struct WFSyncState: Equatable {
             out.doc.companyName = remote.doc.companyName
             out.doc.mission = remote.doc.mission
             out.doc.vision = remote.doc.vision
+            out.doc.revenueModel = remote.doc.revenueModel
             out.doc.about = remote.doc.about
             out.doc.companyExtra = remote.doc.companyExtra
             out.doc.mode = remote.doc.mode

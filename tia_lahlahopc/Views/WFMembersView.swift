@@ -76,7 +76,7 @@ struct WFMembersView: View {
                 Menu("Add from…") {
                     Section("Templates") {
                         ForEach(WFRoleTemplate.all) { template in
-                            Button("\(template.title) (\(template.name))") { editing = store.add(template) }
+                            Button(template.title) { editing = store.add(template) }
                         }
                     }
                     Button("Claude Code agents on this Mac…") { importingAgents = true }

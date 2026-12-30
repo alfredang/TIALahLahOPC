@@ -318,7 +318,7 @@ private struct WFAddUnderSheet: View {
                 Button { choose(.newMember(.human)) } label: { Label("New person", systemImage: "person") }.llButton()
             }
             Menu("Ready-made role…") {
-                ForEach(WFRoleTemplate.all) { template in Button("\(template.title) (\(template.name))") { choose(.template(template.id)) } }
+                ForEach(WFRoleTemplate.all) { template in Button(template.title) { choose(.template(template.id)) } }
             }
             if !movable.isEmpty {
                 // Dropping that member's box here is the same change.

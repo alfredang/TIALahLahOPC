@@ -506,9 +506,11 @@ provider lists; for a provider without choices the field is emptied.
 ### Role templates
 "Add from a template" in Team (always available) adds one agent with its name, role, soul and
 instructions filled in; the admin picks who it reports to afterwards (default: the coordinator, else the
-top of the chart). Templates, in this order: Chief of Staff (Atlas), Strategy (Oracle), Market Research
-(Nova), Product Development (Forge), Customer Service (Echo), Marketing (Muse), Sales (Mercury), Finance
-(Ledger). A name already in the team gets ` 2`, ` 3`, … All use the app's default model.
+top of the chart). Templates, in this order, with the name the agent starts with in brackets: Chief of
+Staff (Atlas), Strategy (Oracle), Market Research (Nova), Product Development (Forge), Customer Service
+(Echo), Marketing (Muse), Sales (Mercury), Finance (Ledger). A list of templates shows the role only
+("Finance"), never the starting name: a name in the list reads as an agent that is already in the team.
+A name already in the team gets ` 2`, ` 3`, … All use the app's default model.
 
 ### Company team (extends the starter team of section 7)
 When there are no members the app offers two starts, both with Atlas (Chief of Staff) as coordinator and
@@ -1302,7 +1304,7 @@ The app began as a planner with a to-do list. It is now a company: work is **Pro
 - **Work ▸ Tasks lists tasks only.** Its first view is named **Tasks**. What is typed in its bar always becomes a task,
   also when it holds a time, which is then the due time. The filters are All tasks, Due today, Pinned tasks and Done.
   Its search finds tasks only.
-- **Appointments are under Schedules only**: Appointments, Today, Calendar and Archive list appointments and never a
+- **Appointments are apart from tasks** (the first three pages are in the CEO section since 4.16.1, section 36): Appointments, Today, Calendar and Archive list appointments and never a
   task. What is typed in their bar always becomes an appointment; without a time the form opens to ask for one.
 - **The form has one kind.** A task opens "Edit task" and an appointment "Edit appointment". Neither can be turned into
   the other.
@@ -1413,7 +1415,7 @@ page: an agent works on it in rounds, and the CEO decides after every round.
 
 **Sidebar.** **Company** holds, in this order: Company Profile, **Settings**, Company Ontology, Company Memory. Settings
 is the same page as before; it no longer has a row of its own at the foot of the sidebar, where only the version line
-stays. After Company comes **CEO**, in this order: CEO Update (section 23), **CEO Goal**, CEO Notes (section 25). Goals leave the Company Profile page: they are added, renamed, ticked
+stays. After Company comes **CEO**, in this order: CEO Update (section 23), **CEO Goal**, CEO Notes (section 25), then the CEO's own diary: Appointments, Today and Calendar (since 4.16.1; they were under Schedules, which keeps Scheduled jobs and Archive). Goals leave the Company Profile page: they are added, renamed, ticked
 as reached and removed on CEO Goal. Where the goals are stored does not change (section 24), and the prompt names them as
 before.
 
@@ -1720,3 +1722,21 @@ page the card is under its diamond. The flow, in order:
   all three are Not reported.
 - A started, B skipped, C started, then `[SILENT]`: Completed, Not needed, Completed, Report Not needed; `All steps done`.
 - 22500 seconds are `6 h 15 min`; 278 seconds `4 min 38 s`.
+
+## 41. The company's revenue model
+
+Additive, like the vision of section 13. An older app keeps `company.revenueModel` as an unknown field and ignores it.
+
+- `company.revenueModel`: plain text, how the company earns: what it charges for, who pays, and how often. Cut to 2 000
+  characters on save and left out of the file when empty or blank.
+- **Company Profile** has the field **Revenue model** straight after Vision, with the hint
+  `How the company earns: what it charges for, who pays, and how often.` It is saved like the other fields.
+- **Prompt.** `Company revenue model: <text>` is its own part, straight after `Company vision: <vision>` (or after the
+  mission when there is no vision) and before `## About the company`. A blank one adds nothing.
+- Both sample companies have a revenue model. Agent onboarding names it with the profile.
+
+### Test vectors
+- Mission `Ship good work`, vision `A kite in every school.`, revenue model `Class sets sold to schools each term.` and an
+  about give, in this order, `Company mission: …`, `Company vision: …`, `Company revenue model: Class sets sold to schools each term.`,
+  `## About the company…`.
+- A team with an empty or blank `revenueModel` is written without the key; one of 2 500 characters is cut to 2 000.
