@@ -61,11 +61,7 @@ struct WFMembersView: View {
         .llPage(only?.name ?? (kind == .agent ? "Agent" : "Human")) { bar }
         .sheet(item: $editing) { WFMemberEditor(member: $0) }
         .sheet(isPresented: $importingAgents) { WFClaudeAgentImportView() }
-        .confirmationDialog("\(deleting?.isAgent == true ? "Terminate" : "Remove") \(deleting?.displayName ?? "this member")?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
-                            titleVisibility: .visible, presenting: deleting) { member in
-            Button(member.isAgent ? "Terminate" : "Remove", role: .destructive) { store.deleteMember(member.id) }
-            if member.isAgent, member.enabled { Button("Stop it instead") { var changed = member; changed.enabled = false; try? store.save(changed) } }
-        } message: { member in Text(removal(member)) }
+        .wfConfirmRemoval($deleting)
         .confirmationDialog("Delete the group \(deletingGroup?.name ?? "")?", isPresented: Binding(get: { deletingGroup != nil }, set: { if !$0 { deletingGroup = nil } }),
                             titleVisibility: .visible, presenting: deletingGroup) { group in
             Button("Delete group", role: .destructive) { store.deleteGroup(group.id) }
@@ -155,14 +151,6 @@ struct WFMembersView: View {
             member.builtinTools = []
         }
         return member
-    }
-
-    /// What removing this member does, said before it happens.
-    private func removal(_ member: WFMember) -> String {
-        let reports = doc.reports(of: member.id).count
-        let first = member.isAgent ? "The agent, its memory, its scheduled jobs and its onboarding are deleted. This cannot be undone. Stop it instead to keep them. " : ""
-        let above = doc.member(member.managerId)?.displayName ?? "the top of the chart"
-        return first + (reports == 0 ? "Their cards stay on the board without an assignee." : "Their \(reports) direct report\(reports == 1 ? "" : "s") move up to \(above).")
     }
 
     /// One group's members: a grid of cards, three in a row, or a list.
@@ -340,5 +328,33 @@ struct WFMembersView: View {
         if !member.department.isEmpty { parts.append(member.department) }
         parts.append(reportsTo(member))
         return parts.joined(separator: "   ")
+    }
+}
+
+extension View {
+    /// Asks before a member is removed. The Human and Agent pages and the org chart ask the same way.
+    func wfConfirmRemoval(_ deleting: Binding<WFMember?>) -> some View { modifier(WFConfirmRemoval(deleting: deleting)) }
+}
+
+private struct WFConfirmRemoval: ViewModifier {
+    @Environment(Workforce.self) private var workforce
+    @Binding var deleting: WFMember?
+
+    func body(content: Content) -> some View {
+        content.confirmationDialog("\(deleting?.isAgent == true ? "Terminate" : "Remove") \(deleting?.displayName ?? "this member")?",
+                                   isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
+                                   titleVisibility: .visible, presenting: deleting) { member in
+            Button(member.isAgent ? "Terminate" : "Remove", role: .destructive) { workforce.store.deleteMember(member.id) }
+            if member.isAgent, member.enabled { Button("Stop it instead") { var changed = member; changed.enabled = false; try? workforce.store.save(changed) } }
+        } message: { member in Text(removal(member)) }
+    }
+
+    /// What removing this member does, said before it happens.
+    private func removal(_ member: WFMember) -> String {
+        let doc = workforce.store.doc
+        let reports = doc.reports(of: member.id).count
+        let first = member.isAgent ? "The agent, its memory, its scheduled jobs and its onboarding are deleted. This cannot be undone. Stop it instead to keep them. " : ""
+        let above = doc.member(member.managerId)?.displayName ?? "the top of the chart"
+        return first + (reports == 0 ? "Their cards stay on the board without an assignee." : "Their \(reports) direct report\(reports == 1 ? "" : "s") move up to \(above).")
     }
 }
