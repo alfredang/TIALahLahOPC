@@ -737,6 +737,10 @@ subscription picks the model.
   plugins, connectors, instructions), and starts in an empty folder. Claude Code has the team's tools and no others. Codex
   is started read-only and keeps a few tools of its own that change nothing on the computer (the time, its own goals,
   looking at or making an image).
+- The device setting **Agents on a subscription may use the shell and edit files** (off unless the owner switches it on,
+  never in the team file) lifts that for this computer: the program then keeps its own tools (commands, the web, files),
+  starts in the owner's home folder and is not asked before it uses them. The team's tools stay as they are, and a write
+  through them still asks the owner.
 - The system prompt, the task and the token never go on a command line: they go through standard input, a file only the
   owner can read that is removed after the run, or the environment.
 - `model.model` is passed on when its provider is the subscription's own (`anthropic` for `claude-code`, `openai` for
@@ -744,17 +748,27 @@ subscription picks the model.
 - Stop ends the program and everything it started. A run that is not finished after 30 minutes is ended the same way and
   fails with `<name> did not finish within 30 minutes.`
 - A program that is not there or not signed in fails the run with one sentence:
-  `Claude Code is not installed on this computer. Install it, then press Check again in Settings ▸ AI models.` and
+  `Claude Code is not installed on this computer. Install it, then press Check again in Settings ▸ AI subscriptions.` and
   `Claude Code is not signed in. In a terminal, run: claude auth login` (for Codex: `Codex`, `codex login`).
 
-**Settings ▸ AI models (desktop)** starts with **AI subscriptions**: one row for each, with `Not installed`, `Not signed in`
-or `Ready`, the steps to install it and sign in on Windows and on a Mac, and **Check again**. The check asks the program
-itself (`claude auth status`, `codex login status`) and keeps only signed in or not, and the plan's name.
+**Settings (desktop)** starts with **AI subscriptions**, before **AI models**: one row for each subscription, with
+`Through Claude Code on this Mac` (or `this computer`; `Codex` for ChatGPT) and its state, the steps to install it and sign
+in on Windows and on a Mac while it is not ready, and **Check again**. The states are `Not installed`, `Not signed in`,
+`Signed in, <plan> plan` when the program names the plan, `Signed in with ChatGPT` (Codex) or `Signed in` (Claude Code)
+when it does not, and `Signed in, without a subscription` (Claude Code) or `Signed in with an API key, not a subscription`
+(Codex) when the sign-in is not a subscription. The check asks the program itself (`claude auth status`,
+`codex login status`) and keeps only signed in or not, and the plan's name.
 
-**Choosing it.** The agent editor has **Runs on**: API key, Claude subscription, ChatGPT subscription. A subscription that is
-not ready on this computer cannot be picked, and the editor says why. The device setting `defaultRunner` (absent: `api`) is
-what a new agent runs on, and "Use this for all AI agents" sets `runner` with the model. `defaultRunner` is a device
-setting, so it is never in the team file.
+**Choosing it.** The agent editor has **Powered by**: API key, Claude subscription, ChatGPT subscription. A subscription
+that is not ready on this computer cannot be picked, and the editor says why. Under the rows, **New agents are powered by**
+sets the device setting `defaultRunner` (absent: `api`), which is what a new agent runs on, and **Use this for all AI
+agents…** sets `runner` on every AI agent after the owner confirms. `defaultRunner` is a device setting, so it is never in
+the team file.
+
+**Agents on this computer (desktop)** lists, in this order: Run agents on this computer; Keep running when the window is
+closed; Agents on a subscription may use the shell and edit files; Agents learn from their work; Coordinator (the enabled
+agents, sets `coordinatorId`); A person approves finished cards (`reviewBeforeDone`); then the date the owner agreed to
+send tasks to model providers, with **Withdraw agreement to send data to model providers**.
 
 ### Test vectors
 - A team with group Staff (human) and one human in it survives a write and a read. The same `groupId` on an agent is no group.
@@ -766,7 +780,10 @@ setting, so it is never in the team file.
 - `runner: "codex"` with `model` `anthropic` / `claude-haiku-5-5`: Codex is started without a model. With `openai` /
   `gpt-5.5`: with `-m gpt-5.5`.
 - `runner: "claude-code"`, Claude Code not found: the run fails with `Claude Code is not installed on this computer. Install
-  it, then press Check again in Settings ▸ AI models.` and no key is asked for.
+  it, then press Check again in Settings ▸ AI subscriptions.` and no key is asked for.
+- The shell switch off: Claude Code is started with `--tools "" --allowedTools mcp__team --permission-mode dontAsk` in an
+  empty folder, Codex with `-s read-only`. The switch on: `--permission-mode bypassPermissions` and no `--tools`, Codex with
+  `-s danger-full-access`, both in the home folder.
 - `runner: "hermes"` stays in the team file as it is, and that agent runs as `api`.
 - Windows, `PATH` = `C:\Program Files\nodejs;C:\Users\Mei Lin\AppData\Roaming\npm`, `PATHEXT` = `.COM;.EXE;.BAT;.CMD`, only
   `C:\Users\Mei Lin\AppData\Roaming\npm\codex.cmd` exists: Codex is found there and started through `cmd.exe`, with the
