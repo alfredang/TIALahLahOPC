@@ -4,6 +4,8 @@
 
 iPhone and iPad.
 
+- **Lock with Face ID**: turn it on in Settings and LahLah OPC asks for your face, finger or passcode before it opens and each time you come back to it
+- Settings and About show the app's version, and tell you when a newer version is in the App Store
 - **Calendar** is now on the **Company** tab, beside CEO Update and CEO Notes: it is your own diary. **Schedules** holds the scheduled jobs
 - **Revenue model** on Company Profile, after Vision: how the company earns. Your agents read it before each task
 - A ready-made role is named by its role only: Finance, Marketing, Sales. You name the agent yourself

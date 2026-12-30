@@ -15,6 +15,8 @@ struct PlannerApp: App {
     init() {
         // Show alerts as banners even while Planner is open (iOS hides them by default).
         UNUserNotificationCenter.current().delegate = ForegroundNotificationPresenter.shared
+        // The lock watches the app leaving and coming back from the start (spec section 46).
+        _ = AppLock.shared
         #if DEBUG
         Self.initializeCloudKitSchemaIfRequested()
         #endif
@@ -55,6 +57,9 @@ struct PlannerApp: App {
         WindowGroup {
             // Tint and Light/Dark come from Settings ▸ Appearance (applied in MainTabView).
             MainTabView()
+                // Spec section 46: a locked app shows nothing of its pages, from the first frame.
+                .overlay { if AppLock.shared.locked { AppLockScreen() } }
+                .task { await StoreUpdate.shared.checkIfDue() }
                 .modelUndoSupport()
                 .task {
                     seedSampleDataIfRequested()

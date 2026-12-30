@@ -1936,3 +1936,63 @@ assistant's panel (section 38); this section adds who it can be with, the ways t
 - A message to Marketing (hub and spoke) starts one run of Nova with the origin `chat`, the team Marketing and the
   structure hub; to a Kanban team it starts the lead's run with the structure hub and makes no card.
 - Chat on Nova's card with the panel on Atlas and two turns: the panel opens on Nova with an empty chat.
+
+## 45. The app shows its version and keeps itself up to date
+
+Every app shows its own version where its settings are, and an app that people install from a download or a store
+tells them when a newer one exists.
+
+- **Version.** The words are `Version <version>`, on the desktop followed by `for Windows` or `for Mac`. They are at
+  the foot of the side bar and in Settings ▸ Updates (desktop), in Settings and in About (phone), and in Settings
+  (native Mac app).
+- **Newer.** Version `a` is newer than `b` when, read as numbers part by part from the left, the first part that
+  differs is larger in `a`. A leading `v` is dropped, anything from the first `-` or `+` is dropped, a missing part
+  counts as 0, and a version with a part that is not a number is never newer and nothing is newer than it.
+- **Desktop (LahLah OPC for Windows and Mac).** Settings has the section **Updates**, before About, with the switch
+  **Update LahLah OPC automatically** (on by default; kept on the device as `autoUpdate`), the state in words and the
+  button **Check for updates**.
+  - The app asks the latest release of its download repository for its version 10 seconds after it starts and every
+    4 hours, and when the button is pressed. Nothing about the person or the company is sent.
+  - With the switch on, a newer version is downloaded in the background and checked against the release's checksum.
+    When it is ready the state is "Version <new> is ready." with the button **Restart to update**, and the same
+    button is at the foot of the side bar. The app also installs it when it is quit. A restart stops runs that are
+    still going, so the app never restarts by itself.
+  - With the switch off, nothing is downloaded: the state is "Version <new> is available." with the button
+    **Download and install**.
+  - The states in words: "Checking for updates…", "LahLah OPC is up to date.", "Version <new> is available.",
+    "Downloading version <new>: <n>%", "Version <new> is ready.", and when it fails "The update could not be
+    fetched: <reason>" with the button **Open the download page**. A copy that was not installed (run from source)
+    says "Updates come with the installed app."
+- **Phone.** The store installs updates. Once a day, when it opens, the app asks the store which version it serves;
+  when that one is newer, Settings and About show "Version <new> is available." with the button **Update**, which
+  opens the app's store page. Only the app's own id is sent.
+- **Native Mac app.** It is not published, so it has no update check: it shows its version only.
+
+### Test vectors
+- Newer: `4.21.0` than `4.20.0`; `4.10.0` than `4.9.9`; `v4.21.0` than `4.20.9`; `5` than `4.99`.
+- Not newer: `4.4` than `4.4.0` (equal); `4.21.0-beta` than `4.21.0`; `4.20.0` than `4.21.0`; `abc` than `1.0`;
+  `1.0` than `abc`; the empty version than anything.
+- Desktop words, for the app at 4.20.0: checking → "Checking for updates…"; current → "LahLah OPC is up to date.";
+  available 4.21.0 → "Version 4.21.0 is available."; downloading 4.21.0 at 41.6 → "Downloading version 4.21.0: 42%";
+  ready 4.21.0 → "Version 4.21.0 is ready."; error "net::ERR_INTERNET_DISCONNECTED" → "The update could not be
+  fetched: net::ERR_INTERNET_DISCONNECTED"; not installed → "Updates come with the installed app."
+
+## 46. The phone app can be locked with Face ID
+
+The phone holds the company's plans, so the owner can ask for their face, finger or passcode before it opens.
+
+- Settings has the switch **Lock with Face ID** (the name follows the device: **Lock with Touch ID**, or **Lock with
+  passcode** where neither is set up). It is off until the owner turns it on, and turning it on or off asks for the
+  face, finger or passcode first, so only the owner changes it. It is kept on the device (`app.lock`), not in iCloud.
+- While it is on, the app is locked when it starts and every time it has been in the background. A locked app shows
+  only its name, its icon and the button **Unlock**, and asks at once. When the face or finger is not recognised the
+  device's passcode opens it. Nothing of the pages shows in the app switcher while the lock is on.
+- A device with no passcode cannot lock: the switch is off and says "Set a passcode on this device first."
+- Reminders and the agents' notifications still arrive while the app is locked; opening one asks first.
+- The lock is on the phone and tablet only. The desktop apps rely on the computer's own sign-in.
+
+### Test vectors
+- Lock off: never locked. Lock on: locked at start; locked after the app was in the background, also for a second;
+  not locked by a system sheet or the app switcher being opened and closed without leaving the app.
+- Names: Face ID → "Lock with Face ID"; Touch ID → "Lock with Touch ID"; Optic ID → "Lock with Optic ID"; none →
+  "Lock with passcode".

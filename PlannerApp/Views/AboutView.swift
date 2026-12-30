@@ -83,13 +83,18 @@ struct AboutView: View {
                     }
                     .cardSurface()
 
-                    // Version row
+                    // Version row. On the phone and tablet also the store's newer version (spec section 45).
+                    #if os(iOS)
+                    VStack(spacing: 12) { AppVersionRows() }
+                        .padding(.horizontal, 4)
+                    #else
                     HStack {
                         Text("Version")
                         Spacer()
                         Text(versionString).foregroundStyle(Theme.secondaryText)
                     }
                     .padding(.horizontal, 4)
+                    #endif
                 }
                 .padding(22)
             }

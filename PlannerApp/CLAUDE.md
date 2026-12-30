@@ -19,7 +19,7 @@ CloudKit sync with the Mac edition; Mac notes are in `../tia_lahlahopc/CLAUDE.md
   `AboutView`, `RemindersSettingsView`. Changes there must still build for macOS: keep
   UIKit-only code behind `#if os(iOS)` and check the Mac build too.
 - `MARKETING_VERSION` / `CURRENT_PROJECT_VERSION` live in `project.yml` `settings.base`
-  (currently 4.4 / 59, submitted to App Review on 30 Dec 2026; 4.3 (58) was released on 30 Dec 2026). The Mac target overrides its own build number. iOS 3.0 actually shipped
+  (currently 4.4 / 60 in the source, with Lock with Face ID and the update notice, not yet uploaded; 4.4 (59) was submitted to App Review on 30 Dec 2026; 4.3 (58) was released on 30 Dec 2026). The Mac target overrides its own build number. iOS 3.0 actually shipped
   as build **2611121139** (the upload script's old timestamp default), so any further 3.0 upload
   needs a higher number; later versions went back to small numbers (3.1 = 49, 3.2 = 50, 4.0 = 51). The project's `upload_binary.sh` now defaults to
   the `project.yml` number.
@@ -125,6 +125,12 @@ CloudKit sync with the Mac edition; Mac notes are in `../tia_lahlahopc/CLAUDE.md
   More menu; it saves screenshots to `$SHOT_DIR` when run with `TEST_RUNNER_SHOT_DIR=<dir>`).
 - Company ▸ Profile ends with **Company profile file** (`WFCompanyFileSection`, spec section 43): export and import the five profile
   fields as JSON (`lahlah.company/1`). Several companies (spec section 42) are in LahLah OPC for Windows and Mac only.
+- **Lock with Face ID** (spec section 46, `Views/AppLock.swift`, iOS only): `AppLock.shared`, switch in Settings ▸ This app,
+  off by default, key `app.lock` in UserDefaults. Locked at start and after the background; cover windows above every
+  scene also hide open sheets and the app switcher picture. Rules are pure in `Services/AppVersion.swift`
+  (`AppLockRule`, `AppVersion.isNewer`), tested by `scripts/test-app-version.swift`. Try it in a simulator with
+  `-app.lock YES`. `StoreUpdate` asks the store's lookup once a day and shows "Version X is available." with Update
+  (spec section 45; never in a `-seedSampleData` run; `-update.storeVersion 9.9` shows the row).
 - About has the Privacy Policy and Terms of Use links (company pages; never host app-specific ones).
 
 ## Build / run / test

@@ -30,6 +30,8 @@
 	<string>LahLah OPC adds your appointments to the calendar you choose, so they appear alongside the rest of your schedule.</string>
 	<key>NSCalendarsWriteOnlyAccessUsageDescription</key>
 	<string>LahLah OPC adds your appointments to the calendar you choose, so they appear alongside the rest of your schedule.</string>
+	<key>NSFaceIDUsageDescription</key>
+	<string>LahLah OPC uses Face ID to unlock the app when you turn on Lock with Face ID in Settings.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>LahLah OPC uses the microphone so you can add tasks and appointments by voice.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
