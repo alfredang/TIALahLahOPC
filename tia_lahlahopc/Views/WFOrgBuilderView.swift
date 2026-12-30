@@ -10,6 +10,7 @@ struct WFOrgBuilderView: View {
     @Environment(Workforce.self) private var workforce
     @State private var editing: WFMember?
     @State private var addingUnder: WFMember?
+    @State private var deleting: WFMember?
     @State private var problem = ""
     @State private var drag: Drag?
     @State private var frames = Frames()
@@ -54,6 +55,7 @@ struct WFOrgBuilderView: View {
             .overlay { dragged }
             .coordinateSpace(name: Self.space)
             .sheet(item: $editing) { WFMemberEditor(member: $0) }
+            .wfConfirmRemoval($deleting)
             .sheet(item: $addingUnder) { manager in
                 WFAddUnderSheet(manager: manager) { what in
                     addingUnder = nil
@@ -111,6 +113,7 @@ struct WFOrgBuilderView: View {
 
     private var actions: WFBuilderNode.Actions {
         .init(edit: { editing = $0 },
+              remove: { problem = ""; deleting = $0 },
               add: { problem = ""; addingUnder = $0 },
               moved: { frames.boxes[$0] = $1 },
               box: { dragging(.member($0.id), $0.displayName, $0.isAgent ? "cpu" : "person") },
@@ -174,6 +177,7 @@ struct WFOrgBuilderView: View {
 private struct WFBuilderNode: View {
     struct Actions {
         var edit: (WFMember) -> Void
+        var remove: (WFMember) -> Void
         var add: (WFMember) -> Void
         var moved: (String, CGRect) -> Void
         var box: (WFMember) -> AnyGesture<Void>
@@ -234,7 +238,7 @@ private struct WFBuilderNode: View {
                         }
                         Spacer(minLength: 0)
                     }
-                    .padding(.horizontal, 9).padding(.vertical, 5).frame(width: 196))
+                    .padding(.leading, 9).padding(.trailing, report.isAgent ? 44 : 9).padding(.vertical, 5).frame(width: 232))
                     plus(report)
                 }
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(WFOrgBuilderView.space)) } action: { chart.moved(report.id, $0) }
@@ -280,6 +284,27 @@ private struct WFBuilderNode: View {
             .accessibilityAddTraits(.isButton)
             .accessibilityAction { chart.edit(member) }
             .accessibilityIdentifier("workforce.chart.\(member.displayName)")
+            // Over the box and outside its gestures, so a press on an icon neither opens nor drags it.
+            .overlay(alignment: .topTrailing) {
+                if member.isAgent {
+                    HStack(spacing: 0) {
+                        icon("pencil", "Edit", member) { chart.edit(member) }
+                        icon("trash", "Delete", member) { chart.remove(member) }
+                    }
+                    .padding(3)
+                }
+            }
+    }
+
+    private func icon(_ symbol: String, _ verb: String, _ member: WFMember, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol).font(.system(size: 11)).foregroundStyle(LL.muted)
+                .frame(width: 19, height: 19).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help("\(verb) \(member.displayName)")
+        .accessibilityLabel("\(verb) \(member.displayName)")
+        .accessibilityIdentifier("workforce.chart.\(verb.lowercased()).\(member.displayName)")
     }
 
     private func plus(_ member: WFMember) -> some View {

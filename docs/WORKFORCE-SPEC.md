@@ -803,6 +803,11 @@ send tasks to model providers, with **Withdraw agreement to send data to model p
 - "AI agents only" (section 11) is no longer offered.
 - No agent can add, remove or move a member, and no tool for it is offered. An app never changes the chart by itself:
   a list of staff or agents found on the device is read only when the owner asks for it.
+- **Edit and delete on an agent's box** (desktop chart builder): every agent's box shows two icons at its top right,
+  a pencil (`Edit <name>`) and a bin (`Delete <name>`), also in a stacked column. A person's box has neither. The pencil
+  opens the member, as a click on the box does. The bin asks first, with the same question as Terminate on the Agent
+  page: what goes with the agent, that it cannot be undone, and Stop it instead for an active one. Reports of a deleted
+  agent move up to its manager (section 10). Neither icon starts a drag.
 
 ## 17. Memory, and agents that improve themselves
 
