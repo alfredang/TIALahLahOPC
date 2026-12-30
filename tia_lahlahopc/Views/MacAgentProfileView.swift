@@ -419,7 +419,7 @@ struct AgentProfileView: View {
                 }
             }
             .padding(20)
-            .frame(maxWidth: 960, alignment: .leading)
+            .frame(maxWidth: .infinity, alignment: .leading)
             .frame(maxWidth: .infinity)
         }
         .popover(item: $selectedReport) { node in

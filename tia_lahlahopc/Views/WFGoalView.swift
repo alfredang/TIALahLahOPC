@@ -61,7 +61,7 @@ struct WFGoalsList: View {
                 }
             }
             .padding(20)
-            .frame(maxWidth: 980, alignment: .leading)
+            .frame(maxWidth: .infinity, alignment: .leading)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .onAppear {

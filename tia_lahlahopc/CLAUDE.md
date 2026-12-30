@@ -108,8 +108,7 @@ the workspace `memory/` folder.
   `MacResearchPagesView`: one tab per item, the selected one's page rendered in the pane through an
   embedded `AgentBrowser`, so Reply boxes work and links open in the page window), `MacCalendarPane`, `MacUpdatesPane`,
   `MacSchedulePane` (workforce LaunchAgents `com.alfred.workforce.*`, Hermes/OpenClaw cron),
-  `MacSettingsPane` (Settings scene, ⌘,: AI subscriptions, AI models with keys and the default model, appearance, agents on this Mac,
-  webhooks, team file, reminders, planner backup, then what only this Mac has; the shared sections are in `WorkforceSetupViews.swift`), `MacAgentProfileView`/`MacAgentChatView`/
+  `MacSettingsPane` (Settings scene, ⌘,, in five tabs, spec section 50: AI models, Agents, General, Data, About), `MacAgentProfileView`/`MacAgentChatView`/
   `DigitalWorkforceArtifactView`.
 - `Views/MacTerminalPanel.swift` — right-hand agent panel (⌥⌘T, `hermesPanelVisible`):
   styled like LahLah Video's AI panel; since 4.25 a dropdown (`whoMenu`) lists Codex, Claude Code and the company's
@@ -426,6 +425,17 @@ Spec sections 25 to 28. Checks: `scripts/test-workforce.swift` (551) and the new
   Discord, Slack, Matrix, Mattermost and Signal as one shared bot each, paired with a code, handled by `AgentChannels`
   beside Telegram and WhatsApp. **Not tried against the live services yet**: only what they send was tested, from
   their documented shapes. Services that need a public webhook (LINE, Teams, Google Chat…) are listed as not possible.
+
+## Settings in tabs and choosing the AI (spec section 50)
+
+- `Views/MacAIModels.swift` is the page: what new agents run on, eight choices, connect, choose a model. The rules are pure and tested in
+  `WorkforceProviders.swift` (`WFAIChoice`, `WFAISetup`); `Views/SubscriptionStatus.swift` asks `claude` and `codex` whether they are signed in.
+  The phone keeps `WFModelSections` in its Settings list.
+- A subscription of another provider than the default model starts on its app's own model, so `modelInUse` is empty there.
+- `LLFormStyle` has no width limit since this version; `.llWide` puts the parts in two columns when the page is wider than 980 points.
+- `codex` is now called "OpenAI subscription" (it was "ChatGPT subscription").
+- Pictures: `-debugSidebar settings -debugSettingsTab General` (AI models, Agents, General, Data, About). For the connected state, set `HOME` to a
+  test folder with a stand-in `.local/bin/claude` that prints `{"loggedIn":true,"subscriptionType":"max"}`.
 
 ## 4.30: every workflow shows its status, its last executions and its times; related jobs are one workflow
 

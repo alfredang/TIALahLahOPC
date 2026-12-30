@@ -230,7 +230,7 @@ final class AgentChannels {
             return
         }
         guard member(memberId)?.runnerKind != .api else {
-            say("I can only read text while I run on a model API. On the Claude or ChatGPT subscription I can also open photos and files.", in: chat)
+            say("I can only read text while I run on a model API. On the Claude or OpenAI subscription I can also open photos and files.", in: chat)
             return
         }
         Task {
