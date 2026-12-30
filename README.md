@@ -26,10 +26,12 @@ Formerly LahLah OPC and Tertiary Planner. Your tasks, appointments and lists are
 
 | Platform | Get it | Source |
 |---|---|---|
-| iPhone / iPad | [App Store](https://apps.apple.com/app/id6785397240) (version 4.2; 4.3 is in App Review since 29 Dec 2026) | this repo (`PlannerApp/`) |
-| Mac | [LahLah-OPC.dmg](https://github.com/alfredang/lahlahopc/releases/latest/download/LahLah-OPC.dmg): macOS 13 or newer, Apple silicon and Intel. Open it and drag the app onto **Applications** (signed and notarized). The same app as on Windows | [lahlahopc_windows](https://github.com/alfredang/lahlahopc_windows) |
-| Windows | [LahLah-OPC-Setup.exe](https://github.com/alfredang/lahlahopc_windows/releases/latest/download/LahLah-OPC-Setup.exe) (unsigned: Windows SmartScreen asks you to confirm) | [lahlahopc_windows](https://github.com/alfredang/lahlahopc_windows) |
-| Android | [Google Play](https://play.google.com/store/apps/details?id=com.tertiaryinfotech.tertiaryplannerapp) | [lahlahopc_android](https://github.com/alfredang/lahlahopc_android) |
+| iPhone / iPad | [App Store](https://apps.apple.com/app/id6785397240) (version 4.3; 4.4 is in App Review since 30 Dec 2026) | this repo (`PlannerApp/`) |
+| Mac | [LahLah-OPC.dmg](https://github.com/alfredang/lahlahopc/releases/latest/download/LahLah-OPC.dmg), **version 4.19.0** (30 Dec 2026): macOS 13 or newer, Apple silicon and Intel. Open it and drag the app onto **Applications** (signed and notarized). The same app as on Windows | [lahlahopc_windows](https://github.com/alfredang/lahlahopc_windows) |
+| Windows | [LahLah-OPC-Setup.exe](https://github.com/alfredang/lahlahopc_windows/releases/latest/download/LahLah-OPC-Setup.exe), **version 4.19.0** (30 Dec 2026) (unsigned: Windows SmartScreen asks you to confirm) | [lahlahopc_windows](https://github.com/alfredang/lahlahopc_windows) |
+| Android | [Google Play](https://play.google.com/store/apps/details?id=com.tertiaryinfotech.tertiaryplannerapp) (version 4.0: an earlier planner, without the company, CEO and workflow pages) | [lahlahopc_android](https://github.com/alfredang/lahlahopc_android) |
+
+The links always give the newest release, and the version you have is at the foot of the app's sidebar.
 
 **On a Mac with version 4.2 or older?** Since 4.3 the Mac download is the same app as on Windows. It keeps its
 data in a new place and does not sync with iCloud, so export your team from the old app first:

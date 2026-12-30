@@ -19,7 +19,7 @@ CloudKit sync with the Mac edition; Mac notes are in `../tia_lahlahopc/CLAUDE.md
   `AboutView`, `RemindersSettingsView`. Changes there must still build for macOS: keep
   UIKit-only code behind `#if os(iOS)` and check the Mac build too.
 - `MARKETING_VERSION` / `CURRENT_PROJECT_VERSION` live in `project.yml` `settings.base`
-  (currently 4.4 / 59; 4.3 (58) was released on 30 Dec 2026). The Mac target overrides its own build number. iOS 3.0 actually shipped
+  (currently 4.4 / 59, submitted to App Review on 30 Dec 2026; 4.3 (58) was released on 30 Dec 2026). The Mac target overrides its own build number. iOS 3.0 actually shipped
   as build **2611121139** (the upload script's old timestamp default), so any further 3.0 upload
   needs a higher number; later versions went back to small numbers (3.1 = 49, 3.2 = 50, 4.0 = 51). The project's `upload_binary.sh` now defaults to
   the `project.yml` number.
@@ -120,7 +120,7 @@ CloudKit sync with the Mac edition; Mac notes are in `../tia_lahlahopc/CLAUDE.md
   run uses the member's own instructions, else the agent file (Mac), else `claudeProfile.prompt`.
   The phone never writes them. Org chart: reports without reports stack in a column from three
   up and fold from eight up (`WFOrgNode`).
-- Tests: `scripts/test-workforce.swift` (run line at its top, 749 checks, no simulator),
+- Tests: `scripts/test-workforce.swift` (run line at its top, 791 checks, no simulator),
   `PlannerAppUITests/WorkforceTests.swift` and `HomeNavigationTests.swift` (tabs, Home, Projects,
   More menu; it saves screenshots to `$SHOT_DIR` when run with `TEST_RUNNER_SHOT_DIR=<dir>`).
 - Company ▸ Profile ends with **Company profile file** (`WFCompanyFileSection`, spec section 43): export and import the five profile
