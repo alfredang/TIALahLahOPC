@@ -5,6 +5,7 @@ import CryptoKit
 /// Bridges the agents' report files to iCloud so the iPhone can read them and reply:
 ///  * every page in the Hermes `reports/` folder is saved as an `AgentReport` (re-saved when
 ///    its content changes);
+///  * what the agents told the CEO is saved as one page for the iPhone's CEO Update (`WFCEOPage`);
 ///  * every `ReportReply` — typed here or on the iPhone — is appended once to
 ///    ~/DigitalWorkforce/replies/replies.jsonl, the file the agents read at the start of a run.
 @MainActor
@@ -32,7 +33,36 @@ final class UpdatesSync {
     func sync() {
         guard let context else { return }
         exportReplies(context)
+        publishCEOPage(context)
         startReportUpload(container: context.container)
+    }
+
+    /// CEO Update for the iPhone (spec section 48): one page, written again only when its lines changed.
+    /// Only the Mac that runs the agents writes it.
+    private func publishCEOPage(_ context: ModelContext) {
+        let store = Workforce.shared.store
+        guard store.settings.runsAgentsHere else { return }
+        let lines = WFCEOPage.lines(MacJobs.shared.updates(store.runs))
+        let file = WFCEOPage.file
+        var descriptor = FetchDescriptor<AgentReport>(predicate: #Predicate { $0.file == file })
+        descriptor.fetchLimit = 1
+        guard let found = try? context.fetch(descriptor) else { return }
+        if found.isEmpty, lines.isEmpty { return }
+        let html = WFCEOPage.html(lines)
+        let hash = SHA256.hash(data: Data(html.utf8)).prefix(8).map { String(format: "%02x", $0) }.joined()
+        guard found.first?.contentHash != hash else { return }
+        let page = found.first ?? {
+            let new = AgentReport(file: file)
+            context.insert(new)
+            return new
+        }()
+        page.title = WFCEOPage.title
+        page.dateKey = ReportPresentation.dayKey()
+        page.summary = lines.first?.title ?? ""
+        page.html = html
+        page.contentHash = hash
+        page.modifiedAt = Date()
+        try? context.save()
     }
 
     // MARK: Reports → iCloud

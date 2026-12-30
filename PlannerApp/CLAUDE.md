@@ -65,12 +65,14 @@ CloudKit sync with the Mac edition; Mac notes are in `../tia_lahlahopc/CLAUDE.md
   Archive, Feedback and About are sheets opened from `AppMoreMenu` (`AppNavigator.more`), each
   with a Done button. Agents show Active or Stopped and their onboarding state, and Workflows
   lists Agent onboarding first (spec section 29). CEO Update is `WFHomeView`
-  (`Views/WorkforceHomeDashboard.swift`, iOS only): "From your agents" (`WFUpdate.all`), three
-  KPI tiles (enabled AI agents, projects, open to-dos; they open Team, Projects, Tasks), **Key reminders** (`KeyReminders.build`, on device, at most five
-  lines, the owner's own items only) and **Key opportunities** (the newest synced report whose
-  title contains "opportunit", up to 14 days old, and the latest run whose task starts with
-  `WFOpportunityScan.marker`; the button starts `WFOpportunityScan.task` on the coordinator after
-  the consent sheet). `ProjectsView` lists `ProjectCatalog.projects`: the leaf folders under the
+  (`Views/WorkforceHomeDashboard.swift`, iOS only; spec section 48): three KPI tiles (enabled AI agents, projects,
+  open to-dos; they open Team, Projects, Tasks), then **Opportunities**, **Reminders** and **Alerts**, in this order.
+  The agents run on the Mac and `runs.json` does not sync, so their `CEO:` lines come as one `AgentReport` row,
+  `ceo-update.html`, which TIA LahLah OPC writes (`UpdatesSync.publishCEOPage`) and `WFCEOPage` reads. Lines are shown
+  for three days. Reminders adds `KeyReminders.build` (on device, the owner's own items, at most five, nothing
+  overdue); Opportunities adds the newest synced report whose title contains "opportunit", up to 3 days old, and the
+  latest run whose task starts with `WFOpportunityScan.marker` (the button starts `WFOpportunityScan.task` on the
+  coordinator after the consent sheet). `ProjectsView` lists `ProjectCatalog.projects`: the leaf folders under the
   top-level list named "Projects" (the Mac's `isProjectFolder` rule), so a project needs no
   schema change; adding the first project creates that list. `TodoListView` (Tasks) has top tabs
   **Tasks | Appointments | Updates**, opens on Tasks (Updates is `UpdatesView`), and shows the

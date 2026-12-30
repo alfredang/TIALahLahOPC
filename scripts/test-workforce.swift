@@ -1085,6 +1085,24 @@ struct WorkforceTests {
                                   ("Tue 29 Dec, Wed 30 Dec 2026, Fri 1 Jan", "Tue 29 Dec, Wed 30 Dec 2026, Fri 1 Jan"), ("Sun 2\u{2013}3 Jan, Mon Jan 2027", "Sun 2\u{2013}3 Jan, Mon Jan 2027")] {
                 equal(WFWeekday.corrected(said, at: reportDay), right, "39: weekday, \(said)")
             }
+            do { // spec section 48
+                let now = clockStart.addingTimeInterval(7_200)
+                func told(_ id: String, _ hoursAgo: Double, _ title: String, _ topics: [WFTopic]) -> WFUpdate {
+                    WFUpdate(id: id, runId: id, at: now.addingTimeInterval(-hoursAgo * 3_600), name: "Atlas", title: title, source: "Alerts", text: "**\(title)** </script> & more", topics: topics)
+                }
+                let lines = WFCEOPage.lines([told("a", 30, "An old lead.", [.opportunity]), told("b", 1, "A new lead.", [.opportunity]), told("c", 2, "Money is late.", [.risk, .schedule]),
+                                             told("d", 80, "Four days old.", [.risk]), told("e", 1, "An answer to a task.", [])], now: now)
+                equal(lines.map(\.id), ["b", "c", "a"], "48: with a topic, of the last three days, the newest first")
+                let back = WFCEOPage.read(WFCEOPage.html(lines))
+                equal(back.map(\.title), lines.map(\.title), "48: the phone reads the lines the Mac wrote")
+                equal(back.first?.text, "**A new lead.** </script> & more", "48: also with a tag in the text")
+                check(back.allSatisfy { $0.runId.isEmpty }, "48: the Mac's runs are not on the phone")
+                equal(WFCEOPage.section(.opportunity, of: back, now: now).map(\.id), ["b", "a"], "48: Opportunities")
+                equal(WFCEOPage.section(.risk, of: back + back, now: now).map(\.id), ["c"], "48: Alerts, each once")
+                equal(WFCEOPage.section(.schedule, of: back, now: now).map(\.id), [], "48: a risk is an alert only")
+                equal(WFCEOPage.section(.opportunity, of: back, now: now.addingTimeInterval(2.5 * 86_400)).map(\.id), ["b"], "48: a line leaves after three days, also when the page is not written again")
+                equal(WFCEOPage.read("<html>A report</html>"), [], "48: another page has none")
+            }
             equal(WFTopic.read("CEO: risk: Send the list by Mon 5 Jan.\nDue Mon 5 Jan.", at: reportDay).points?.first?.text, "Send the list by Tue 5 Jan.", "39: the line has the right weekday")
             var utc = Calendar(identifier: .gregorian); utc.timeZone = TimeZone(identifier: "UTC")!
             check(WFWeekday.rule(reportDay, calendar: utc).hasPrefix("Today is Wednesday 30 Dec 2026. The next Mondays are 4 Jan, 11 Jan, 18 Jan, 25 Jan, 1 Feb, 8 Feb, 15 Feb, 22 Feb, 1 Mar, 8 Mar. "), "39: the calendar for the agent")
