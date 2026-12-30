@@ -9,6 +9,14 @@ projects**. On iPhone and iPad they sync through your private iCloud.
 **This repository (`tialahlahopc`)** holds the iPhone and iPad app and TIA LahLah OPC, our company's own native Mac edition.
 **LahLah OPC for Windows and Mac**, the app to download, is in [lahlahopc](https://github.com/alfredang/lahlahopc).
 
+| App | Latest version | Where |
+|---|---|---|
+| TIA LahLah OPC (native Mac, our company's own) | **4.29.1** (build 112, 30 Dec 2026) | `tia_lahlahopc/` here; not offered for download |
+| LahLah OPC for iPhone and iPad | **4.3** on the App Store; 4.4 (build 59) in App Review since 30 Dec 2026 | `PlannerApp/` here |
+| LahLah OPC for Windows and Mac | **4.19.0** (30 Dec 2026) | [lahlahopc](https://github.com/alfredang/lahlahopc) |
+
+The two apps are kept in step: a feature added to one is added to the other.
+
 Formerly LahLah OPC and Tertiary Planner. Your tasks, appointments and lists are unchanged.
 
 <a href="https://apps.apple.com/app/id6785397240">

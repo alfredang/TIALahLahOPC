@@ -22,6 +22,19 @@ This repository is public. Keep client names, staff names and private business f
 Read `tia_lahlahopc/CLAUDE.md` before changing the Mac app, and `PlannerApp/CLAUDE.md` before changing the iPhone
 app. They hold the gotchas (CloudKit, signing, notarising, names that must not change).
 
+## The two apps must stay in sync (owner's rule, 30 Dec 2026)
+
+`tialahlahopc` (this repository) and `lahlahopc` (`alfredang/lahlahopc`, local `~/projects/tertiary/mobile/Windows/lahlahopc`)
+are one product in two codebases. **Every new feature and every fix is shared across the two apps.**
+
+- Write the feature once in `docs/WORKFORCE-SPEC.md`, then build it in both. The spec file is byte-identical in the two
+  repositories: check with `cmp`.
+- Before calling a change done, look at the same place in the other app and make the change there too. If the other app
+  does not have that part, say so plainly in the notes and to the owner.
+- Release both together, and update the versions in both READMEs, both repository descriptions and the TMS software entry
+  (LahLah OPC only; TIA LahLah OPC is never on the TMS).
+- Only company-only customizations of TIA LahLah OPC stay here (for example the Company systems connector), and the notes say so.
+
 ## Commands
 
 ```bash
