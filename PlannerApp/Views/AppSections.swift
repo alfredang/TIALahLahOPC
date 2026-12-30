@@ -317,14 +317,15 @@ struct WorkflowsPhoneView: View {
     private var doc: WorkforceDoc { workforce.store.doc }
 
     var body: some View {
-        let agents = doc.members.filter { $0.isAgent && $0.enabled }
-        let through = agents.filter { WFOnboarding.state($0, doc: doc) == .confirmed }.count
+        let onboardings = workforce.store.topLevelRuns.filter { $0.origin == WFOnboarding.origin }
         let jobs = doc.members.filter(\.isAgent).flatMap { agent in agent.schedules.map { (agent, $0) } }
         ScrollView {
             VStack(alignment: .leading, spacing: 8) {
                 WFHeader("Agent workflow")
                 NavigationLink { OnboardingPhoneView() } label: {
-                    row("Agent onboarding", ["\(through) of \(agents.count) active agents confirmed"], symbol: "book", mark: nil)
+                    row("Agent onboarding", ["Built in · \(WFOnboarding.line(doc))",
+                                             onboardings.first.map { "\(onboardings.count) execution\(onboardings.count == 1 ? "" : "s") · last \($0.startedAt.formatted(date: .abbreviated, time: .shortened))" } ?? "No execution yet"],
+                        symbol: "book", mark: onboardings.first?.status)
                 }
                 .buttonStyle(.plain).accessibilityIdentifier("workflows.onboarding")
                 .padding(.horizontal, 14)
@@ -469,9 +470,10 @@ struct OnboardingPhoneView: View {
 
     var body: some View {
         let agents = doc.members.filter(\.isAgent)
+        let runs = workforce.store.topLevelRuns.filter { $0.origin == WFOnboarding.origin }
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                Text("Every agent reads the company before it works: the profile, the Company Ontology and what you told all agents. It then confirms.")
+                Text("Every agent reads the company before it works: the profile, the Company Ontology and what you told all agents. It then confirms and gets the badge Onboarded.")
                     .font(.ll(.callout)).foregroundStyle(Theme.secondaryText)
                 FlowStepsPhoneView(steps: WFOnboarding.steps(doc))
                 WFHeader("Agents")
@@ -499,6 +501,19 @@ struct OnboardingPhoneView: View {
                 if !workforce.store.settings.runsAgentsHere {
                     Text("Agents run on your Mac. Onboarding started here runs on this device only when “Run agents on this device” is on in Settings.")
                         .font(.ll(.caption)).foregroundStyle(Theme.secondaryText)
+                }
+                WFHeader("Executions (\(runs.count))")
+                if runs.isEmpty {
+                    Text("No agent has been onboarded on this device yet.").font(.ll(.callout)).foregroundStyle(Theme.secondaryText)
+                } else {
+                    VStack(spacing: 0) {
+                        ForEach(runs.prefix(20)) { run in
+                            NavigationLink(value: WFRunLink(id: run.id)) { WFRunRow(run: run) }.buttonStyle(.plain)
+                            if run.id != runs.prefix(20).last?.id { Divider() }
+                        }
+                    }
+                    .padding(.horizontal, 14)
+                    .background(Theme.card, in: Theme.cardShape)
                 }
             }
             .padding(18)

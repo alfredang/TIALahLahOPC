@@ -1003,6 +1003,9 @@ struct WorkforceTests {
             equal(team.ontologyPage("customer")?.title, "Customers", "26: a page is found by part of its title")
             check(team.ontologyPage("nothing") == nil, "26: an unknown title finds nothing")
             check(WFOntology.files([]).isEmpty, "26: no pages give no files")
+            equal(WFOntology.defaultsLeft([]).map(\.title), ["Business", "Customers", "Suppliers", "Products and Services", "Processes", "Rules", "Policies", "Systems", "People and Roles", "Glossary"], "26: ten default pages")
+            equal(WFOntology.defaultsLeft([WFKnowledge(title: "customers"), WFKnowledge(title: "Refund policy")]).count, 9, "26: a page that is there is no default any more")
+            equal(WFOntology.defaults.last?.text, "# Glossary\n\n## Words we use\n\n## Short forms\n\n", "26: the text of a default")
             let asFiles = WFOntology.files(team.ontology + [WFKnowledge(title: "HR / Processes", text: "Leave first.")])
             equal(asFiles.map(\.name), ["INDEX.md", "Customers.md", "HR-Processes.md"], "26: the index and one file a page")
             check(asFiles[0].text.hasPrefix("# Company ontology\n\nThe company in pages. Open the file of a page when the task touches it.\n\n"), "26: the index starts with its heading")
@@ -1024,6 +1027,11 @@ struct WorkforceTests {
             var joined = agent
             joined.onboardedAt = team.ontology[0].updatedAt.addingTimeInterval(60); joined.onboardingNote = "I will ask first."
             equal(WFOnboarding.state(joined, doc: team), .confirmed, "29: confirmed after the pages were last changed")
+            equal(WFOnboarding.label(.confirmed), "Onboarded", "29: the badge")
+            var crew = team; crew.members = [joined]
+            equal(WFOnboarding.line(crew), "1 of 1 active agent onboarded", "29: how many are onboarded")
+            crew.members = []
+            equal(WFOnboarding.line(crew), "No active agent yet", "29: the built-in workflow without an agent")
             equal(WFOnboarding.state(joined, doc: team, running: true), .running, "29: running wins")
             joined.onboardedAt = team.ontology[0].updatedAt.addingTimeInterval(-60)
             equal(WFOnboarding.state(joined, doc: team), .stale, "29: a page changed since then")

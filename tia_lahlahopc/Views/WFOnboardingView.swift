@@ -45,14 +45,20 @@ extension Workforce {
 struct WFOnboardingView: View {
     @Environment(Workforce.self) private var workforce
     var close: () -> Void
-    @State private var tab = "workflow"
+    @State private var tab: String
     @State private var reading: WFMember?
+
+    /// `opensOn`: "execution" when it was opened by its status in the list.
+    init(opensOn: String = UserDefaults.standard.string(forKey: "debugWorkflowTab") ?? "workflow", close: @escaping () -> Void) {
+        self.close = close
+        _tab = State(initialValue: opensOn)
+    }
 
     private var agents: [WFMember] { workforce.store.doc.members.filter(\.isAgent) }
 
     var body: some View {
         VStack(spacing: 0) {
-            LLPageHeader(title: "Agent onboarding", subtitle: "Every agent reads the company before it works: the profile, the Company Ontology and what you told all agents. It then confirms.") {
+            LLPageHeader(title: "Agent onboarding", subtitle: "Every agent reads the company before it works: the profile, the Company Ontology and what you told all agents. It then confirms and gets the badge Onboarded.") {
                 Button { close() } label: { Label("All workflows", systemImage: "chevron.left") }.llButton()
                     .accessibilityIdentifier("workflow.back")
             }
@@ -63,7 +69,7 @@ struct WFOnboardingView: View {
                         Spacer(minLength: 0)
                         if tab == "workflow" {
                             let owed = agents.filter { $0.enabled && [.none, .stale].contains(workforce.onboarding($0)) }
-                            Button(owed.isEmpty ? "Everyone is confirmed" : "Onboard \(owed.count) agent\(owed.count == 1 ? "" : "s")") { for agent in owed { workforce.engine.onboard(agent) } }
+                            Button(owed.isEmpty ? "Everyone is onboarded" : "Onboard \(owed.count) agent\(owed.count == 1 ? "" : "s")") { for agent in owed { workforce.engine.onboard(agent) } }
                                 .llButton(prominent: true).disabled(owed.isEmpty).accessibilityIdentifier("onboarding.all")
                         }
                     }
@@ -84,11 +90,11 @@ struct WFOnboardingView: View {
         }
         .background(Theme.bg)
         .sheet(item: $reading) { member in
-            WFSheet(title: "\(member.displayName) confirmed", saveTitle: "Done", canSave: true, save: { reading = nil }) {
+            WFSheet(title: "\(member.displayName) is onboarded", saveTitle: "Done", canSave: true, save: { reading = nil }) {
                 Section {
                     Text(member.onboardingNote.isEmpty ? "It confirmed without a note." : member.onboardingNote).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
                 } footer: {
-                    if let at = member.onboardedAt { Text("Confirmed \(at.formatted(date: .abbreviated, time: .shortened)).").font(.ll(.footnote)).foregroundStyle(LL.muted) }
+                    if let at = member.onboardedAt { Text("Onboarded \(at.formatted(date: .abbreviated, time: .shortened)).").font(.ll(.footnote)).foregroundStyle(LL.muted) }
                 }
             }
         }
@@ -114,7 +120,7 @@ struct WFOnboardingView: View {
                         WFAvatar(member: agent, size: 26)
                         VStack(alignment: .leading, spacing: 1) {
                             Text(agent.displayName).font(.ll(size: 14, weight: .semibold)).foregroundStyle(LL.ink).lineLimit(1)
-                            Text(agent.onboardedAt.map { "Confirmed \($0.formatted(date: .abbreviated, time: .omitted))" } ?? (agent.role.isEmpty ? "No role" : agent.role))
+                            Text(agent.onboardedAt.map { "Onboarded \($0.formatted(date: .abbreviated, time: .omitted))" } ?? (agent.role.isEmpty ? "No role" : agent.role))
                                 .font(.ll(size: 12)).foregroundStyle(LL.muted).lineLimit(1)
                         }
                         Spacer(minLength: 6)

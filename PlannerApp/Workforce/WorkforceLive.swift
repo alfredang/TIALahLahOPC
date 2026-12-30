@@ -564,7 +564,7 @@ enum WFOnboarding {
             WFWorkflowStep(title: "Company Ontology", points: pages.isEmpty ? ["No pages yet"] : ["\(pages.count) page\(pages.count == 1 ? "" : "s"): \(pages.prefix(8).joined(separator: ", "))\(pages.count > 8 ? "…" : "")"]),
             WFWorkflowStep(title: "What the CEO told all agents", points: [told == 0 ? "Nothing yet" : "\(told) instruction\(told == 1 ? "" : "s") and note\(told == 1 ? "" : "s")"]),
             WFWorkflowStep(title: "Role and team", points: ["Its role, what it answers for, its manager and its teams"]),
-            WFWorkflowStep(title: "Confirmation", points: ["The agent answers \(word) and says what it will do because of what it read", "It is then shown as Confirmed"]),
+            WFWorkflowStep(title: "Confirmation", points: ["The agent answers \(word) and says what it will do because of what it read", "It is then shown as Onboarded"]),
         ]
     }
 
@@ -606,11 +606,17 @@ enum WFOnboarding {
         return doc.ontology.contains { $0.updatedAt > at } ? .stale : .confirmed
     }
 
+    /// `1 of 4 active agents onboarded`.
+    static func line(_ doc: WorkforceDoc) -> String {
+        let active = doc.members.filter { $0.isAgent && $0.enabled }, through = active.filter { state($0, doc: doc) == .confirmed }.count
+        return active.isEmpty ? "No active agent yet" : "\(through) of \(active.count) active agent\(active.count == 1 ? "" : "s") onboarded"
+    }
+
     static func label(_ state: State) -> String {
         switch state {
         case .none: "Not onboarded"
         case .running: "Onboarding…"
-        case .confirmed: "Confirmed"
+        case .confirmed: "Onboarded"
         case .stale: "Pages changed"
         }
     }

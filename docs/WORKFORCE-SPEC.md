@@ -1158,9 +1158,28 @@ The Company Ontology is the company described in pages: who the customers are, w
 its policies say. It is the onboarding of every agent: each one knows which pages there are and opens the ones its task touches.
 - Top-level `ontology`, left out when empty: `[{"id", "title", "text", "updatedAt"}]`. `text` is Markdown. Limits: 40 pages,
   20 000 characters a page, 80 characters a title; titles are unique without regard to case.
-- The page lists the pages by title and opens one to read and edit. **Add page** offers the starters that are not there yet,
-  each with a few headings to fill in, and "Empty page": Customers, Suppliers, Products and Services, Processes, Policies,
-  People and Roles, Glossary. An app with files can bring in Markdown files (the file name without `.md` is the title; a page
+- **Default pages.** Every company starts from the same ten, in this order, each with one line that says what it holds and
+  headings to fill in:
+
+  | Page | What it holds | Headings |
+  |---|---|---|
+  | Business | What the company does and how it earns money | What we do; Lines of business; Markets and places; How we earn money |
+  | Customers | Who buys, and what they need | Who they are; What they need from us; How they find us; What they complain about |
+  | Suppliers | Who the company buys from, and on what terms | Who supplies what; Terms and lead times; Who to contact; What we do when one fails |
+  | Products and Services | What is sold, and at what price | What we sell; Prices; What is included; What we do not do |
+  | Processes | How the regular work is done, step by step | From order to delivery; Who does each step; Where it goes wrong; How we check the work |
+  | Rules | What is always done, never done, or asked first | Always; Never; Ask the CEO first; Limits and amounts |
+  | Policies | What the company promises and must follow | Refunds and complaints; Privacy and data; Money and approvals; Laws and licences |
+  | Systems | The software and records, and what each one holds | What we use; What each one holds; Who may use it; Which one is right when two differ |
+  | People and Roles | Who does what, and who decides | Who does what; Who decides what; Who covers for whom |
+  | Glossary | The words and short forms used here | Words we use; Short forms |
+
+  A default's text is `# <title>`, an empty line, then each heading as `## <heading>` and an empty line.
+- The page lists the pages by title and opens one to read and edit. After them, under **Default pages, to fill in**, it lists
+  the defaults whose title is not a page yet, each with what it holds; so a new company sees all ten. Opening one shows its
+  headings and **Fill in this page**, which opens the editor. **A default is not in the team file until it is saved**: agents are
+  not told about it, it is not exported, and it does not count towards the 40. A page that is deleted is a default again.
+- **Add page** offers the same defaults that are not there yet, and "Empty page". An app with files can bring in Markdown files (the file name without `.md` is the title; a page
   with that title is replaced after a yes) and save all pages as Markdown files to a folder.
 - **In the prompt**, after the company part and before memory, when there is at least one page:
   `## Company ontology` then `The company in pages. Open one with ontology_read, or look through all of them with
@@ -1182,6 +1201,8 @@ its policies say. It is the onboarding of every agent: each one knows which page
 
 ### Test vectors
 - A team file without `ontology` is written exactly as before, and its agents have neither tool.
+- No pages: ten defaults, from Business to Glossary. With pages "customers" and "Refund policy": nine, without Customers.
+- The default Glossary is `# Glossary\n\n## Words we use\n\n## Short forms\n\n`.
 - A page "Customers" with text `# Customers\n\nCafes and offices in the east.\n` is listed as `- Customers: Cafes and offices in the east.`
 - `ontology_read {"title": "customer"}` returns that page; `{"title": "nothing"}` answers with the titles.
 - As files, the pages "Customers" (above) and "HR / Processes" (text `Leave first.`) give `INDEX.md`, `Customers.md` and
@@ -1296,9 +1317,12 @@ terminate it.
   only, any case), the member gets `onboardedAt` (the time) and `onboardingNote` (what follows the word, cut to 600
   characters). Both are left out of the file until then; a copy of an agent starts without them. Any other answer confirms
   nothing, and the run is there to read.
-- **Where it stands**, shown beside the status: `Not onboarded`; `Onboarding…` while its run goes; `Confirmed`; `Pages changed`
-  when a page of the ontology was changed after `onboardedAt`. Onboarding again replaces the time and the note.
-- **In Agentic workflows** the first row is **Agent onboarding**, with how many active agents are confirmed. It opens on the
+- **Where it stands**, shown as a badge beside the status, on the Agent page too: `Not onboarded`; `Onboarding…` while its run
+  goes; `Onboarded`, in green with a tick, once it confirmed; `Pages changed` when a page of the ontology was changed after `onboardedAt`. Onboarding again replaces the time and the note.
+- **In Agentic workflows** the first row is **Agent onboarding**, tagged `Built in`: every company has it, also before it has an
+  agent or a job, and it cannot be deleted. It says how many active agents are onboarded (`1 of 4 active agents onboarded`, or
+  `No active agent yet`) and shows the status and the last executions of section 47, made from the onboarding runs; pressing them
+  opens its Execution tab. Its runs are in the list Execution of all workflows as `Agent onboarding`. It opens on the
   five boxes (Company Profile, Company Ontology, What the CEO told all agents, Role and team, Confirmation), the agents with
   their status, an **Onboard** button for each and one for all that are owed, and an Execution tab with the onboarding runs.
 - An onboarding run is not a CEO Update, does not start a look back, and gives no standing instruction.
@@ -1309,7 +1333,8 @@ terminate it.
 - `CONFIRMED\n- I keep reports to one page.` confirms with the note `- I keep reports to one page.`
 - `**Confirmed.**\nI will ask first.` and `CONFIRMED: I will ask first.` both confirm with the note `I will ask first.`
 - `I have read everything.` confirms nothing.
-- An agent confirmed one minute before a page was changed stands at `Pages changed`; one minute after, at `Confirmed`.
+- An agent confirmed one minute before a page was changed stands at `Pages changed`; one minute after, at `Onboarded`.
+- Onboarding runs, newest first: succeeded, failed. The row says `Completed`, with the marks Failed, Completed. No run: `Not run yet`.
 - A member that was never onboarded is written without `onboardedAt` and `onboardingNote`.
 
 ## 30. A sample company fills every section
@@ -1700,7 +1725,7 @@ assistant keeps that app's own chat (its model menu, access and terminal view), 
 - A run that failed is a risk. The answer to a task has no topic and shows under All and Tasks.
 - An app that lists report pages shows on CEO Update only the briefs with a topic; its other pages are under Logs.
 - **Execution of all workflows.** Agentic workflows has a view **Execution** beside the list of workflows: the runs of every
-  job, by an agent or a program, the newest first, with Status, Workflow (its agent, and the start of the result under it), Started and Duration. It opens on the runs
+  job, by an agent or a program, and the onboarding runs, the newest first, with Status, Workflow (its agent, and the start of the result under it), Started and Duration. It opens on the runs
   with a result, that failed or that are running; All adds the runs with nothing to report. A row opens to the whole text.
 
 ### Test vectors
@@ -2015,7 +2040,7 @@ a workflow will run again; the status here says how its newest execution went.
 - **Opening.** The status and the marks are one button: it opens the workflow on its **Execution** tab. The name still opens the
   tab Workflow.
 - **All together**, above the list: `10 workflows: 1 running, 8 completed, 1 failed`, in the order running, completed, failed,
-  stopped, not run yet, ran earlier. A count of 0 is left out. Agent onboarding is not counted.
+  stopped, not run yet, ran earlier. A count of 0 is left out. Agent onboarding shows its own status but is not counted.
 - Cards and List both have it. The page Scheduled jobs (section 36), where jobs are made, does not.
 - **Its times in words**, as in the Trigger box (section 27): `Every day at 9:00`, not `Cron 0 9 * * *`. A list of hours is said
   too: `Every day at 9:00, 12:00 and 15:00`.
