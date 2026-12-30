@@ -19,6 +19,8 @@ struct WFCompanyView: View {
                 if saved { Text("Saved. Agents use this from their next task.").foregroundStyle(LL.ok).accessibilityIdentifier("workforce.company.saved") }
             }
             .listRowBackground(Theme.card)
+            WFCompanyFileSection()
+                .listRowBackground(Theme.card)
         }
         .formStyle(.ll)
     }
@@ -121,7 +123,7 @@ struct WFConnectorsView: View {
                     program = MacProgram(id: "", title: "Notion", command: ["npx", "-y", "@notionhq/notion-mcp-server"])
                 }
                 ForEach(WFReadyConnector.all) { item in
-                    ready(item.name, item.about, connected: remote.contains { $0.url == item.url }) {
+                    ready(item.name, item.about, connected: remote.contains { $0.url == item.url }, manage: remote.first { $0.url == item.url }) {
                         var connector = WFConnector()
                         connector.name = item.name
                         connector.url = item.url
@@ -166,7 +168,8 @@ struct WFConnectorsView: View {
     private static let cardHeight: CGFloat = 132
 
     /// One card of "Ready to connect": icon and name, what it does, then Connect or a Connected tag at the foot.
-    private func ready(_ name: String, _ about: String, connected: Bool, button: String = "Connect", id: String = "", action: @escaping () -> Void) -> some View {
+    /// `manage` is the connected connector of this card: the card then has Change… and Disconnect, so it can be pressed again.
+    private func ready(_ name: String, _ about: String, connected: Bool, button: String = "Connect", id: String = "", manage: WFConnector? = nil, action: @escaping () -> Void) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
                 LLIcon("cable", size: 18).foregroundStyle(LL.emberInk)
@@ -179,6 +182,12 @@ struct WFConnectorsView: View {
                 if connected {
                     Text("Connected").font(.ll(.caption2, .semibold)).foregroundStyle(LL.ok).fixedSize()
                         .padding(.horizontal, 8).padding(.vertical, 2).overlay(Capsule().strokeBorder(LL.ok.opacity(0.5)))
+                    if let manage {
+                        Button("Change…") { editing = manage }.llButton().fixedSize()
+                            .help("Change the API key or the address").accessibilityLabel("Change \(name)")
+                        Button("Disconnect") { deleting = manage }.llButton().fixedSize()
+                            .help("Removes \(name) and its key. Agents can no longer use it.").accessibilityLabel("Disconnect \(name)")
+                    }
                 } else {
                     Button(button, action: action).llButton().fixedSize()
                         .accessibilityLabel(button == "Connect" ? "Connect \(name)" : button)

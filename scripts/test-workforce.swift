@@ -171,6 +171,39 @@ struct WorkforceTests {
         check((try? WorkforceDoc(json: visionary.json))?.companyExtra["revenueModel"] == nil, "41: and is not an unknown field")
         check(!WorkforceDoc.sampleCompany().revenueModel.isEmpty, "41: the sample company has a revenue model")
 
+        // Spec section 43: the company profile file.
+        var kopi = WorkforceDoc()
+        kopi.companyName = "Kopi Kaki Co."
+        kopi.mission = "Good kopi for the office crowd."
+        kopi.vision = "A kopi bar in every MRT station."
+        kopi.revenueModel = "Cups sold at the bar, and monthly office subscriptions."
+        kopi.about = "We sell kopi."
+        let kopiProfile = WFCompanyFile.profile(of: kopi)
+        let kopiFile = WFCompanyFile.json(kopiProfile, now: "2026-12-30T08:00:00.000Z", app: "LahLah OPC 4.4")
+        equal(kopiFile.objectValue.map { Set($0.keys) }, ["schema", "exportedAt", "app", "company"], "43: the file has exactly four keys")
+        equal(kopiFile["schema"].stringValue, "lahlah.company/1", "43: its schema")
+        equal(kopiFile["company"].objectValue.map { Set($0.keys) }, ["name", "mission", "vision", "revenueModel", "about"], "43: the company part is the five fields")
+        check(WFCompanyFile.read(kopiFile.data(pretty: true)) == .success(kopiProfile), "43: the file reads back equal")
+        equal(WFCompanyFile.fileName("Kopi Kaki Co."), "Kopi-Kaki-Co-profile", "43: the file is named after the company")
+        equal(WFCompanyFile.fileName(" "), "company-profile", "43: or company-profile")
+        let thin = WFCompanyFile.json(.init(name: "A", mission: "", vision: "  ", revenueModel: String(repeating: "x", count: 2_500)), now: "t", app: "t")
+        equal(thin["company"].objectValue.map { Set($0.keys) }, ["name", "mission", "revenueModel"], "43: an empty field is left out")
+        equal(thin["company"]["revenueModel"].stringValue?.count, 2_000, "43: a long field is cut")
+        var drama = WorkforceDoc()
+        drama.companyName = "Drama Mama"
+        drama.mission = "Micro dramas."
+        drama.revenueModel = "Ads and brand deals."
+        check(WFCompanyFile.read(drama.json.data()) == .success(.init(name: "Drama Mama", mission: "Micro dramas.", revenueModel: "Ads and brand deals.")), "43: a team file gives its company part")
+        check(WFCompanyFile.read(Data("not json".utf8)) == .failure(.notJSON), "43: not JSON is refused")
+        check(WFCompanyFile.read(Data("[]".utf8)) == .failure(.notProfile), "43: a list is not a profile")
+        check(WFCompanyFile.read(Data(#"{"schema":"something/1","company":{"name":"A"}}"#.utf8)) == .failure(.notProfile), "43: another kind of file is refused")
+        check(WFCompanyFile.read(Data(#"{"schema":"lahlah.company/2","company":{"name":"A"}}"#.utf8)) == .failure(.newer), "43: a newer profile file is refused")
+        check(WFCompanyFile.read(Data(#"{"schema":"lahlah.company/1"}"#.utf8)) == .failure(.noCompany), "43: a file without the company part is refused")
+        check(WFCompanyFile.read(Data(#"{"schema":"lahlah.company/1","company":{"name":" ","mission":4}}"#.utf8)) == .failure(.empty), "43: an empty profile is refused")
+        equal(WFCompanyFile.Problem.empty.message, "The company profile in this file is empty.", "43: with the reason")
+        WFCompanyFile.apply(.init(name: "Sunrise Bakes", mission: "Bread before sunrise."), to: &kopi)
+        check(kopi.companyName == "Sunrise Bakes" && kopi.vision.isEmpty && kopi.revenueModel.isEmpty && kopi.about.isEmpty, "43: Replace profile empties a field the file lacks")
+
         // Model choices.
         equal(WFProvider.anthropic.builtInModels, ["claude-haiku-5-5", "claude-opus-5-6", "claude-sonnet-5-6", "claude-fable-5-2"], "Claude's choices, Haiku 5.5 first")
         equal(WFProvider.openai.builtInModels, ["gpt-6.2-sol", "gpt-6.3-astra", "gpt-6.1-terra", "gpt-6-luna"], "OpenAI's choices, default first")

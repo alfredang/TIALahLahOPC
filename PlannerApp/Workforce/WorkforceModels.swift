@@ -1648,3 +1648,74 @@ struct WFRoleTemplate: Identifiable, Hashable, Sendable {
             prompt: "You look after the money: cash flow, pricing, budgets, invoices and what each product earns. Work only from the figures you are given and state your assumptions. Show the calculation, say what the numbers mean for the next decision, and warn about cash running short before it does."),
     ]
 }
+
+/// The company profile file (spec section 43): the five fields of Company Profile as JSON, for another installation.
+enum WFCompanyFile {
+    static let schema = "lahlah.company/1"
+
+    struct Profile: Equatable, Sendable {
+        var name = "", mission = "", vision = "", revenueModel = "", about = ""
+        var isEmpty: Bool { name.isEmpty && mission.isEmpty && vision.isEmpty && revenueModel.isEmpty && about.isEmpty }
+    }
+
+    enum Problem: Error, Equatable {
+        case notJSON, notProfile, newer, noCompany, empty
+        var message: String {
+            switch self {
+            case .notJSON:    return "This file is not valid JSON."
+            case .notProfile: return "This is not a company profile file."
+            case .newer:      return "This company profile file is from a newer version of LahLah OPC. Update the app, then import it."
+            case .noCompany:  return "This file has no company profile."
+            case .empty:      return "The company profile in this file is empty."
+            }
+        }
+    }
+
+    private static func cut(_ text: String?, _ limit: Int) -> String {
+        String((text ?? "").trimmingCharacters(in: .whitespacesAndNewlines).prefix(limit))
+    }
+
+    private static func tidy(_ p: Profile) -> Profile {
+        Profile(name: cut(p.name, 200), mission: cut(p.mission, 2_000), vision: cut(p.vision, WorkforceDoc.visionLimit),
+                revenueModel: cut(p.revenueModel, WorkforceDoc.visionLimit), about: cut(p.about, 8_000))
+    }
+
+    static func profile(of doc: WorkforceDoc) -> Profile {
+        tidy(Profile(name: doc.companyName, mission: doc.mission, vision: doc.vision, revenueModel: doc.revenueModel, about: doc.about))
+    }
+
+    /// The file's JSON. `vision`, `revenueModel` and `about` are left out when empty.
+    static func json(_ profile: Profile, now: String, app: String) -> JSONValue {
+        let p = tidy(profile)
+        var company: [String: JSONValue] = ["name": .string(p.name), "mission": .string(p.mission)]
+        if !p.vision.isEmpty { company["vision"] = .string(p.vision) }
+        if !p.revenueModel.isEmpty { company["revenueModel"] = .string(p.revenueModel) }
+        if !p.about.isEmpty { company["about"] = .string(p.about) }
+        return .object(["schema": .string(schema), "exportedAt": .string(now), "app": .string(app), "company": .object(company)])
+    }
+
+    /// Reads a profile file. A team file is accepted too: its `company` part is the profile.
+    static func read(_ data: Data) -> Result<Profile, Problem> {
+        guard let value = try? JSONValue.parse(data) else { return .failure(.notJSON) }
+        guard let object = value.objectValue, let schema = object["schema"]?.stringValue else { return .failure(.notProfile) }
+        let kind = schema.split(separator: "/").first.map(String.init) ?? ""
+        guard kind == "lahlah.company" || kind == "lahlah.workforce" else { return .failure(.notProfile) }
+        if kind == "lahlah.company", schema != Self.schema { return .failure(.newer) }
+        guard let company = object["company"]?.objectValue else { return .failure(.noCompany) }
+        let p = tidy(Profile(name: company["name"]?.stringValue ?? "", mission: company["mission"]?.stringValue ?? "", vision: company["vision"]?.stringValue ?? "",
+                             revenueModel: company["revenueModel"]?.stringValue ?? "", about: company["about"]?.stringValue ?? ""))
+        return p.isEmpty ? .failure(.empty) : .success(p)
+    }
+
+    /// `<name>-profile`: the name in letters and digits, `-` for spaces. The system adds `.json`.
+    static func fileName(_ name: String) -> String {
+        let kept = String(name.unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) || $0 == " " || $0 == "_" || $0 == "-" }.map(Character.init))
+        let words = kept.split(whereSeparator: { $0 == " " }).joined(separator: "-")
+        return (words.isEmpty ? "company" : String(words.prefix(60))) + "-profile"
+    }
+
+    /// Puts a profile on the company. A field the file lacks becomes empty.
+    static func apply(_ p: Profile, to doc: inout WorkforceDoc) {
+        (doc.companyName, doc.mission, doc.vision, doc.revenueModel, doc.about) = (p.name, p.mission, p.vision, p.revenueModel, p.about)
+    }
+}

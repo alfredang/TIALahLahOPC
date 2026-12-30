@@ -491,6 +491,61 @@ extension WFProvider {
     }
 }
 
+/// Company Profile ▸ the company profile file (spec section 43): out as JSON, and back in after the CEO says so.
+struct WFCompanyFileSection: View {
+    @Environment(Workforce.self) private var workforce
+    @State private var exporting = false
+    @State private var importing = false
+    @State private var incoming: WFCompanyFile.Profile?
+    @State private var note = ""
+
+    private var doc: WorkforceDoc { workforce.store.doc }
+    private var appName: String { "LahLah OPC \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "")" }
+    private var file: WFTeamFile {
+        WFTeamFile(data: WFCompanyFile.json(WFCompanyFile.profile(of: doc), now: WFTime.string(Date()), app: appName).data(pretty: true))
+    }
+
+    var body: some View {
+        Section {
+            Button { exporting = true } label: { Label("Export company profile…", systemImage: "square.and.arrow.up") }
+                .accessibilityIdentifier("workforce.company.export")
+                .fileExporter(isPresented: $exporting, document: file, contentType: .json, defaultFilename: WFCompanyFile.fileName(doc.companyName)) { result in
+                    if case .failure(let error) = result { note = error.localizedDescription } else { note = "Company profile exported." }
+                }
+            Button { importing = true } label: { Label("Import company profile…", systemImage: "square.and.arrow.down") }
+                .accessibilityIdentifier("workforce.company.import")
+                .fileImporter(isPresented: $importing, allowedContentTypes: [.json], onCompletion: read)
+                .confirmationDialog("Replace the profile with the profile of \(incoming.map { $0.name.isEmpty ? "a company with no name" : $0.name } ?? "")?",
+                                    isPresented: Binding(get: { incoming != nil }, set: { if !$0 { incoming = nil } }), titleVisibility: .visible) {
+                    Button("Replace profile", role: .destructive, action: replace)
+                } message: {
+                    Text("The name, mission, vision, revenue model and about the business are replaced. The team, projects and tasks stay as they are.")
+                }
+            if !note.isEmpty { Text(note).font(.ll(.footnote)).foregroundStyle(.secondary).accessibilityIdentifier("workforce.company.file.note") }
+        } header: { Text("Company profile file") } footer: {
+            Text("The name, mission, vision, revenue model and about the business as one JSON file, for LahLah OPC on another device or computer. It holds no people, agents, tasks or keys. The whole company moves with the team file.")
+        }
+    }
+
+    private func read(_ result: Result<URL, Error>) {
+        guard case .success(let url) = result else { return }
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        guard let data = try? Data(contentsOf: url), data.count <= 20_000_000 else { note = "This file could not be read."; return }
+        switch WFCompanyFile.read(data) {
+        case .success(let profile): incoming = profile
+        case .failure(let problem): note = problem.message
+        }
+    }
+
+    private func replace() {
+        guard let incoming else { return }
+        workforce.store.setMeta { WFCompanyFile.apply(incoming, to: &$0) }
+        note = "Imported the profile of \(incoming.name.isEmpty ? "the company" : incoming.name). Agents use it from their next task."
+        self.incoming = nil
+    }
+}
+
 /// The team file as a document, for the system's export sheet.
 struct WFTeamFile: FileDocument {
     static var readableContentTypes: [UTType] { [.json] }

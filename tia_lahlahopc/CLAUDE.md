@@ -71,7 +71,7 @@ the workspace `memory/` folder.
   use it, not `.font(.caption)`, in views the Mac compiles (it is the system font on iPhone).
   Buttons and switches: `llButton()`, `LLSegmented`. Icons: `swift scripts/icon/make_icon.swift`.
 - Bundle id `com.tertiaryinfotech.plannerapp` (same as iOS), team `GU9WTSTX9M`, macOS 14+.
-- Mac overrides `CURRENT_PROJECT_VERSION` (currently "108") and `MARKETING_VERSION` ("4.28.1")
+- Mac overrides `CURRENT_PROJECT_VERSION` (currently "109") and `MARKETING_VERSION` ("4.28.2")
   separately from the iOS base values.
 - SwiftTerm is pinned `exactVersion: 1.11.2` — 1.12+ needs the Xcode Metal toolchain. Don't bump.
 
@@ -421,6 +421,18 @@ Spec sections 25 to 28. Checks: `scripts/test-workforce.swift` (551) and the new
   Discord, Slack, Matrix, Mattermost and Signal as one shared bot each, paired with a code, handled by `AgentChannels`
   beside Telegram and WhatsApp. **Not tried against the live services yet**: only what they send was tested, from
   their documented shapes. Services that need a public webhook (LINE, Teams, Google Chat…) are listed as not possible.
+
+## 4.28.2: the company profile file, and a connected connector card that can be pressed
+
+Owner's request, 30 Dec 2026. Spec section 43. LahLah OPC 4.17.0 has the same file. Checks: `scripts/test-workforce.swift` (749).
+
+- **Company Profile ▸ Company profile file** (`WFCompanyFileSection` in `PlannerApp/Workforce/WorkforceSetupViews.swift`, shared with the
+  phone): Export company profile… and Import company profile…. The file is JSON, schema `lahlah.company/1`, with the name, mission,
+  vision, revenue model and about the business, and nothing else. Import asks before it replaces. Rules: `WFCompanyFile` in `WorkforceModels.swift`.
+- **A connected card under Ready to connect** has Change… and Disconnect (`ready(…, manage:)` in `Views/WFCompanyViews.swift`), for the
+  ready-made remote connectors. Before, it showed only "Connected" and could not be pressed (LahLah OPC 4.17.1 has the same fix).
+- **Not here: several companies** (spec section 42, LahLah OPC 4.17.0). This app's planner is one iCloud store, its jobs are one
+  folder and its team file is one iCloud key, so a second company would need each of them split. Ask the owner before building it.
 
 ## 4.28.1: role names, the CEO's diary, the revenue model
 

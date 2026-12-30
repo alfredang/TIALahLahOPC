@@ -104,6 +104,8 @@ struct CompanyProfilePhoneView: View {
                 Text("Agents are told the company name, the mission, the vision and what you write about the business. The coordinator gets new work in Hub & Spoke and sorts new cards in Kanban.")
             }
             .listRowBackground(Theme.card)
+            WFCompanyFileSection()
+                .listRowBackground(Theme.card)
         }
         .scrollContentBackground(.hidden)
     }

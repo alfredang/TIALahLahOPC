@@ -1740,3 +1740,80 @@ Additive, like the vision of section 13. An older app keeps `company.revenueMode
   about give, in this order, `Company mission: …`, `Company vision: …`, `Company revenue model: Class sets sold to schools each term.`,
   `## About the company…`.
 - A team with an empty or blank `revenueModel` is written without the key; one of 2 500 characters is cut to 2 000.
+
+## 42. Several companies in one app
+
+One person may run more than one company. A company is everything the app holds: the profile, the CEO and the
+workforce, teams, projects, tasks, appointments, memory, ontology, runs, the settings of this device and the API keys.
+Two companies share nothing.
+
+- **One company is open at a time.** Only its agents, scheduled jobs, webhooks and channels run. To open another one
+  the app saves, stops its agents and starts again on that company. While an agent is working, opening another company
+  is refused with `An agent is working. Wait until it has finished or stop it, then open the other company.`
+- **The list** is `companies.json` in the app's data folder: `{ "v": 1, "active": "<id>", "companies": [{ "id", "name",
+  "createdAt" }] }`. An id is 4 to 32 characters of `a-z0-9`. At most 20 companies.
+- **The first company** has the id `main`, and its files are in the data folder itself, so an app that is updated moves
+  nothing. Every other company has the folder `companies/<id>/` with the same files. A list that cannot be read, or one
+  without `main`, gives `main` back; an entry with a bad or repeated id is left out; an unknown `active` is `main`.
+- **Name.** A company is listed under the name on its Company Profile; the list keeps a copy, renewed when the app
+  shows the list and when it starts. A blank profile name changes nothing. With no name at all the first company is
+  listed as `My company`. A company added by name starts with that name on its Company Profile.
+- **Add.** The name is trimmed, inner white space is one space, and it is cut to 80 characters. Blank:
+  `Give the company a name.` A name already listed, case ignored: `A company with this name is already here.` The new
+  company is not opened. It starts empty: no CEO, nobody in the workforce.
+  With **Use the AI model keys and default model of the open company** (on by default) it gets the provider keys, the
+  provider addresses, the default model and the three device switches (run agents on this device, keep running in the
+  background, agents learn). Nothing else is copied: no connector token, sign-in, webhook secret or channel, and never
+  the acceptance of the AI data notice, which is given again in the new company.
+- **Remove.** Not the open company (`This company is open. Open another company first, then remove it.`) and not the
+  first one (`The first company cannot be removed.`). The folder is not deleted: it moves to `removed companies/` in
+  the data folder, so a mistake can be undone by hand.
+- **Where.** The open company's name is a button under the wordmark of the sidebar; it opens the window **Companies**
+  (the list with Open and Remove, and the form to add one). Company Profile has the same window behind **Companies…**.
+- An app that holds one company by design (the phone, and the company's own Mac edition, whose planner is one iCloud
+  store) has no list. It reads and writes the profile file of section 43, which is how a profile moves between them.
+
+### Test vectors
+- No file: one company, id `main`, open, folder `""`, listed as `My company`. `companies/ab12cd34` is the folder of `ab12cd34`.
+- `{ active: "gone", companies: [{ id: "ab12cd34", name: " Sunrise  Bakes " }, { id: "../etc" }, { id: "ab12cd34" }, 7] }`
+  reads as `main` and `ab12cd34` (`Sunrise Bakes`), open `main`.
+- First company named `Kopi Kaki Co.`: adding `  Sunrise Bakes ` gives `Sunrise Bakes` and leaves `main` open; `sunrise bakes`
+  and `kopi kaki co.` are refused as already here; `   ` is refused as blank.
+- With `ab12cd34` open: removing it and removing `main` are both refused. With `main` open, removing `ab12cd34` leaves `main` alone.
+- Setup copied from `{ "provider:openai", "connector:c1", "webhook:w1" }` and a device with `consent: true`, a default
+  model, `boardCards` and `channels`: the new company has `provider:openai` only, and of the device the default model
+  and the switches only.
+
+## 43. The company profile file
+
+A profile moves between two installations of LahLah OPC, on any platform, as one JSON file.
+
+```json
+{
+  "schema": "lahlah.company/1",
+  "exportedAt": "2026-12-30T08:00:00.000Z",
+  "app": "LahLah OPC 4.17.0",
+  "company": { "name": "…", "mission": "…", "vision": "…", "revenueModel": "…", "about": "…" }
+}
+```
+
+- `company` holds the five fields of Company Profile and nothing else of the company: no person, agent, task, memory
+  or key. Each field is trimmed and cut to its limit (name 200, mission 2 000, vision 2 000, revenue model 2 000, about
+  8 000); `vision`, `revenueModel` and `about` are left out when empty. The suggested file name is
+  `<name>-profile.json`, the name in letters and digits with `-` for spaces, or `company-profile.json`.
+- **Export company profile…** on Company Profile saves the fields as they are on the page.
+- **Import company profile…** reads a file and shows whose profile it is. Nothing changes until **Replace profile** is
+  pressed; then all five fields are replaced (a field the file lacks becomes empty) and the team, projects and tasks stay.
+- A team file (`lahlah.workforce/…`) is accepted too: its `company` part is the profile.
+- Refusals: `This file is not valid JSON.`; `This is not a company profile file.` (no `schema`, or another kind);
+  `This company profile file is from a newer version of LahLah OPC. Update the app, then import it.` (`lahlah.company/2`
+  and later); `This file has no company profile.`; `The company profile in this file is empty.`
+- The whole company (workforce, projects, memory) moves with the team file, as before.
+
+### Test vectors
+- The profile of Kopi Kaki Co. with all five fields exports to exactly the four keys `schema`, `exportedAt`, `app`,
+  `company`, reads back equal, and is named `Kopi-Kaki-Co-profile.json`.
+- `{ name: "A", mission: "", vision: "  ", revenueModel: <2 500 characters> }` exports `name`, `mission` and a
+  `revenueModel` of 2 000 characters.
+- A team file whose company is `{ name: "Drama Mama", mission: "Micro dramas.", revenueModel: "Ads and brand deals." }`
+  imports as that profile.

@@ -1,21 +1,28 @@
 # Changelog
 
+## [4.4] — 2026-12-30
+
+iPhone and iPad.
+
+- **Calendar** is now on the **Company** tab, beside CEO Update and CEO Notes: it is your own diary. **Schedules** holds the scheduled jobs
+- **Revenue model** on Company Profile, after Vision: how the company earns. Your agents read it before each task
+- A ready-made role is named by its role only: Finance, Marketing, Sales. You name the agent yourself
+- **Company profile file**: export the company name, mission, vision, revenue model and about the business as one JSON file, and import it into LahLah OPC on another device or computer. Import asks before it replaces anything
+
 ## [4.3] — 2026-12-29
 
 iPhone and iPad.
 
 - Six tabs: **Company**, **Workforce**, **Project**, **Schedules**, **Workflows** and **Settings**
-- **Company** holds Company Profile, CEO Update, CEO Notes and the **Calendar**, your own diary. CEO Update lists what your agents report after their work, your reminders and opportunities, and CEO Notes is a board of coloured notes
+- **Company** holds Company Profile, CEO Update and CEO Notes. CEO Update lists what your agents report after their work, your reminders and opportunities, and CEO Notes is a board of coloured notes
 - **Workforce** shows everyone, or only Humans, Agents or Teams, and the **Org chart**. On an iPhone the org chart turns the screen on its side so the whole chart has room
 - **CEO Update** starts with what your agents report; the org chart is no longer on it
 - Each agent shows **Active** in green or **Stopped** in red. Stop an agent, make it active again, or terminate it from its menu
 - **Workflows** lists every scheduled workflow with its next run and how its last run ended. Open one for its steps and its executions. **Executions** lists every run
 - **Agent onboarding**: an agent reads your company pages and answers Confirmed. Start it from Workflows
 - **Project** holds Projects, Tasks and Work, where you give the team a task
-- **Schedules** holds Scheduled jobs
-- **Revenue model** on Company Profile, after Vision: how the company earns. Your agents read it before each task
-- A ready-made role is named by its role only: Finance, Marketing, Sales
-- To-dos are now called **Tasks**. The box on Tasks always adds a task, and appointments stay on the Calendar
+- **Schedules** holds Scheduled jobs and the Calendar
+- To-dos are now called **Tasks**. The box on Tasks always adds a task, and appointments stay under Schedules
 
 ## [Mac 4.6.0] — 2026-12-27
 
