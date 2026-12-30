@@ -377,11 +377,8 @@ On mobile the first Workforce area is **Home**, and it replaces the separate Org
 1. **Three numbers**: AI agents (enabled agent members), Projects, Pending tasks (to-dos that are not done
    and not archived). Tapping one opens Team, the Projects tab or the Tasks tab.
 2. **Organisation chart**: the same tree and tap-to-edit as the Org chart area.
-3. **Key reminders**: at most five lines, built on the device with no model call: overdue items
-   ("3 overdue: A, B and 1 more"), today's appointments with their times, critical and high-priority
-   to-dos where the app has priorities ("Top priority: A (due tomorrow), B"), then the next dated items in the coming seven days. Empty text: "Nothing urgent. You are up to
-   date."
-4. **Key opportunities**: the answer of the latest successful top-level run whose task starts with
+3. **Opportunities**, **Reminders** and **Alerts**: section 49.
+4. **The opportunity scan**, in Opportunities: the answer of the latest successful top-level run whose task starts with
    `Opportunity scan:` (its first six lines, its date, and a link to the run). A button, "Ask <coordinator>
    to scan" ("Scan again" once there is an answer), starts a run on the coordinator through the normal run
    path (same consent, same missing-key error) with exactly this task:
@@ -2073,6 +2070,33 @@ a workflow will run again; the status here says how its newest execution went.
 - No run and no time of a last run: `Not run yet`, no marks. No run, but a last run at 9:00: `Ran earlier`.
 - Statuses completed, failed, completed, running, not run yet: `5 workflows: 1 running, 2 completed, 1 failed, 1 not run yet`.
   One completed: `1 workflow: 1 completed`. None: the line is not there.
+
+## 49. CEO Update on the phone: Opportunities, Reminders, Alerts
+
+The CEO opens the phone to see the few things that matter. After the three numbers the page has three sections, always in this
+order: **Opportunities**, **Reminders**, **Alerts**.
+
+- **The agents' lines.** An entry of CEO Update with a topic (section 39) is a line of one section: `risk` in Alerts, `opportunity`
+  in Opportunities, `schedule` in Reminders. With several topics it is in the first of these three. A section shows the five newest
+  lines, each sentence once, with the workflow and the time under it. A line opens to its whole report.
+- **Old news leaves.** A line is shown for three days, and so is the newest report page about opportunities.
+- **From the Mac to the phone.** Runs stay on the computer that made them. The native Mac app that runs the agents therefore keeps
+  one page in iCloud, `ceo-update.html`: the lines of the last three days, 20 at most, as a list to read and as data in the
+  page. It is written again only when a line changes. The phone adds the lines of its own runs. An app without iCloud has no such page.
+- **Reminders** has the agents' schedule lines first, then at most five lines built on the device with no model call: today's
+  appointments that are not over, with their times, to-dos due today, critical and high-priority to-dos ("Top priority: A (due tomorrow), B"), then
+  the appointments of the coming seven days. Appointments with the same title are one line, the first, with "(+3 more)".
+- **Nothing overdue.** A date that has passed is no reminder: no count of overdue items, and an appointment that is over is never
+  asked about here. An open critical or high-priority to-do stays under Top priority, without its past date. A to-do of ordinary
+  priority shows on its day only.
+- **Answers to your tasks**, at the end, has the three newest answers to tasks given on the phone. Without one it is not there.
+- Empty texts: "No opportunities yet. Ask your team to scan for them.", "Nothing coming up that needs you.", "No alerts."
+
+### Test vectors
+- Entries 1 hour old (opportunity), 2 hours (risk and schedule), 30 hours (opportunity), 80 hours (risk) and an answer without a topic:
+  the page has the first three, in this order. Opportunities has two lines, Alerts one, Reminders none.
+- A line whose text has `</script>` in it is read back unchanged.
+- A page that was not written again shows no line older than three days.
 
 ## 51. An agent's former names, and names in Chinese
 

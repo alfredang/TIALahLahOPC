@@ -225,6 +225,77 @@ enum WFTopic: String, CaseIterable {
     }
 }
 
+/// CEO Update on the phone (spec section 49). The agents run on the Mac, and its runs stay there; so the Mac keeps one page in
+/// iCloud with what they told the CEO, and the phone reads the lines out of it.
+enum WFCEOPage {
+    /// The page's name in iCloud. There is one, and it is written over.
+    static let file = "ceo-update.html"
+    static let title = "CEO Update"
+    /// After this a line is old news: an agent says it again when it still matters.
+    static let keep: TimeInterval = 3 * 86_400
+    /// A section holds the key things only.
+    static let most = 5
+
+    struct Line: Codable, Equatable, Identifiable {
+        var id: String
+        /// Its run, for a line of this device. Empty for one from the Mac, whose runs are not here.
+        var runId = ""
+        var at: Date
+        var topics: [String]
+        var title: String
+        var source: String
+        var text: String
+        var failed = false
+    }
+
+    /// The entries that have a topic, the newest first. The answer to a task has none.
+    static func lines(_ updates: [WFUpdate], now: Date = Date()) -> [Line] {
+        WFUpdate.newestFirst(updates).filter { !$0.topics.isEmpty && isNews($0.at, now: now) }.prefix(20).map { one in
+            Line(id: one.id, runId: one.runId, at: one.at, topics: one.topics.map(\.rawValue), title: one.title,
+                 source: one.source.isEmpty ? one.name : one.source, text: String(one.text.prefix(8_000)), failed: one.failed)
+        }
+    }
+
+    /// What one section shows. A line with several topics is in one section only: a risk is an alert before anything else.
+    static func section(_ topic: WFTopic, of lines: [Line], now: Date = Date()) -> [Line] {
+        var seen = Set<String>()
+        return Array(lines.enumerated().sorted { $0.element.at != $1.element.at ? $0.element.at > $1.element.at : $0.offset < $1.offset }.map(\.element)
+            .filter { isNews($0.at, now: now) && home($0) == topic && seen.insert($0.title.lowercased()).inserted }.prefix(most))
+    }
+
+    private static func home(_ line: Line) -> WFTopic? {
+        let topics = line.topics.compactMap(WFTopic.init(rawValue:))
+        return [.risk, .opportunity, .schedule].first(where: topics.contains)
+    }
+    private static func isNews(_ at: Date, now: Date) -> Bool { now.timeIntervalSince(at) < keep }
+
+    private static let open = "<script type=\"application/json\" id=\"ceo-update\">"
+
+    /// The page: a plain list to read, and the same lines as data.
+    static func html(_ lines: [Line]) -> String {
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        encoder.outputFormatting = .sortedKeys
+        let shared = lines.map { line in var line = line; line.runId = ""; return line }
+        // `<` as an escape, so that no text can end the script.
+        let data = ((try? encoder.encode(shared)).flatMap { String(data: $0, encoding: .utf8) } ?? "[]").replacingOccurrences(of: "<", with: "\\u003c")
+        func safe(_ text: String) -> String {
+            text.replacingOccurrences(of: "&", with: "&amp;").replacingOccurrences(of: "<", with: "&lt;").replacingOccurrences(of: ">", with: "&gt;")
+        }
+        let list = lines.map { "<li>\(safe($0.title)) <small>\(safe($0.source))</small></li>" }.joined()
+        return "<!doctype html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width\"><title>\(title)</title></head>"
+            + "<body style=\"font-family:-apple-system;padding:20px\"><h1>\(title)</h1><ul>\(list)</ul>\(open)\(data)</script></body></html>"
+    }
+
+    /// The lines of a page. None when it is not such a page.
+    static func read(_ html: String) -> [Line] {
+        guard let start = html.range(of: open), let end = html.range(of: "</script>", range: start.upperBound..<html.endIndex) else { return [] }
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        return (try? decoder.decode([Line].self, from: Data(html[start.upperBound..<end.lowerBound].utf8))) ?? []
+    }
+}
+
 /// The weekdays of a report (spec section 39). A model knows the date from the mail and works out the weekday itself, at times for the wrong year.
 enum WFWeekday {
     private static let days = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]

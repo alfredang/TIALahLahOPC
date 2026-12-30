@@ -478,6 +478,12 @@ Spec sections 44 and 38. Checks: `scripts/test-workforce.swift` (791). Seen on s
   0bd78c7). It opens and closes the side panel, as the strip at the window's edge and ⌥⌘T do.
 - Pictures: `-hermesPanelVisible YES -assistant.member team:` shows the panel with Everyone chosen.
 
+## Next version: what the agents told the CEO goes to the iPhone
+
+- `UpdatesSync.publishCEOPage` keeps one `AgentReport` row, `ceo-update.html`, with the lines of the last three days
+  (`WFCEOPage` in `WorkforceLive.swift`, spec section 49). No schema change. Only the Mac with `runsAgentsHere` writes it, and only
+  when a line changed. The iPhone's CEO Update shows it as Opportunities, Reminders and Alerts.
+
 ## 4.28.3: CEO Update without repeats across jobs, and the right weekday
 
 - `WFUpdate.toldBefore` takes what CEO Update shows (`MacJobs.updates`), so a job knows what the other jobs told the CEO in the last two days.

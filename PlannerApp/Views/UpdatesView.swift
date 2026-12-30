@@ -36,6 +36,8 @@ struct UpdatesContentView: View {
     private var filtered: [AgentReport] {
         let q = search.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         return reports.filter { report in
+            // The lines of CEO Update have their own page (spec section 49).
+            guard report.file != WFCEOPage.file else { return false }
             let matchesScope: Bool
             switch scope {
             case .morning: matchesScope = report.isMorningBrief
