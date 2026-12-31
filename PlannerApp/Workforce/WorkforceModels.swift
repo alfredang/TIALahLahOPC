@@ -210,13 +210,58 @@ struct WFMemoryNote: Hashable, Sendable {
     var at = Date()
     var text = ""
     var kind = Kind.note
+    /// Where a note belongs (spec section 48): "preference" or "commitment"; empty for a fact. Another value is kept.
+    var section = ""
+
+    /// The four parts of a memory. The last three are all notes.
+    enum Part: String, CaseIterable, Sendable {
+        case instruction, fact, preference, commitment
+
+        var title: String {
+            switch self {
+            case .instruction: "Instructions"
+            case .fact: "Facts"
+            case .preference: "Preferences"
+            case .commitment: "Commitments"
+            }
+        }
+
+        var about: String {
+            switch self {
+            case .instruction: "How you want things done. Followed in every task, and never dropped to make room."
+            case .fact: "What is true. Background, not instructions."
+            case .preference: "What you like. Background, not instructions."
+            case .commitment: "What was promised, and by when. Background, not instructions."
+            }
+        }
+
+        var example: String {
+            switch self {
+            case .instruction: "e.g. Keep reports to one page"
+            case .fact: "e.g. The office is in Singapore"
+            case .preference: "e.g. I like short emails"
+            case .commitment: "e.g. Send the quote by Friday"
+            }
+        }
+
+        var kind: Kind { self == .instruction ? .instruction : .note }
+        /// What a note of this part has in `section`.
+        var section: String { self == .preference || self == .commitment ? rawValue : "" }
+    }
+
+    var part: Part {
+        if kind == .instruction { return .instruction }
+        let named = Part(rawValue: section)
+        return named == .preference ? .preference : named == .commitment ? .commitment : .fact
+    }
     /// The reason behind it, so an agent can judge a case the words do not cover.
     var why = ""
     /// The agent that saved it, by name; empty when the owner wrote it.
     var by = ""
     var extra: [String: JSONValue] = [:]
 
-    init(at: Date = Date(), text: String, kind: Kind = .note, why: String = "", by: String = "") {
+    init(at: Date = Date(), text: String, kind: Kind = .note, why: String = "", by: String = "", section: String = "") {
+        self.section = kind == .note ? section : ""
         self.at = at
         self.text = text
         self.kind = kind
@@ -234,6 +279,7 @@ struct WFMemoryNote: Hashable, Sendable {
         kind = Kind(rawValue: reader.string("kind")) ?? .note
         why = reader.string("why")
         by = reader.string("by")
+        section = reader.string("section")
         extra = reader.rest
     }
 
@@ -244,6 +290,7 @@ struct WFMemoryNote: Hashable, Sendable {
         if !why.isEmpty { object["why"] = .string(why) }
         if !by.isEmpty { object["by"] = .string(by) }
         if kind != .note { object["kind"] = .string(kind.rawValue) }
+        if !section.isEmpty { object["section"] = .string(section) }
         return .object(object)
     }
 
@@ -527,15 +574,24 @@ struct WFMember: Hashable, Sendable, Identifiable {
     /// Adds a note under the memory rules. Returns false, storing nothing, when the note is empty, or when
     /// it is an instruction and there is no room for another. The same text is not kept twice.
     @discardableResult
-    mutating func remember(_ text: String, kind: WFMemoryNote.Kind = .note, why: String = "", by: String = "", at date: Date = Date()) -> Bool {
+    mutating func remember(_ text: String, kind: WFMemoryNote.Kind = .note, why: String = "", by: String = "", section: String = "", at date: Date = Date()) -> Bool {
         let note = WFMemoryNote.clean(text)
         guard !note.isEmpty else { return false }
         let same = memory.first { $0.text.lowercased() == note.lowercased() }
         if same?.kind == .instruction { return true }
         if kind == .instruction, instructions.count >= WFMember.instructionLimit { return false }
         memory.removeAll { $0 == same }
-        memory.append(WFMemoryNote(at: date, text: note, kind: kind, why: WFMemoryNote.clean(why), by: by))
+        memory.append(WFMemoryNote(at: date, text: note, kind: kind, why: WFMemoryNote.clean(why), by: by, section: section))
         memory = WFMember.trimmed(memory)
+        return true
+    }
+
+    /// Moves an entry to another part where it is. False when it is gone, or there is no room for another instruction.
+    mutating func moveMemory(_ note: WFMemoryNote, to part: WFMemoryNote.Part) -> Bool {
+        guard let index = memory.firstIndex(of: note) else { return false }
+        if part == .instruction, note.kind != .instruction, instructions.count >= WFMember.instructionLimit { return false }
+        memory[index].kind = part.kind
+        memory[index].section = part.section
         return true
     }
 

@@ -535,7 +535,9 @@ final class WorkforceEngine {
             description: "Save one short entry to long-term memory: your own, your team's, this project's or the whole company's.",
             schema: WFToolSpec.object(["note": WFToolSpec.string("What to keep, in one or two sentences that make sense on their own."),
                                        "kind": ["type": "string", "enum": ["instruction", "note"],
-                                                "description": "instruction: how the CEO told you to work from now on. note: a fact. Default note."],
+                                                "description": "instruction: how the CEO told you to work from now on. note: something to know. Default note."],
+                                       "section": ["type": "string", "enum": ["fact", "preference", "commitment"],
+                                                   "description": "For a note. fact: what is true (default). preference: what the CEO likes. commitment: what was promised, and by when."],
                                        "for": ["type": "string", "enum": ["me", "team", "project", "everyone"],
                                                "description": "me: only you (default). team: the team of this task. project: the project of this task. everyone: every agent should follow or know it."],
                                        "why": WFToolSpec.string("The reason behind it, if you know it."),
@@ -1106,9 +1108,11 @@ final class WorkforceEngine {
                     return fail("Only the CEO can change that, in a message to you.")
                 }
             }
+            // A note that replaces one stays in its part unless the agent names another.
+            let part = WFMemoryNote.Part(rawValue: argument("section"))?.section ?? older?.note.section ?? ""
             if let older { store.forget(older.note, memberId: older.keeper, at: now()) }
-            guard store.remember(note, kind: kind, why: argument("why"), by: shared == nil ? "" : member.displayName, memberId: keeperId, at: now()) else {
-                if let older { store.remember(older.note.text, kind: older.note.kind, why: older.note.why, by: older.note.by, memberId: older.keeper, at: older.note.at) }
+            guard store.remember(note, kind: kind, why: argument("why"), by: shared == nil ? "" : member.displayName, section: part, memberId: keeperId, at: now()) else {
+                if let older { store.remember(older.note.text, kind: older.note.kind, why: older.note.why, by: older.note.by, section: older.note.section, memberId: older.keeper, at: older.note.at) }
                 return fail("There is room for \(WFMember.instructionLimit) standing instructions, and it is full. Merge two that belong together with `replaces`, or forget one that no longer applies.")
             }
             step(.note, WorkforceEngine.savedTitle, shared.map { "For \($0): \(note)" } ?? note)
@@ -1193,7 +1197,7 @@ final class WorkforceEngine {
             default: return fail("The level is me, team, project or everyone.")
             }
             guard !entries.isEmpty else { return ok("\(title) is empty.") }
-            return ok("\(title). An instruction is to be followed; a note is background.\n" + entries.map { "- \(WFTime.string($0.at).prefix(10)), \($0.kind.rawValue): \($0.line)" }.joined(separator: "\n"))
+            return ok("\(title). An instruction is to be followed; a note is background.\n" + entries.map { "- \(WFTime.string($0.at).prefix(10)), \($0.part.rawValue): \($0.line)" }.joined(separator: "\n"))
 
         case "planner_list":
             guard let planner, member.builtinTools.contains("planner") else { return fail("The planner is not available.") }

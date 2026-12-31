@@ -254,8 +254,19 @@ final class Workforce {
 
     /// Screenshot and UI-test data (`-seedSampleData -workforceDemo`): the company team with work
     /// on the board and one finished run. Nothing here is sent anywhere.
+    /// Entries in each part of a memory (spec section 48), for pictures and tests: the CEO's handbook and the coordinator's own.
+    static func seedMemory(_ store: WorkforceStore) {
+        let entries: [(WFMemoryNote.Part, String, String)] = [
+            (.instruction, "Keep reports to one page", "The CEO reads them on the phone"), (.instruction, "Quote prices in Singapore dollars", ""),
+            (.fact, "The shop is closed on Sunday", ""), (.preference, "I like short emails", ""), (.commitment, "Send the catering quote by Friday", "")]
+        for keeper in [store.doc.ceo?.id, store.doc.coordinator?.id].compactMap({ $0 }) {
+            for (part, text, why) in entries { store.remember(text, kind: part.kind, why: why, section: part.section, memberId: keeper) }
+        }
+    }
+
     private static func seedDemo(_ store: WorkforceStore) {
         store.createStarterTeam()
+        seedMemory(store)
         store.setMeta { doc in
             doc.companyName = "Kopi Studio"
             doc.mission = "Help small cafes sell more with simple marketing."

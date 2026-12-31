@@ -592,11 +592,11 @@ final class WorkforceStore {
 
     /// Saves a note to a member's memory (the `remember` tool). False when the note is empty or the member is gone.
     @discardableResult
-    func remember(_ text: String, kind: WFMemoryNote.Kind = .note, why: String = "", by: String = "", memberId: String, at date: Date = Date()) -> Bool {
+    func remember(_ text: String, kind: WFMemoryNote.Kind = .note, why: String = "", by: String = "", section: String = "", memberId: String, at date: Date = Date()) -> Bool {
         // `memberId` is a keeper: a member, or `team:<id>` or `project:<id>` (spec section 20).
         var saved = false
         update(meta: !isMember(memberId)) { doc in
-            doc.changeMemory(of: memberId, at: date) { saved = $0.remember(text, kind: kind, why: why, by: by, at: date) }
+            doc.changeMemory(of: memberId, at: date) { saved = $0.remember(text, kind: kind, why: why, by: by, section: section, at: date) }
         }
         return saved
     }
@@ -609,6 +609,16 @@ final class WorkforceStore {
             doc.members[index].skillIds.append(skill.id)
             doc.members[index].updatedAt = Date()
         }
+    }
+
+    /// Moves an entry to another part of its memory (spec section 48). False, changing nothing, when there is no room for another instruction.
+    @discardableResult
+    func move(_ note: WFMemoryNote, to part: WFMemoryNote.Part, memberId: String, at date: Date = Date()) -> Bool {
+        var moved = false
+        update(meta: !isMember(memberId)) { doc in
+            doc.changeMemory(of: memberId, at: date) { moved = $0.moveMemory(note, to: part) }
+        }
+        return moved
     }
 
     /// Takes one entry out of a member's memory (the `forget` tool).

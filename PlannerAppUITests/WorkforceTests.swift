@@ -76,6 +76,35 @@ final class WorkforceTests: XCTestCase {
         XCTAssertTrue(text(app, containing: "Analyst").exists)
     }
 
+    /// Spec section 48: a memory opens on Instructions, shows one part at a time, and what is typed goes into the open part.
+    func testMemoryIsInFourParts() {
+        let app = launch(["-workforceDemo", "-workforceTeam"])
+        let atlas = element(app, "workforce.member.Atlas")
+        XCTAssertTrue(atlas.waitForExistence(timeout: 10))
+        atlas.tap()
+        let parts = element(app, "workforce.memory.part.instruction")
+        for _ in 0..<12 where !(parts.exists && parts.isHittable) { app.swipeUp() }
+        XCTAssertTrue(parts.isHittable, "the tabs of the memory")
+        XCTAssertTrue(parts.isSelected)
+        XCTAssertTrue(app.staticTexts["Keep reports to one page"].exists)
+        XCTAssertFalse(app.staticTexts["I like short emails"].exists)
+        shot(app, "memory-instructions")
+        element(app, "workforce.memory.part.preference").tap()
+        XCTAssertTrue(app.staticTexts["I like short emails"].waitForExistence(timeout: 3))
+        XCTAssertFalse(app.staticTexts["Keep reports to one page"].exists)
+        let box = element(app, "workforce.member.memory.new")
+        box.tap()
+        box.typeText("Call me before noon")
+        element(app, "workforce.member.memory.add").tap()
+        XCTAssertTrue(text(app, containing: "2 saved.").waitForExistence(timeout: 3))
+        shot(app, "memory-preferences")
+    }
+
+    private func shot(_ app: XCUIApplication, _ name: String) {
+        guard let folder = ProcessInfo.processInfo.environment["SHOT_DIR"] else { return }
+        try? app.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: folder).appendingPathComponent("\(name).png"))
+    }
+
     func testKanbanCardGoesToTriage() {
         let app = launch(["-workforceDemo", "-workforceWork"])
         let mode = app.segmentedControls["workforce.mode"]

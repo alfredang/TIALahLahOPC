@@ -102,6 +102,24 @@ struct WorkforceTests {
         check(member.memory.count == 100 && member.memory.first?.text == "note 1" && member.memory.last?.text == "note 100", "the 101st note drops the oldest")
         equal(WFMemoryNote.clean(String(repeating: "a", count: 600)).count, 500, "a note is cut to 500 characters")
 
+        // Spec section 48: a memory in four parts.
+        var parts = WFMember()
+        parts.remember("We close on Sunday")
+        parts.remember("Short reports", section: "preference")
+        parts.remember("Keep to one page", kind: .instruction, section: "commitment")
+        equal(parts.memory.map(\.part), [.fact, .preference, .instruction], "48: a note without a section is a fact")
+        check(parts.memory[0].json["section"].isNull && parts.memory[2].json["section"].isNull, "48: a fact and an instruction are written without a section")
+        check(parts.memory[1].json["section"] == "preference" && parts.memory[1].json["kind"].isNull, "48: a preference is a note with a section")
+        let idea = WFMemoryNote(json: ["at": "2026-12-01T00:00:00Z", "text": "x", "section": "idea"])
+        check(idea.part == .fact && idea.json["section"] == "idea", "48: an unknown section is kept and counts as a fact")
+        var promise = WFMember()
+        promise.remember("Quote by Friday", section: "commitment")
+        check(promise.moveMemory(promise.memory[0], to: .fact) && promise.memory[0].json["section"].isNull, "48: moving a commitment to Facts removes the section")
+        check(promise.moveMemory(promise.memory[0], to: .instruction) && promise.memory[0].kind == .instruction, "48: an entry moves into Instructions")
+        for index in 1...39 { promise.remember("rule \(index)", kind: .instruction) }
+        promise.remember("one more")
+        check(!promise.moveMemory(promise.memory.last!, to: .instruction) && promise.memory.last!.kind == .note, "48: the 41st instruction is refused")
+
         // remember through a run: the tool is offered, saves to the caller and answers "Saved to memory."
         let http = FakeHTTP()
         http.handler = { _, index in

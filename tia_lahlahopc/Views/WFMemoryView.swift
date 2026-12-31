@@ -9,23 +9,25 @@ extension Notification.Name {
     static let llOpenPage = Notification.Name("ll.openPage")
 }
 
-/// The entries of one keeper (a member, `team:<id>` or `project:<id>`): add one, pin it as an instruction, delete it.
+/// The entries of one keeper (a member, `team:<id>` or `project:<id>`), in four parts: add one, move it, delete it.
 struct WFMemoryList: View {
     @Environment(Workforce.self) private var workforce
     var keeper: String
-    var prompt: String
-    /// What a new entry is: on the shared levels what the owner types is an instruction.
-    var adds = WFMemoryNote.Kind.instruction
+    @State private var part = WFMemoryNote.Part.instruction
     @State private var newNote = ""
     @State private var showsAll = false
+    @State private var full = false
 
     var body: some View {
         let memory = workforce.store.doc.memory(of: keeper)
-        let notes = Array(memory.filter { $0.kind == .instruction }.reversed() + memory.filter { $0.kind == .note }.reversed())
+        let notes = Array(memory.filter { $0.part == part }.reversed())
+        WFMemoryTabs(part: $part, memory: memory)
+            .onChange(of: part) { showsAll = false; full = false }
         HStack {
-            TextField("New entry", text: $newNote, prompt: Text(prompt)).labelsHidden().onSubmit(add)
+            TextField("New entry", text: $newNote, prompt: Text(part.example)).labelsHidden().onSubmit(add)
             Button("Add", action: add).disabled(WFMemoryNote.clean(newNote).isEmpty)
         }
+        if full { Text("There is room for \(WFMember.instructionLimit) instructions, and it is full. Delete one first.").font(.ll(.footnote)).foregroundStyle(LL.danger) }
         ForEach(showsAll ? notes : Array(notes.prefix(6)), id: \.self) { row($0) }
         if notes.count > 6 { Button(showsAll ? "Show fewer" : "Show all \(notes.count)") { showsAll.toggle() } }
     }
@@ -33,25 +35,32 @@ struct WFMemoryList: View {
     private func row(_ note: WFMemoryNote) -> some View {
         HStack(alignment: .top) {
             VStack(alignment: .leading, spacing: 2) {
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    if note.kind == .instruction { WFTag("Instruction") }
-                    Text(note.text).fixedSize(horizontal: false, vertical: true)
-                }
+                Text(note.text).fixedSize(horizontal: false, vertical: true)
                 if !note.why.isEmpty { Text("Why: \(note.why)").font(.ll(.footnote)).foregroundStyle(LL.muted).fixedSize(horizontal: false, vertical: true) }
                 Text("\(note.by.isEmpty ? "You" : "Saved by \(note.by)") · \(note.at.formatted(date: .abbreviated, time: .omitted))").font(.ll(.caption)).foregroundStyle(LL.faint)
             }
             Spacer(minLength: 8)
-            let pinned = note.kind == .instruction
-            LLIconButton(pinned ? "pin-off" : "pin", pinned ? "Keep as background" : "Make it an instruction") {
-                workforce.store.forget(note, memberId: keeper)
-                workforce.store.remember(note.text, kind: pinned ? .note : .instruction, why: note.why, by: note.by, memberId: keeper)
+            Menu {
+                ForEach(WFMemoryNote.Part.allCases.filter { $0 != note.part }, id: \.self) { other in
+                    Button("To \(other.title)") { full = !workforce.store.move(note, to: other, memberId: keeper) }
+                }
+            } label: {
+                // The same height as Delete beside it.
+                Text("Move").font(.ll(size: 12, weight: .medium)).foregroundStyle(LL.ink)
+                    .padding(.horizontal, 9).frame(minHeight: 27)
+                    .background(LL.card, in: RoundedRectangle(cornerRadius: 8))
+                    .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(LL.hairlineStrong))
             }
+            .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+            .accessibilityLabel("Move this entry")
             LLDeleteButton(label: "Delete this entry") { workforce.store.forget(note, memberId: keeper) }
         }
     }
 
     private func add() {
-        if workforce.store.remember(newNote, kind: adds, memberId: keeper) { newNote = "" }
+        let saved = workforce.store.remember(newNote, kind: part.kind, section: part.section, memberId: keeper)
+        if saved { newNote = "" }
+        full = !saved && part == .instruction && !WFMemoryNote.clean(newNote).isEmpty
     }
 }
 
@@ -65,7 +74,7 @@ struct WFMemoryView: View {
         Form {
             Section {
                 if let ceo = doc.ceo {
-                    WFMemoryList(keeper: ceo.id, prompt: "e.g. Keep reports to one page")
+                    WFMemoryList(keeper: ceo.id)
                 } else {
                     Text("Add yourself as the CEO in Human first.").foregroundStyle(LL.muted)
                 }
@@ -80,7 +89,7 @@ struct WFMemoryView: View {
                 }
                 ForEach(doc.projects) { project in
                     fold("project:\(project.id)", project.name + (project.archived ? " (archived)" : ""), project.memory.count) {
-                        WFMemoryList(keeper: WFMemoryLevel.project(project.id), prompt: "e.g. The launch date is 3 March")
+                        WFMemoryList(keeper: WFMemoryLevel.project(project.id))
                     }
                 }
             } header: { level("Projects", "\(doc.projects.reduce(0) { $0 + $1.memory.count })") } footer: {
@@ -93,7 +102,7 @@ struct WFMemoryView: View {
                 if teams.isEmpty { Text("Give your people and agents a department, or make a team in Teams.").foregroundStyle(LL.muted) }
                 ForEach(teams) { team in
                     fold("team:\(team.id)", team.name, doc.memory(of: WFMemoryLevel.team(team.id)).count) {
-                        WFMemoryList(keeper: WFMemoryLevel.team(team.id), prompt: "e.g. Every post is checked by Muse before it goes out")
+                        WFMemoryList(keeper: WFMemoryLevel.team(team.id))
                     }
                 }
             } header: { level("Teams", "\(doc.teamMemory.values.reduce(0) { $0 + $1.count })") } footer: {
@@ -104,7 +113,7 @@ struct WFMemoryView: View {
             Section {
                 ForEach(doc.members.filter(\.isAgent)) { agent in
                     fold("agent:\(agent.id)", agent.nameAndRole, agent.memory.count) {
-                        WFMemoryList(keeper: agent.id, prompt: "e.g. Quote prices in Singapore dollars")
+                        WFMemoryList(keeper: agent.id)
                     }
                 }
             } header: { level("Agents", "\(doc.members.filter(\.isAgent).reduce(0) { $0 + $1.memory.count })") } footer: {
@@ -113,7 +122,7 @@ struct WFMemoryView: View {
             .listRowBackground(Theme.card)
         }
         .formStyle(.ll)
-        .llPage("Company Memory", subtitle: "What your agents keep from one task to the next. They follow every instruction, see the newest notes, and open the rest when a task needs it.")
+        .llPage("Company Memory", subtitle: "What your agents keep from one task to the next. They follow every instruction, see the newest facts, preferences and commitments, and open the rest when a task needs it.")
         .accessibilityIdentifier("workforce.memory")
     }
 
@@ -420,7 +429,7 @@ private struct ProjectFields: View {
         if about != project.about || name != project.name {
             Button("Save") { change { ($0.name, $0.about) = (name, about) } }.llButton(prominent: true)
         }
-        WFMemoryList(keeper: WFMemoryLevel.project(project.id), prompt: "Tell the agents something about this project")
+        WFMemoryList(keeper: WFMemoryLevel.project(project.id))
         let runs = store.topLevelRuns.filter { $0.projectId == project.id && $0.origin != WorkforceEngine.reviewOrigin }
         let cards = store.doc.cards.filter { $0.projectId == project.id }
         HStack {
