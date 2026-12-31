@@ -46,7 +46,7 @@ struct WFGoalsList: View {
                         .accessibilityIdentifier("ceoGoal.add")
                 }
                 if !workforce.store.settings.consented {
-                    Text("A goal's loop starts after you agree to what agents send to your model provider (Settings ▸ AI data notice).")
+                    Text("A goal's loop starts after you agree to what agents send to your model provider (Providers ▸ AI data notice).")
                         .font(.ll(size: 13)).foregroundStyle(LL.danger)
                 }
                 WFGoalPictureView(goal: goals.first { $0.id == open })

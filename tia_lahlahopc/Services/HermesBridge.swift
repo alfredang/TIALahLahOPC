@@ -48,7 +48,7 @@ enum HermesBridge {
     /// Defaults to **false**: an agent must never destroy data the user did not explicitly
     /// ask it to. With this off, `delete` archives instead (recoverable from the Archive
     /// view) and `deletelist` is refused outright — deleting a list orphans its items, which
-    /// reads to the user as data loss. Toggle it in Settings.
+    /// reads to the user as data loss. Toggle it in Providers.
     static let allowsAgentDeletionKey = "hermes.allowsAgentDeletion"
 
     private static var atoStatusStored: String {
@@ -321,11 +321,11 @@ enum HermesBridge {
             let title = item.title
             // Destructive commands are OFF by default: an agent must never destroy data the
             // user did not explicitly ask it to. Archive instead — recoverable from the
-            // Archive view. Enable real deletion in Settings ▸ "Allow agent to delete".
+            // Archive view. Enable real deletion in Providers ▸ "Allow agent to delete".
             guard allowsAgentDeletion else {
                 if !item.isArchived { item.isArchived = true }
                 return "OK: archived “\(title)” (agent deletion is disabled — restore it from Archive, "
-                     + "or enable “Allow agent to delete” in Settings)"
+                     + "or enable “Allow agent to delete” in Providers)"
             }
             context.delete(item)
             return "OK: deleted “\(title)”"
@@ -519,7 +519,7 @@ enum HermesBridge {
                 let n = list.subtreeActiveCount
                 return "REFUSED: agent deletion is disabled, so list “\(name)” was kept"
                      + (n > 0 ? " (it holds \(n) item\(n == 1 ? "" : "s") that would have been orphaned)." : ".")
-                     + " Enable “Allow agent to delete” in Settings, or delete the list yourself."
+                     + " Enable “Allow agent to delete” in Providers, or delete the list yourself."
             }
             context.delete(list)   // items are kept — the relationship nullifies
             return "OK: deleted list “\(name)” (its items were kept)"

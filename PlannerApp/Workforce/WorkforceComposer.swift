@@ -193,7 +193,7 @@ struct WFBoardView: View {
             }
             #if os(macOS)
             if !workforce.store.settings.runsAgentsHere {
-                Text("Agents are switched off on this Mac, so cards wait. Turn on “Run agents on this Mac” in Settings.")
+                Text("Agents are switched off on this Mac, so cards wait. Turn on “Run agents on this Mac” in \(WFPlace.settings).")
                     .font(.ll(.footnote)).foregroundStyle(Theme.secondaryText)
             } else if !workforce.store.settings.consented {
                 HStack(spacing: 6) {

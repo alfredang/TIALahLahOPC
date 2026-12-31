@@ -104,7 +104,7 @@ private struct WFTeamJobs: View {
                         }
                     }
                     if !store.settings.runsAgentsHere {
-                        warning("Agents are switched off on this Mac, so no job starts here. Turn on “Run agents on this Mac” in Settings.")
+                        warning("Agents are switched off on this Mac, so no job starts here. Turn on “Run agents on this Mac” in Providers.")
                     } else if !store.settings.consented, !jobs.isEmpty {
                         HStack {
                             warning("Jobs start after you agree to what agents send to your model provider.")

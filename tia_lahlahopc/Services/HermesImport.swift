@@ -54,6 +54,7 @@ enum HermesImport {
         }
         fill(WFSecretKey.provider(.anthropic), "ANTHROPIC_API_KEY")
         fill(WFSecretKey.provider(.openrouter), "OPENROUTER_API_KEY")
+        fill(WFSecretKey.provider(.minimax), "MINIMAX_API_KEY")
         fill(WFSecretKey.connector("hermes-tavily"), "TAVILY_API_KEY")
         if !GoogleAccount.shared.isSignedIn {
             if let id = values["GOOGLE_WORKSPACE_CLIENT_ID"], let secret = values["GOOGLE_WORKSPACE_CLIENT_SECRET"], !GoogleAccount.shared.hasClient {

@@ -1,7 +1,7 @@
 import Foundation
 import SwiftData
 
-/// Keeps the alerts before appointments (Settings ▸ Alerts on this Mac) in step with the planner: at
+/// Keeps the alerts before appointments (Providers ▸ Alerts on this Mac) in step with the planner: at
 /// start and every ten minutes, which also catches changes from the iPhone and the agents. Edits made
 /// in the app's own form are picked up at once.
 @MainActor

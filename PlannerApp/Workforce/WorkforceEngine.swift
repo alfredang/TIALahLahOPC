@@ -108,7 +108,7 @@ final class WorkforceEngine {
     static let maxDepth = 3
     static let maxRunsPerTask = 20
     static let detailLimit = 4_000
-    static let consentText = "Agents send the task, their instructions and tool results to the model provider you choose (Claude, OpenAI, DeepSeek, GLM, Kimi or OpenRouter) using your own API key or, on a Mac, your own Claude or ChatGPT subscription. Nothing is sent to Tertiary Infotech."
+    static let consentText = "Agents send the task, their instructions and tool results to the model provider you choose (Claude, OpenAI, DeepSeek, GLM, Kimi, MiniMax or OpenRouter) using your own API key or, on a Mac, your own Claude or ChatGPT subscription. Nothing is sent to Tertiary Infotech."
 
     let store: WorkforceStore
     let http: WFHTTP
@@ -751,7 +751,7 @@ final class WorkforceEngine {
 
         do {
             guard store.settings.consented else {
-                throw WFRunError.message("Agents are waiting for your agreement to send data to a model provider. Open Workforce ▸ Settings ▸ AI data notice.")
+                throw WFRunError.message("Agents are waiting for your agreement to send data to a model provider. Open Workforce ▸ \(WFPlace.settings) ▸ AI data notice.")
             }
             guard member.isAgent else { throw WFRunError.message("\(member.displayName) is a person, not an AI agent.") }
             guard member.enabled else { throw WFRunError.message("\(member.displayName) is stopped. Set it to Active on the Agent page to give it work.") }
@@ -845,7 +845,7 @@ final class WorkforceEngine {
                     note(.note, "\(runner.app) is not available on this device", "Running on the model API instead.")
                 }
                 guard !key.isEmpty else {
-                    throw WFRunError.message("Add a \(provider.title) API key in Settings ▸ AI models.")
+                    throw WFRunError.message("Add a \(provider.title) API key in \(WFPlace.settings) ▸ AI models.")
                 }
                 guard !member.model.model.isEmpty else {
                     throw WFRunError.message("Choose a model for \(member.displayName).")

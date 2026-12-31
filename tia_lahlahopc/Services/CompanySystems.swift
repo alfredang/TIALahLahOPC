@@ -70,7 +70,7 @@ enum CompanySystems {
         if let word = words.first(where: doing.contains) { return "A path with “\(word)” does something. Only reading is allowed." }
         let listed = allowed.map { $0.trimmingCharacters(in: .whitespaces).lowercased() }.filter { $0.hasPrefix("/") && $0.count > 1 }
         let fits = listed.contains { low == $0 || low.hasPrefix($0.hasSuffix("/") ? $0 : $0 + "/") }
-        return fits ? nil : "That path is not on the list of what may be read: \(listed.joined(separator: ", ")). The owner changes the list in Settings ▸ Company systems."
+        return fits ? nil : "That path is not on the list of what may be read: \(listed.joined(separator: ", ")). The owner changes the list in Providers ▸ Company systems."
     }
 
     static func system(_ wanted: String) -> CompanySystem? {
@@ -83,10 +83,10 @@ enum CompanySystems {
     static func get(_ system: CompanySystem, path: String, checked: Bool = true) async throws -> (status: Int, text: String) {
         if checked, let refusal = refusal(of: path, allowed: system.paths) { throw WFRunError.message(refusal) }
         let key = system.key
-        guard !key.isEmpty else { throw WFRunError.message("\(system.title) has no key on this Mac. The owner gives one in Settings ▸ Company systems.") }
+        guard !key.isEmpty else { throw WFRunError.message("\(system.title) has no key on this Mac. The owner gives one in Providers ▸ Company systems.") }
         guard let base = URL(string: system.address), base.scheme == "https" || base.host == "127.0.0.1" || base.host == "localhost", let host = base.host,
               let url = URL(string: system.address.trimmingCharacters(in: CharacterSet(charactersIn: "/")) + path), url.host == host else {
-            throw WFRunError.message("\(system.title) needs an https address in Settings ▸ Company systems.")
+            throw WFRunError.message("\(system.title) needs an https address in Providers ▸ Company systems.")
         }
         var request = URLRequest(url: url)
         request.httpMethod = "GET"
@@ -161,7 +161,7 @@ final class CompanySystemTools: MacToolSource {
     func stop() {}
 }
 
-/// Settings ▸ Company systems, and the same form behind the connector's card.
+/// Providers ▸ Company systems, and the same form behind the connector's card.
 struct CompanySystemsSection: View {
     @State private var results: [String: (works: Bool, text: String)] = [:]
     @State private var saved = 0

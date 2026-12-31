@@ -491,6 +491,7 @@ extension WFProvider {
         case .glm: return "z.ai (or open.bigmodel.cn in China)"
         case .kimi: return "platform.moonshot.ai (or platform.moonshot.cn in China)"
         case .openrouter: return "openrouter.ai"
+        case .minimax: return "platform.minimax.io"
         }
     }
 }

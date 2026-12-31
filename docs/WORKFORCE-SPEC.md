@@ -1929,7 +1929,7 @@ Two companies share nothing.
 - **Where.** The open company's name is a button under the wordmark of the sidebar. It drops down a menu: **Your companies**,
   **Sample companies**, and **Add or manage companies…**, which opens the window **Companies** (the list with Open and Remove,
   and the form to add one). The open company has a tick. Choosing another one opens it. Company Profile shows the
-  same choices as cards (section 50). Escape or a press outside closes the menu; the arrow keys move in it.
+  sample companies as cards (sections 50 and 64). Escape or a press outside closes the menu; the arrow keys move in it.
 - **A sample from the menu.** Every sample company (section 14) is always listed under Sample companies. Choosing one opens it as
   a company of its own, already filled as section 37 says: nothing is asked and nothing of the open company is replaced. The
   first time it is added, with the AI model keys and default model of the open company; after that the same one is opened again,
@@ -2333,8 +2333,8 @@ About when a new version is there. The parts stand two beside each other when th
 **Pages are as wide as the window lets them be.** Closing the AI assistant's panel gives its room to the page. A line of running text
 stays readable (about 92 characters); boxes, cards and lists take the width.
 
-**Company Profile** (LahLah OPC, which holds several companies): under the profile, **Your companies** as cards with **New company**,
-then **Sample companies** as cards that say what is in them. **Open <name>** opens the sample as a company of its own (section 42)
+**Company Profile** (LahLah OPC, which holds several companies): **New company** and **Remove company** at the top (section 64),
+and under the profile **Sample companies** as cards that say what is in them. **Open <name>** opens the sample as a company of its own (section 42)
 and **Replace this company…** loads it over the open one after a warning. Export and import of the profile are at the top.
 
 ### Test vectors
@@ -3225,3 +3225,68 @@ are the cards of section 54. The new cards:
 - Productivity is Linear, Jira, ClickUp, Asana, Todoist. Design is Canva, Higgsfield, LahLah Drama, LahLah Video. Payments is Stripe, Shopify, Plaid.
 - Resend → Communication. Microsoft Outlook → Microsoft. Confluence → Documents and files, the address of Jira. LahLah Voice → `app`, no address. A name the table does not have → Other.
 - No card twice in one app, and every address of the new cards starts with `https://`.
+
+## 64. Providers, signing in to a subscription from the app, MiniMax, and removing a company
+
+### Providers (desktop: LahLah OPC and TIA LahLah OPC)
+The page that section 50 calls **Settings** is **Providers**: its row in the sidebar, its title, and every line that says
+where to go (`Providers ▸ AI models`, `Providers ▸ Agents`, `Providers ▸ Data`, and so on). Its tabs and what they hold are
+unchanged. Wherever sections 1 to 63 say Settings of a desktop app, read Providers. The phone keeps **Settings**, in its
+texts too. The settings of the computer itself and of other services keep their own names.
+
+### Signing in to a subscription from the app (desktop)
+The card of a subscription whose program is installed has **Sign in with Claude** or **Sign in with ChatGPT** while it is
+not signed in with a subscription, and **Sign in again** (a quiet button) once it is. The lines to run in a terminal stay
+under it. A press opens the window **Sign in with Claude subscription** or **Sign in with OpenAI subscription**.
+
+- The app only starts the program's own sign-in: `claude auth login`, or `codex login --device-auth`. The program keeps the
+  sign-in. The app reads its output only for the link and the one-time code; it stores and logs neither, and no token
+  reaches the app.
+- **The link** is opened in the system browser only when it is `https` and its host is `auth.openai.com` (Codex), or
+  `claude.ai`, `claude.com`, `platform.claude.com` or `console.anthropic.com` (Claude Code). Codex prints it and the app
+  opens it. Claude Code opens the browser itself; its link is behind **Open the sign-in page**.
+- **ChatGPT.** "Open the page and enter this code:", the code in one box for each character, **Open the sign-in page**,
+  **Copy code**, "Waiting for you to authorize…" and **Cancel**. Under them: "If ChatGPT refuses the code, switch on device
+  code sign-in in ChatGPT ▸ Settings ▸ Security, then try again."
+- **Claude.** "Sign in in the browser window that opened.", **Open the sign-in page**, a box **Paste the code, if the page
+  shows one** with **Submit**, "Waiting for you to authorize…" and **Cancel**. The code goes to the program's standard input,
+  never on a command line. It is trimmed; it has 1 to 2000 characters and no white space, else
+  `That does not look like the code. Copy it again from the page.`
+- **One sign-in at a time.** Starting another ends the first. Cancel, closing the window and quitting the app end the
+  program and everything it started.
+- **The end.** The program exits: the app checks the subscriptions again. Signed in: the window closes and the card says so.
+  Else the window says `The sign-in did not finish. Try again, or run <command> in a terminal.` A program that is still
+  running after 15 minutes is ended and the window says `The code has expired. Try again.`
+
+### MiniMax
+| Id | Label | Wire | Address | Also | Get a key |
+|---|---|---|---|---|---|
+| `minimax` | MiniMax | OpenAI chat completions | `https://api.minimax.io/v1` | China `https://api.minimaxi.com/v1` | `https://platform.minimax.io/user-center/basic-information/interface-key` |
+
+- Built-in models, in this order: `MiniMax-M4` (MiniMax M4), `MiniMax-M4-Highspeed` (MiniMax M4 Highspeed),
+  `MiniMax-M3.1-Flash` (MiniMax M3.1 Flash). The first is its default.
+- Its card in Providers ▸ AI models is **MiniMax API key**, mark `M`, with "Pay for what you use, or an M Plan
+  Subscription Key" under it. It stands after GLM and before OpenRouter. Both kinds of key go in the same box.
+- On the phone it is under More providers, between Kimi and OpenRouter. The consent text names MiniMax after Kimi.
+- Its thinking comes back in `reasoning_content`, which is kept and sent back as section 2 says.
+
+### A company (LahLah OPC)
+- **Choosing a company** in the menu under the wordmark opens it on **Company Profile**. Choosing the one that is open shows
+  its Company Profile.
+- Company Profile has no list of companies. Its heading has **New company** and **Remove company** side by side; the sample
+  companies stay below the profile. The menu and its window **Companies** stay as section 42 says.
+- **Remove company** removes the company that is open, after the owner confirms. The app opens the first company and moves
+  the folder to `removed companies/`, as section 42 says. It is refused while an agent is working, with the sentence of
+  section 42. The first company cannot be removed: the button cannot be pressed there and its hint says
+  `The first company cannot be removed.`
+- TIA LahLah OPC and the phone hold one company and have none of this.
+
+### Test vectors
+- The titles in order: Claude subscription, Claude API key, OpenAI subscription, OpenAI API key, DeepSeek API key, Kimi API key,
+  GLM API key, MiniMax API key, OpenRouter API key. A MiniMax key connected while nothing works: `minimax` with `MiniMax-M4`.
+- From Codex's output, colours and all, with `https://auth.openai.com/codex/device` on one line and `X8OU-OVZAQ` on a line of its
+  own after "one-time code": that link and that code.
+- From Claude Code's `If the browser didn't open, visit: https://claude.ai/oauth/authorize?code=true&x=1`: that link, and no code.
+- `https://evil.example/claude.ai`, `https://claude.ai.evil.example/x` and `http://claude.ai/x` give no link.
+- Pasted codes: ` abc#def ` is `abc#def`; an empty one, `a b` and 2001 characters are refused.
+- With `ab12cd34` open, Remove company opens `main` and moves `companies/ab12cd34`. With `main` open it is refused.

@@ -44,7 +44,7 @@ enum SidebarItem: String, CaseIterable, Identifiable, Hashable {
         case .updates:      return "CEO Update"
         case .logs:         return "Logs"
         case .archive:      return "Archive"
-        case .settings:     return "Settings"
+        case .settings:     return "Providers"
         case .feedback:     return "Feedback"
         case .about:        return "About"
         }

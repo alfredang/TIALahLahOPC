@@ -70,7 +70,7 @@ struct MacSettingsPane: View {
             }
             .formStyle(.llWide)
         }
-        .llPage("Settings")
+        .llPage("Providers")
         .task { power = await PowerSettings.status() }
         .task { await MacSubscriptions.shared.check() }
     }

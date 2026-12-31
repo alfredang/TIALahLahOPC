@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Settings ▸ AI models (spec section 50): choose what powers the agents (a subscription or an API key), connect it,
+/// Providers ▸ AI models (spec section 50): choose what powers the agents (a subscription or an API key), connect it,
 /// and pick its model. Picking a choice opens its own steps and its models; picking a model puts it in use.
 struct MacAIModels: View {
     @Environment(Workforce.self) private var workforce
@@ -192,6 +192,7 @@ private struct WFSubscriptionConnect: View {
     var connected: () -> Void
     @State private var busy = false
     @State private var note = ""
+    @State private var signing: MacSignIn?
 
     private var claude: Bool { choice.runner == .claudeCode }
     private var status: SubscriptionStatus? { MacSubscriptions.shared.states[choice.runner] }
@@ -210,12 +211,32 @@ private struct WFSubscriptionConnect: View {
                 .font(.ll(size: 13)).foregroundStyle(LL.ink)
             }
             HStack(spacing: 12) {
+                if let status, !status.missing {
+                    // A sign-in with an API key, or one without a plan, is not a subscription yet.
+                    let subscribed = status.signedIn && !status.text.contains("not a subscription") && !status.text.contains("without")
+                    Button(subscribed ? "Sign in again" : "Sign in with \(claude ? "Claude" : "ChatGPT")") {
+                        let new = MacSignIn(choice.runner)
+                        signing = new
+                        new.start()
+                    }
+                    .buttonStyle(LLButtonStyle(kind: subscribed ? .standard : .primary))
+                    .accessibilityIdentifier("ai.signIn")
+                }
                 Button(busy ? "Checking…" : "Check again") { check() }.disabled(busy)
                 Link("About \(choice.runner.app)", destination: URL(string: claude ? "https://claude.com/product/claude-code" : "https://developers.openai.com/codex/cli")!).font(.ll(size: 13))
             }
             if !note.isEmpty { Text(note).font(.ll(size: 13)).foregroundStyle(LL.muted) }
             Text("The agents' work counts towards the plan's usage limits. LahLah OPC only starts \(choice.runner.app): it never reads, stores or shows your sign-in. The iPhone runs the same agents with an API key.")
                 .font(.ll(size: 12.5)).foregroundStyle(LL.muted).fixedSize(horizontal: false, vertical: true)
+        }
+        .sheet(item: $signing) { signIn in
+            WFSignInSheet(signIn: signIn) {
+                signing = nil
+                if signIn.done {
+                    note = "Signed in."
+                    connected()
+                }
+            }
         }
     }
 
@@ -236,6 +257,95 @@ private struct WFSubscriptionConnect: View {
             note = "Checked at \(Date().formatted(date: .omitted, time: .shortened))."
             if !was, status?.signedIn == true { connected() }
         }
+    }
+}
+
+extension MacSignIn: Identifiable {}
+
+/// The window of one sign-in: Codex's one-time code, or a box for the code of Claude's page.
+private struct WFSignInSheet: View {
+    var signIn: MacSignIn
+    var close: () -> Void
+    @State private var pasted = ""
+    @State private var note = ""
+
+    private var claude: Bool { signIn.kind == .claudeCode }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Sign in with \(signIn.kind.title)").font(.ll(size: 16, weight: .bold)).foregroundStyle(LL.ink).accessibilityAddTraits(.isHeader)
+            if !signIn.error.isEmpty {
+                Text(signIn.error).foregroundStyle(LL.danger).fixedSize(horizontal: false, vertical: true)
+            } else {
+                if claude {
+                    Text(signIn.url.isEmpty ? "Opening the sign-in page…" : "Sign in in the browser window that opened.")
+                } else {
+                    Text("Open the page and enter this code:")
+                    if signIn.code.isEmpty { Text("Asking for a code…").foregroundStyle(LL.muted) } else { boxes(signIn.code) }
+                }
+                HStack(spacing: 8) {
+                    Button("Open the sign-in page") { if let url = URL(string: signIn.url) { NSWorkspace.shared.open(url) } }.disabled(signIn.url.isEmpty)
+                    if !claude {
+                        Button("Copy code") {
+                            NSPasteboard.general.clearContents()
+                            NSPasteboard.general.setString(signIn.code, forType: .string)
+                            note = "Code copied."
+                        }
+                        .disabled(signIn.code.isEmpty)
+                    }
+                }
+                if claude, !signIn.url.isEmpty {
+                    Text("Paste the code, if the page shows one").font(.ll(size: 13, weight: .semibold))
+                    HStack(spacing: 8) {
+                        TextField("Code", text: $pasted).onSubmit(submit)
+                        Button("Submit", action: submit).buttonStyle(LLButtonStyle(kind: .primary))
+                            .disabled(signIn.sent || pasted.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    }
+                }
+                if !note.isEmpty { Text(note).foregroundStyle(LL.muted) }
+                HStack(spacing: 8) { ProgressView().controlSize(.small); Text("Waiting for you to authorize…").foregroundStyle(LL.muted) }
+            }
+            if !claude {
+                Text("If ChatGPT refuses the code, switch on device code sign-in in ChatGPT ▸ Settings ▸ Security, then try again.")
+                    .font(.ll(size: 12.5)).foregroundStyle(LL.muted).fixedSize(horizontal: false, vertical: true)
+            }
+            HStack(spacing: 8) {
+                Spacer()
+                Button(signIn.error.isEmpty ? "Cancel" : "Close", action: end).keyboardShortcut(.cancelAction)
+                if !signIn.error.isEmpty { Button("Try again") { pasted = ""; note = ""; signIn.start() }.buttonStyle(LLButtonStyle(kind: .primary)) }
+            }
+        }
+        .font(.ll(size: 13))
+        .foregroundStyle(LL.ink)
+        .buttonStyle(LLButtonStyle())
+        .textFieldStyle(LLFieldStyle())
+        .padding(22)
+        .frame(width: 460)
+        .onChange(of: signIn.done) { _, done in if done { end() } }
+        .onDisappear { signIn.stop() }
+    }
+
+    private func end() {
+        signIn.stop()
+        close()
+    }
+
+    private func submit() { note = signIn.submit(pasted) }
+
+    private func boxes(_ code: String) -> some View {
+        HStack(spacing: 5) {
+            ForEach(Array(code.enumerated()), id: \.offset) { _, letter in
+                if letter == "-" {
+                    Text("–").foregroundStyle(LL.muted)
+                } else {
+                    Text(String(letter)).font(.system(size: 19, weight: .bold, design: .monospaced))
+                        .frame(width: 34, height: 42).overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(LL.hairlineStrong))
+                }
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Code \(code.map(String.init).joined(separator: " "))")
     }
 }
 

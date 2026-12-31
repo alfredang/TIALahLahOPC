@@ -168,7 +168,7 @@ struct WFProvidersSection: View {
                 WFFactLineRow(line: WFFactLine(id: provider.rawValue, title: provider.title, detail: "API key", state: saved ? "Key saved" : "No key", isOn: saved))
             }
         } header: { Text("Providers") } footer: {
-            Text("Change them in Settings ▸ AI models\(subscriptions.isEmpty ? "" : " and Settings ▸ AI subscriptions").")
+            Text("Change them in \(WFPlace.settings) ▸ AI models\(subscriptions.isEmpty ? "" : " and \(WFPlace.settings) ▸ AI subscriptions").")
         }
         .accessibilityIdentifier("workforce.member.providers")
         .task { subscriptions = await workforce.localFacts?.subscriptions() ?? [] }

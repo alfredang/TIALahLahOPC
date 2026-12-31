@@ -11,9 +11,9 @@ projects**. On iPhone and iPad they sync through your private iCloud.
 
 | App | Latest version | Where |
 |---|---|---|
-| TIA LahLah OPC (native Mac, our company's own) | **4.37** (build 120, 1 Jan 2027) | `tia_lahlahopc/` here; not offered for download |
+| TIA LahLah OPC (native Mac, our company's own) | **4.38** (build 121, 1 Jan 2027) | `tia_lahlahopc/` here; not offered for download |
 | LahLah OPC for iPhone and iPad | **4.4** on the App Store; 4.5 (build 61) sent to App Review on 1 Jan 2027 | `PlannerApp/` here |
-| LahLah OPC for Windows and Mac | **4.28.0** (1 Jan 2027) | [lahlahopc](https://github.com/alfredang/lahlahopc) |
+| LahLah OPC for Windows and Mac | **4.29.0** (1 Jan 2027) | [lahlahopc](https://github.com/alfredang/lahlahopc) |
 
 The two apps are kept in step: a feature added to one is added to the other.
 
@@ -38,8 +38,8 @@ Formerly LahLah OPC and Tertiary Planner. Your tasks, appointments and lists are
 | Platform | Get it | Source |
 |---|---|---|
 | iPhone / iPad | [App Store](https://apps.apple.com/app/id6785397240) (version 4.3; 4.4 is in App Review since 31 Dec 2026) | this repo (`PlannerApp/`) |
-| Mac | [LahLah-OPC.dmg](https://github.com/alfredang/lahlahopc/releases/latest/download/LahLah-OPC.dmg), **version 4.26.0** (31 Dec 2026): macOS 13 or newer, Apple silicon and Intel. Open it and drag the app onto **Applications** (signed and notarized). The same app as on Windows | [lahlahopc](https://github.com/alfredang/lahlahopc) |
-| Windows | [LahLah-OPC-Setup.exe](https://github.com/alfredang/lahlahopc/releases/latest/download/LahLah-OPC-Setup.exe), **version 4.26.0** (31 Dec 2026) (unsigned: Windows SmartScreen asks you to confirm) | [lahlahopc](https://github.com/alfredang/lahlahopc) |
+| Mac | [LahLah-OPC.dmg](https://github.com/alfredang/lahlahopc/releases/latest/download/LahLah-OPC.dmg), **version 4.29.0** (1 Jan 2027): macOS 13 or newer, Apple silicon and Intel. Open it and drag the app onto **Applications** (signed and notarized). The same app as on Windows | [lahlahopc](https://github.com/alfredang/lahlahopc) |
+| Windows | [LahLah-OPC-Setup.exe](https://github.com/alfredang/lahlahopc/releases/latest/download/LahLah-OPC-Setup.exe), **version 4.29.0** (1 Jan 2027) (unsigned: Windows SmartScreen asks you to confirm) | [lahlahopc](https://github.com/alfredang/lahlahopc) |
 | Android | [Google Play](https://play.google.com/store/apps/details?id=com.tertiaryinfotech.tertiaryplannerapp) (version 4.0: an earlier planner, without the company, CEO and workflow pages) | [lahlahopc_android](https://github.com/alfredang/lahlahopc_android) |
 
 The links always give the newest release, and the version you have is at the foot of the app's sidebar.
@@ -123,7 +123,7 @@ The iPhone and iPad apps share one private iCloud database. A team moves between
   - **Kanban** — put cards on a board (Triage, To do, Running, Blocked, Review, Done). The
     coordinator triages new cards and each agent works through the ones assigned to it.
   - **A2A** — agents message each other directly to finish a job.
-- 🧠 **Your choice of model** — Claude, OpenAI, DeepSeek, GLM, Kimi or OpenRouter, with **your own
+- 🧠 **Your choice of model** — Claude, OpenAI, DeepSeek, GLM, Kimi, MiniMax or OpenRouter, with **your own
   API key** kept in the Keychain on your device. On the Mac an agent can also run on **Claude
   Code** with no key.
 - 🔌 **Tools through MCP** — connect MCP servers (HTTP) and choose which agents may use them.
@@ -404,7 +404,7 @@ PlannerApp/                             — iOS app + code shared with the Mac t
 ├── Workforce/  WorkforceModels.swift   — team file (workforce.json): members, skills, MCP
 │                                         servers, schedules, webhooks, board, coordinator rule
 │               WorkforceEngine.swift   — runs agents: Hub and Spoke, Kanban, A2A, tool loop
-│               WorkforceProviders.swift — Claude, OpenAI, DeepSeek, GLM, Kimi, OpenRouter
+│               WorkforceProviders.swift — Claude, OpenAI, DeepSeek, GLM, Kimi, MiniMax, OpenRouter
 │               WorkforceMCP.swift      — MCP client (streamable HTTP)
 │               WorkforceStore.swift    — load/save, iCloud key-value sync and merge, export
 │               WorkforceSchedule.swift — when a schedule is due

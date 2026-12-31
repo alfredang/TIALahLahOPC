@@ -27,7 +27,7 @@ enum AppearanceMode: String, CaseIterable, Identifiable {
         }
     }
 
-    /// The setting (Settings ▸ General ▸ Theme).
+    /// The setting (Providers ▸ General ▸ Theme).
     static var savedDefault: AppearanceMode {
         UserDefaults.standard.string(forKey: storageKey).flatMap(AppearanceMode.init) ?? .light
     }

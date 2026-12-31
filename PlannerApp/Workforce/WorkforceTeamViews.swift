@@ -1002,7 +1002,7 @@ struct WFMemberEditor: View {
     private func loadModels() {
         let key = workforce.store.secrets.secret(WFSecretKey.provider(provider))
         guard !key.isEmpty else {
-            modelNote = "Add a \(provider.title) API key in Settings ▸ AI models."
+            modelNote = "Add a \(provider.title) API key in \(WFPlace.settings) ▸ AI models."
             return
         }
         loadingModels = true
@@ -1037,7 +1037,7 @@ enum WFPlaces {
     #if os(macOS)
     static let connectors = "Plugins ▸ Connectors", skills = "Plugins ▸ Skills"
     #else
-    static let connectors = "Settings ▸ Connectors", skills = "Settings ▸ Skills"
+    static let connectors = "\(WFPlace.settings) ▸ Connectors", skills = "\(WFPlace.settings) ▸ Skills"
     #endif
 }
 

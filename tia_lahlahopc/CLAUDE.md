@@ -943,3 +943,11 @@ allow list) and 57 to 60 (4.36). Checks: `scripts/test-workforce.swift` (1395).
 - Pictures: `-debugSidebar agent -debugAgentEdit YES -debugAgentGroup <who|think|capabilities|channels|routines>`;
   `-debugSidebar teams -hermesPanelVisible YES -debugAssistantAgent YES -debugGroupTurns YES`; `-debugGroupChat YES`; `-debugSidebar connectors`.
   Run them with `CFFIXED_USER_HOME=<empty folder>` so the app's own settings are not touched.
+
+## 4.38: Providers, signing in to a subscription from the app, MiniMax
+
+Spec section 64. The Settings page is called **Providers** on the Mac (`WFPlace.settings` in shared text; the phone keeps
+"Settings"). The ChatGPT and Claude cards have a sign-in button: `MacSignIn` in `Views/SubscriptionStatus.swift` runs the
+program's own sign-in (`codex login --device-auth`, `claude auth login`) and `WFSignInSheet` shows the link and code; the
+parsing is `WFSignIn` in `WorkforceProviders.swift`. New provider `.minimax`. **Not tried with a real account sign-in.**
+Removing a company (the rest of section 64) is LahLah OPC only: this app has one company.

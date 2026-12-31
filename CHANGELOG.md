@@ -1,5 +1,12 @@
 # Changelog
 
+## [4.6] — 2027-01-01
+
+iPhone and iPad.
+
+- **MiniMax** is a new provider: connect it with your own API key or the Subscription Key of an M Plan, and choose MiniMax-M4,
+  M4 Highspeed or M3.1 Flash for an agent
+
 ## [4.5] — 2027-01-01
 
 iPhone and iPad.

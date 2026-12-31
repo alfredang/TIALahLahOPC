@@ -601,7 +601,7 @@ private struct JobDetailView: View {
         switch job.source {
         case .hermes: "Managed by Hermes — edit or run it with `hermes cron`."
         case .openclaw: "Managed by OpenClaw — edit or run it with `openclaw cron`."
-        case .planner: "Change this time in Settings ▸ WhatsApp reminders."
+        case .planner: "Change this time in Providers ▸ WhatsApp reminders."
         case .workforce: ""
         }
     }

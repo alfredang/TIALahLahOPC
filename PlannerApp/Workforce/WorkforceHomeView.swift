@@ -177,7 +177,7 @@ struct WFConsentSheet: View {
             Text(WorkforceEngine.consentText)
                 .foregroundStyle(Theme.secondaryText)
                 .fixedSize(horizontal: false, vertical: true)
-            Text("The provider's own terms and privacy policy apply to what you send. You can withdraw this in Settings.")
+            Text("The provider's own terms and privacy policy apply to what you send. You can withdraw this in \(WFPlace.settings).")
                 .font(.ll(.footnote))
                 .foregroundStyle(Theme.faintText)
                 .fixedSize(horizontal: false, vertical: true)

@@ -318,7 +318,7 @@ struct WorkforceTests {
     static func version42() async {
         // The three main providers, in order, each with its "Get a key" page.
         equal(WFProvider.mainProviders.map(\.title), ["Claude", "OpenAI", "DeepSeek"], "4.2: Claude, OpenAI, DeepSeek come first")
-        equal(WFProvider.moreProviders, [.glm, .kimi, .openrouter], "4.2: the others are under More providers")
+        equal(WFProvider.moreProviders, [.glm, .kimi, .minimax, .openrouter], "4.2: the others are under More providers")
         equal(WFProvider.mainProviders.map { $0.keyURL?.absoluteString ?? "" },
               ["https://platform.claude.com/settings/keys", "https://platform.openai.com/api-keys", "https://platform.deepseek.com/api_keys"],
               "4.2: the Get a key pages")
@@ -749,6 +749,7 @@ struct WorkforceTests {
         equal(store.useForAllAgents(onCodex, runner: .codex), changing, "4.6: all agents move")
         equal(store.useForAllAgents(onCodex, runner: .codex), 0, "50: a second time there is nothing to move")
         choosingTheAI()
+        signingIn()
         check(store.doc.members.allSatisfy { $0.runnerKind == ($0.isAgent ? .codex : .api) }, "4.6: and people do not")
 
         let http = FakeHTTP(), engine = WorkforceEngine(store: store, http: http)
@@ -768,8 +769,8 @@ struct WorkforceTests {
     @MainActor
     static func choosingTheAI() {
         let claude = WFAIChoice.named("claude-code"), openai = WFAIChoice.named("openai"), haiku = WFModelRef()
-        equal(WFAIChoice.all.map(\.title), ["Claude subscription", "Claude API key", "OpenAI subscription", "OpenAI API key", "DeepSeek API key", "Kimi API key", "GLM API key", "OpenRouter API key"], "50: eight choices")
-        equal(WFAIChoice.all.map(\.id), ["claude-code", "anthropic", "codex", "openai", "deepseek", "kimi", "glm", "openrouter"], "50: their ids")
+        equal(WFAIChoice.all.map(\.title), ["Claude subscription", "Claude API key", "OpenAI subscription", "OpenAI API key", "DeepSeek API key", "Kimi API key", "GLM API key", "MiniMax API key", "OpenRouter API key"], "50: nine choices")
+        equal(WFAIChoice.all.map(\.id), ["claude-code", "anthropic", "codex", "openai", "deepseek", "kimi", "glm", "minimax", "openrouter"], "50: their ids")
         equal(WFAIChoice.named("gone").id, "claude-code", "50: an unknown id is the first")
         let none = WFAISetup(), plan = WFAISetup(signedIn: [.claudeCode])
         let deepseek = WFModelRef.newAgent(provider: "deepseek", model: "deepseek-v4-pro")
@@ -787,6 +788,21 @@ struct WorkforceTests {
         let nano = WFProvider.openai.models(loaded: loaded, typed: "NANO")
         equal(nano.more + [nano.own], ["gpt-6-nano", "NANO"], "50: searched")
         equal([WFProvider.openai.models(loaded: loaded, typed: " gpt-6-nano ").own, WFProvider.openrouter.models(loaded: [], typed: "qwen/qwen4").own], ["", "qwen/qwen4"], "50: or typed")
+    }
+
+    /// Spec section 64: signing in from the app, and MiniMax.
+    static func signingIn() {
+        let out = "1. Open this link\n   \u{1B}[94mhttps://auth.openai.com/codex/device\u{1B}[0m\n2. Enter this one-time code \u{1B}[90m(expires)\u{1B}[0m\n   \u{1B}[94mX8OU-OVZAQ\u{1B}[0m\n"
+        let codex = WFSignIn.read(.codex, out)
+        equal([codex.url, codex.code], ["https://auth.openai.com/codex/device", "X8OU-OVZAQ"], "64: Codex's link and code")
+        let claude = WFSignIn.read(.claudeCode, "If the browser didn't open, visit:\nhttps://claude.ai/oauth/authorize?code=true&x=1\nPaste code here if prompted > ")
+        equal([claude.url, claude.code], ["https://claude.ai/oauth/authorize?code=true&x=1", ""], "64: Claude Code's link")
+        for bad in ["https://evil.example/claude.ai", "https://claude.ai.evil.example/x", "http://claude.ai/x"] {
+            equal(WFSignIn.read(.claudeCode, "visit: \(bad)\n").url, "", "64: no other site's link")
+        }
+        equal(WFSignIn.pastedCode(" abc#def "), "abc#def", "64: a pasted code")
+        check(["", "a b", String(repeating: "x", count: 2001)].allSatisfy { WFSignIn.pastedCode($0) == nil }, "64: and what is not one")
+        equal(WFAISetup().modelOnConnect(.named("minimax"))?.model, "MiniMax-M4", "64: a MiniMax key starts on MiniMax M4")
     }
 
     /// 4.8: the CEO is a person, what every agent knows about them, and learning from finished work.
@@ -2206,13 +2222,13 @@ struct WorkforceTests {
         let atlas = store.doc.coordinator!
         let run = await engine.run(atlas, input: "Hello", origin: "chat")
         equal(run.status, .failed, "(f) a 401 fails the run")
-        equal(run.error, "OpenAI 401: Incorrect API key provided. Check the API key in Settings ▸ AI models.", "(f) with the Settings hint")
+        equal(run.error, "OpenAI 401: Incorrect API key provided. Check the API key in Providers ▸ AI models.", "(f) with the Settings hint")
         check(!run.error.contains("SECRETKEY"), "(f) and never the key")
 
         let bare = makeStore([:])
         let silent = FakeHTTP()
         let noKey = await WorkforceEngine(store: bare, http: silent).run(bare.doc.coordinator!, input: "Hello", origin: "chat")
-        equal(noKey.error, "Add a OpenAI API key in Settings ▸ AI models.", "no key fails before any request")
+        equal(noKey.error, "Add a OpenAI API key in Providers ▸ AI models.", "no key fails before any request")
         equal(silent.requests.count, 0, "and nothing is sent")
 
         bare.settings.consented = false

@@ -75,7 +75,7 @@ struct WFOnboardingView: View {
                     }
                     if tab == "workflow" {
                         if !workforce.store.settings.consented {
-                            Text("Onboarding starts after you agree to what agents send to your model provider (Settings ▸ AI data notice).").font(.ll(size: 13)).foregroundStyle(LL.danger)
+                            Text("Onboarding starts after you agree to what agents send to your model provider (Providers ▸ AI data notice).").font(.ll(size: 13)).foregroundStyle(LL.danger)
                         }
                         HStack(alignment: .top, spacing: 24) {
                             WFFlowBoxes(boxes: boxes, title: "ONBOARDING FLOW").frame(width: 640, alignment: .leading)

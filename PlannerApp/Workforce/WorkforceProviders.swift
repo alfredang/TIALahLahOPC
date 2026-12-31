@@ -26,9 +26,62 @@ enum WFRunError: LocalizedError, Equatable {
     var errorDescription: String? { if case .message(let text) = self { return text } else { return nil } }
 }
 
+/// What the page with the AI models is called (spec section 64): Providers on a Mac, Settings on the phone.
+enum WFPlace {
+    #if os(macOS)
+    static let settings = "Providers"
+    #else
+    static let settings = "Settings"
+    #endif
+}
+
+/// Signing in to a subscription from the app (spec section 64): the program's own sign-in, of which only the link and
+/// the one-time code are read.
+enum WFSignIn {
+    static let minutes = 15
+    static func arguments(_ kind: WFRunnerKind) -> [String] { kind == .claudeCode ? ["auth", "login"] : ["login", "--device-auth"] }
+
+    /// Where each program's sign-in page may be. Any other link is not opened.
+    static func hosts(_ kind: WFRunnerKind) -> Set<String> {
+        kind == .claudeCode ? ["claude.ai", "claude.com", "platform.claude.com", "console.anthropic.com"] : ["auth.openai.com"]
+    }
+
+    /// The link and, for Codex, the one-time code in what the program has written so far. Empty until they are there.
+    static func read(_ kind: WFRunnerKind, _ output: String) -> (url: String, code: String) {
+        let text = output.replacingOccurrences(of: "\u{1B}\\[[0-9;]*[A-Za-z]", with: "", options: .regularExpression)
+        // Only a link with something after it: one still being written has nothing yet.
+        let url = matches("https://[^\\s\"'<>]+(?=\\s)", in: text).first { found in
+            guard let parts = URLComponents(string: found), parts.user == nil, parts.port == nil, let host = parts.host else { return false }
+            return hosts(kind).contains(host)
+        } ?? ""
+        var code = ""
+        if kind == .codex, let start = text.range(of: "one-time code", options: .caseInsensitive) {
+            code = matches("(?m)^[ \\t]*[A-Z0-9]{4,8}-[A-Z0-9]{4,8}[ \\t]*\\r?$", in: String(text[start.upperBound...])).first?
+                .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        }
+        return (url, code)
+    }
+
+    private static func matches(_ pattern: String, in text: String) -> [String] {
+        guard let expression = try? NSRegularExpression(pattern: pattern) else { return [] }
+        return expression.matches(in: text, range: NSRange(text.startIndex..., in: text)).compactMap { Range($0.range, in: text).map { String(text[$0]) } }
+    }
+
+    /// The code pasted from Claude's page, as it goes to the program, or nil when it is not one.
+    static func pastedCode(_ text: String) -> String? {
+        let code = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        return !code.isEmpty && code.count <= 2000 && code.rangeOfCharacter(from: .whitespacesAndNewlines) == nil ? code : nil
+    }
+    static let notACode = "That does not look like the code. Copy it again from the page."
+    static let expired = "The code has expired. Try again."
+    static func failed(_ kind: WFRunnerKind) -> String {
+        "The sign-in did not finish. Try again, or run \(kind == .claudeCode ? "claude auth login" : "codex login") in a terminal."
+    }
+}
+
 /// The model providers an agent can run on. Keys and base-URL overrides are kept per device.
 enum WFProvider: String, CaseIterable, Identifiable, Sendable {
-    case anthropic, openai, deepseek, glm, kimi, openrouter
+    case anthropic, openai, deepseek, glm, kimi, minimax, openrouter
 
     var id: String { rawValue }
 
@@ -39,6 +92,7 @@ enum WFProvider: String, CaseIterable, Identifiable, Sendable {
         case .deepseek: return "DeepSeek"
         case .glm: return "GLM"
         case .kimi: return "Kimi"
+        case .minimax: return "MiniMax"
         case .openrouter: return "OpenRouter"
         }
     }
@@ -50,6 +104,7 @@ enum WFProvider: String, CaseIterable, Identifiable, Sendable {
         case .deepseek: return "https://api.deepseek.com/v1"
         case .glm: return "https://api.z.ai/api/paas/v4"
         case .kimi: return "https://api.moonshot.ai/v1"
+        case .minimax: return "https://api.minimax.io/v1"
         case .openrouter: return "https://openrouter.ai/api/v1"
         }
     }
@@ -59,12 +114,14 @@ enum WFProvider: String, CaseIterable, Identifiable, Sendable {
         switch self {
         case .glm: return "https://open.bigmodel.cn/api/paas/v4"
         case .kimi: return "https://api.moonshot.cn/v1"
+        case .minimax: return "https://api.minimaxi.com/v1"
         default: return nil
         }
     }
 
     /// The one-tap model choices (spec section 11), default first. "Load models" and a typed id
     /// stay for every provider; GLM, Kimi and OpenRouter have no built-in choices.
+    /// MiniMax's are of spec section 64.
     var modelChoices: [(id: String, label: String)] {
         switch self {
         case .anthropic:
@@ -75,6 +132,8 @@ enum WFProvider: String, CaseIterable, Identifiable, Sendable {
                     ("gpt-6.1-terra", "GPT-6.1 Terra"), ("gpt-6-luna", "GPT-6 Luna")]
         case .deepseek:
             return [("deepseek-flash", "DeepSeek V4.1 Flash (1214)"), ("deepseek-v4-pro", "DeepSeek V4 Pro")]
+        case .minimax:
+            return [("MiniMax-M4", "MiniMax M4"), ("MiniMax-M4-Highspeed", "MiniMax M4 Highspeed"), ("MiniMax-M3.1-Flash", "MiniMax M3.1 Flash")]
         case .glm, .kimi, .openrouter:
             return []
         }
@@ -106,6 +165,7 @@ enum WFProvider: String, CaseIterable, Identifiable, Sendable {
         case .glm: return URL(string: "https://z.ai/manage-apikey/apikey-list")
         case .kimi: return URL(string: "https://platform.moonshot.ai/console/api-keys")
         case .openrouter: return URL(string: "https://openrouter.ai/settings/keys")
+        case .minimax: return URL(string: "https://platform.minimax.io/user-center/basic-information/interface-key")
         }
     }
 
@@ -150,15 +210,16 @@ struct WFAIChoice: Identifiable, Hashable, Sendable {
     private static func plan(_ runner: WFRunnerKind, _ provider: WFProvider, _ about: String, _ mark: String) -> WFAIChoice {
         WFAIChoice(id: runner.rawValue, title: runner.title, about: about, runner: runner, provider: provider, mark: mark)
     }
-    private static func key(_ provider: WFProvider, _ mark: String) -> WFAIChoice {
-        WFAIChoice(id: provider.rawValue, title: "\(provider.title) API key", about: "Pay for what you use", runner: .api, provider: provider, mark: mark)
+    private static func key(_ provider: WFProvider, _ mark: String, about: String = "Pay for what you use") -> WFAIChoice {
+        WFAIChoice(id: provider.rawValue, title: "\(provider.title) API key", about: about, runner: .api, provider: provider, mark: mark)
     }
 
     /// In the order they are shown: each company's subscription beside its API key, then the other API keys.
     static let all = [
         plan(.claudeCode, .anthropic, "Your Claude plan, through Claude Code", "C"), key(.anthropic, "C"),
         plan(.codex, .openai, "Your ChatGPT plan, through Codex", "O"), key(.openai, "O"),
-        key(.deepseek, "D"), key(.kimi, "K"), key(.glm, "G"), key(.openrouter, "R"),
+        key(.deepseek, "D"), key(.kimi, "K"), key(.glm, "G"),
+        key(.minimax, "M", about: "Pay for what you use, or an M Plan Subscription Key"), key(.openrouter, "R"),
     ]
     static func named(_ id: String) -> WFAIChoice { all.first { $0.id == id } ?? all[0] }
 }
@@ -324,7 +385,7 @@ enum WFProviderClient {
         }
     }
 
-    static let keyHint = " Check the API key in Settings ▸ AI models."
+    static let keyHint = " Check the API key in \(WFPlace.settings) ▸ AI models."
 
     static func trimmed(_ baseURL: String) -> String {
         var text = baseURL.trimmingCharacters(in: .whitespacesAndNewlines)

@@ -270,7 +270,7 @@ extension WFWorkflow {
         var nodes = [WFFlowNode(kind: .trigger, title: "Trigger", tag: "Schedule", points: facts.trigger, mark: mark(last.first))]
         if let agent = facts.agent {
             nodes.append(WFFlowNode(kind: .decision, title: "Ready to start?",
-                                    branch: .init(label: "No", title: "It does not start", lines: ["\(agent.name) is stopped, or agents are switched off on \(facts.device)", "Set \(agent.name) to Active, or turn agents on in Settings"], isAlert: true),
+                                    branch: .init(label: "No", title: "It does not start", lines: ["\(agent.name) is stopped, or agents are switched off on \(facts.device)", "Set \(agent.name) to Active, or turn agents on in \(WFPlace.settings)"], isAlert: true),
                                     mark: mark(last.first)))
             let collected = work.first?.title == "Collect" ? work.removeFirst() : nil
             if facts.collects { nodes.append(WFFlowNode(title: "Collect", tag: "Program", points: ["A program gathers the facts before the agent starts"], mark: last.isEmpty ? .none : mark(collected ?? last.first))) }
