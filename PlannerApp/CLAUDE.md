@@ -122,14 +122,14 @@ CloudKit sync with the Mac edition; Mac notes are in `../tia_lahlahopc/CLAUDE.md
   run uses the member's own instructions, else the agent file (Mac), else `claudeProfile.prompt`.
   The phone never writes them. Org chart: reports without reports stack in a column from three
   up and fold from eight up (`WFOrgNode`).
-- **From LahLah OPC 4.26.0, what the phone has** (not yet in a build sent to the App Store; the next upload needs a `## [4.5]`
+- **From LahLah OPC 4.26.0 and 4.27.0, what the phone has** (not yet in a build sent to the App Store; the next upload needs a `## [4.5]`
   section in `CHANGELOG.md`): **Add from skills.sh…** under Skills in Settings (`WFSkillShopSheet`, spec section 59; only the
-  SKILL.md text of a public GitHub repository is read) and **Export memory.md…** / **Import memory.md…** in the member editor
+  text of a public GitHub repository is read: each SKILL.md and the text files in its folder, which `skill_read` opens with `file`) and **Export memory.md…** / **Import memory.md…** in the member editor
   (spec section 48, `WorkforceMemoryFile.swift`, the system's file dialogs). **What it does not have, and why:** the deck,
   picture and video tools and `file_open` (section 58) need a folder attached to a chat, and the phone has no + button and
   no chat panel (section 57 is for the Mac); for the same reason there is no group chat (section 60), though a team made on
-  the Mac syncs here like any other. An agent's own `skill_install` needs the ask box, which only the Mac has.
-- Tests: `scripts/test-workforce.swift` (run line at its top, 1104 checks, no simulator),
+  the Mac syncs here like any other. An agent's own `skill_install` and `page_open` need the ask box, which only the Mac has.
+- Tests: `scripts/test-workforce.swift` (run line at its top, 1180 checks, no simulator),
   `PlannerAppUITests/WorkforceTests.swift` and `HomeNavigationTests.swift` (tabs, Home, Projects,
   More menu; it saves screenshots to `$SHOT_DIR` when run with `TEST_RUNNER_SHOT_DIR=<dir>`).
 - Company ▸ Profile ends with **Company profile file** (`WFCompanyFileSection`, spec section 43): export and import the five profile

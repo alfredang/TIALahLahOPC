@@ -426,10 +426,11 @@ Spec sections 25 to 28. Checks: `scripts/test-workforce.swift` (551) and the new
   beside Telegram and WhatsApp. **Not tried against the live services yet**: only what they send was tested, from
   their documented shapes. Services that need a public webhook (LINE, Teams, Google Chat…) are listed as not possible.
 
-## 4.36: a deck, a picture and a video; skills from skills.sh; group chat; memory.md
+## 4.36: a deck, a picture and a video with a voice and music; a page on the web; skills from skills.sh; group chat; memory.md
 
-Spec sections 58, 59, 60 and 48 ("The memory as a file"), as LahLah OPC 4.26.0 has them. Checks: `scripts/test-workforce.swift`
-(1104) and `scripts/test-chat-files.swift` (the real disk, a page really drawn and a film really encoded, 77).
+Spec sections 58, 59, 60 and 48 ("The memory as a file"), as LahLah OPC 4.26.0 and 4.27.0 have them (the spec file is the one of
+`lahlahopc` commit 33ec2ca, byte for byte). Checks: `scripts/test-workforce.swift` (1180) and `scripts/test-chat-files.swift` (the real
+disk, a page really drawn, a film really encoded with its sound read back, this Mac's voice tried, 86).
 
 - **The four tools** (`slides_write`, `picture_write`, `video_write`, `file_open`): the arguments, limits, messages and frame maths
   are in `PlannerApp/Workforce/WorkforceOutputs.swift` (pure). `WorkforceSlides.swift` writes the `.pptx` by hand, with its own zip
@@ -443,8 +444,19 @@ Spec sections 58, 59, 60 and 48 ("The memory as a file"), as LahLah OPC 4.26.0 h
 - **Not as in the spec:** there is no WebM. H.264 is always there on a Mac, so the video is always an `.mp4`, and the sentence
   about `.webm` is never said. `file_open` on a run on sample data only notes the file (`ChatFiles.noted`), where the Electron app
   has `LAHLAH_OPC_QUIET=1`.
-- **The video is silent.** `VideoMaker.make(..., sound:)` already takes a `VideoSound` (samples) and writes an AAC track, for
-  the spoken line and music the spec will get; nothing calls it with sound yet.
+- **The sound of a video (4.27.0):** `PlannerApp/Workforce/WorkforceSound.swift` is a port of the Electron app's `sound.ts`, with
+  the same notes, levels and timings (pure, tested). `Speaker.say` gets the words from this Mac's own voice with
+  `AVSpeechSynthesizer.write` (no cloud voice, nothing on a command line); `ChatFiles.make` mixes and `VideoMaker` writes one AAC
+  track, two channels, 48,000 samples a second. **The sound is written beside the pictures and its track is ended as soon as it
+  is all there**: a writer with two tracks otherwise holds the pictures back for ever (found the hard way). A full 90 second
+  film of 1080 × 1920 with sound took 12 seconds here.
+- **`page_open` (4.27.0):** `WFOutputs.readLink` (https only; refuses a name and password, a name without a dot, a number address
+  in any spelling, more than 2,000 characters) and the engine's `pageAsk` and `openLink`, set in `WorkforceMac`. The ask box has
+  **Open page** and **No**. A run on sample data opens nothing. Stricter than the Electron app in two places: a name with
+  letters outside a to z, digits, `.` and `-` is refused (no international names), and so is `https://@example.com`.
+- **The files of a skill (4.27.0):** `WFSkill.files` is kept in the team file as `files: [{path, text}]`, the key the Electron app
+  uses, so a team moves between the apps with them. `skill_read` reads the team as it is now, so a skill added in a task can be
+  opened in the same task. The skill editor does not show the files.
 - **Skills from skills.sh:** `WorkforceSkillShop.swift` (pure: the source, the zip, `SKILL.md`) and `WFSkillFetcher` (one zip from
   `codeload.github.com`, 30 MB, 20 seconds, no redirect to another host). The dialog `WFSkillShopSheet` is shared with the iPhone.
   `skill_install` asks through `OwnerAsks` with the buttons **Add skill** and **No** (`OwnerAsk.title/yes/no`); the engine has it
@@ -454,7 +466,8 @@ Spec sections 58, 59, 60 and 48 ("The memory as a file"), as LahLah OPC 4.26.0 h
   and `part`, and a `part` is not sent again with the next message. A saved `.png` is shown under the answer, at most 96 high.
 - **memory.md:** `WorkforceMemoryFile.swift` and `WFMember.importMemory`; the buttons are in the shared member editor, with the
   system's own file dialogs on both platforms.
-- The iPhone has no + button, so it has none of the four tools and no chat panel for a group chat.
+- The iPhone has no + button, so it has none of the four tools and no chat panel for a group chat; it has no ask box, so no
+  `page_open` and no `skill_install`. It does keep a skill's files and reads them with `skill_read`.
 - **Not tried in the running app or with a real model.** The Debug build was made without signing: this Mac's provisioning
   profile does not hold the present development certificate.
 

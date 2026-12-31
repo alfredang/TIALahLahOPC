@@ -294,11 +294,13 @@ The iPhone and iPad apps share one private iCloud database. A team moves between
   drop them on the panel, or paste a picture. The agent reads text, code, tables, PDF, Word, PowerPoint, Excel and
   pictures, and saves its results in the attached folder. It sees only what you attach, and asks before it replaces a file.
 - 🎬 **A deck, a picture and a video from any agent (Mac)** — with a folder attached, ask an agent for a pitch deck and it
-  saves a PowerPoint file; ask for a social post and it draws a PNG; ask for a short video and it saves a silent MP4 of
-  up to 90 seconds. "Open it" opens the file with its own app. A page an agent draws runs no script and loads nothing
-  from the web.
+  saves a PowerPoint file; ask for a social post and it draws a PNG; ask for a short video and it saves an MP4 of up to
+  90 seconds, with the words of each scene said by the Mac's own voice over music the app makes itself. "Open it" opens
+  the file with its own app, and "open LinkedIn" opens an https page in your browser after you say yes. A page an agent
+  draws runs no script and loads nothing from the web.
 - 🧩 **Skills from skills.sh (iPhone + Mac)** — on the Skills page, **Add from skills.sh…** takes `owner/repo`, a skills.sh
-  or GitHub link, or the `npx skills add` line, and lists the skills found. Only the SKILL.md text is read. On the Mac you
+  or GitHub link, or the `npx skills add` line, and lists the skills found. Only text is read: the SKILL.md and the text
+  files in the skill's folder; nothing is run. On the Mac you
   can also ask an agent in the chat to add one: it asks you first.
 - 👥 **Group chat (Mac)** — **New group chat…** in the AI assistant's menu: tick the agents, pick the lead, and the chat
   shows what each agent answered, with its name and avatar, before the lead's answer.
