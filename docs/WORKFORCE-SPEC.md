@@ -2337,3 +2337,28 @@ while, so the old name keeps finding the agent.
 
 Test vectors: name "承宇 Chengyu", formerly ["Atlas"] → answers to "承宇 Chengyu", "承宇", "Chengyu", "Atlas"; initials "承".
 Renaming "Atlas" to "承宇 Chengyu" gives formerly ["Atlas"]; saving it again without a new name changes nothing.
+
+## 55. One theme for the whole app, and its switch in the top bar
+
+The theme is how the app looks to the person at this computer. It is not part of a company.
+
+- **One setting.** Settings ▸ General ▸ Theme (System, Light, Dark) holds for every company in the app: the person's own and the
+  sample companies. Opening another company, loading, clearing or removing a sample, and adding a company never change it. A
+  backup of the planner that is brought back does not change it either.
+- **Where.** In an app with several companies (section 42) it is `theme` in `companies.json`: `system`, `light` or `dark`; any
+  other value counts as missing. The copy in a company's own planner file is written for older versions and is not read again.
+- **An older app**, where each company had its own theme: at the first start the theme is the open company's if that is light or dark,
+  otherwise that of the first company in the list that has light or dark, otherwise `system`. It is written down at once, so
+  the order in which companies are opened later makes no difference.
+- **The switch.** The top bar of the main window has a button left of **AI assistant**: a sun while the app is dark
+  (`Switch to the light theme`), a moon while it is light (`Switch to the dark theme`). A press sets the setting to the other one of
+  light and dark, so Settings always shows what the window shows. With System it sets the opposite of what the system gives now;
+  System is chosen again in Settings. The top bar itself stays black in both.
+- **Undo** of a task or an appointment does not bring an earlier theme back.
+- An app with one company has the same setting and the same button. The phone has the setting only, in its Settings: it has no such bar.
+
+### Test vectors
+- Themes: open company `system`, `main` `light` → `light`. Open `dark`, `main` `light` → `dark`. All `system` → `system`.
+  `companies.json` with `theme: "dark"` → `dark`, whatever the companies have; with `theme: "blue"` → as if it were missing.
+- Adding, naming, marking, opening and removing a company keep `theme`.
+- The button: Dark → `light`. Light → `dark`. System on a dark system → `light`; on a light system → `dark`.

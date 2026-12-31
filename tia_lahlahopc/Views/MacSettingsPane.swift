@@ -105,7 +105,7 @@ struct MacSettingsPane: View {
     private var appearanceSection: some View {
         Section("Appearance") {
             LLRow("Theme") { LLSegmented(options: AppearanceMode.allCases.map { ($0.rawValue, $0.title) }, selection: $appearanceModeRaw) }
-            .onChange(of: appearanceModeRaw) { AppearanceController.shared.defaultDidChange() }
+            .onChange(of: appearanceModeRaw) { AppearanceController.shared.apply() }
             LLRow("Week starts on") {
                 Picker("Week starts on", selection: $weekStartRaw) {
                     ForEach(WeekStart.allCases) { Text($0.title).tag($0.rawValue) }

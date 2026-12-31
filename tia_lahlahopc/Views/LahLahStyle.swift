@@ -130,7 +130,7 @@ struct BlackTopBar: NSViewRepresentable {
             addAssistantButton(to: window)
         }
 
-        /// "AI assistant" at the right of the top bar, as in LahLah OPC: it opens and closes the side panel.
+        /// The theme switch and "AI assistant" at the right of the top bar, as in LahLah OPC.
         private func addAssistantButton(to window: NSWindow) {
             guard !window.titlebarAccessoryViewControllers.contains(where: { $0 is AssistantBarButton }) else { return }
             window.addTitlebarAccessoryViewController(AssistantBarButton())
@@ -138,17 +138,37 @@ struct BlackTopBar: NSViewRepresentable {
     }
 }
 
-/// The top bar's button for the assistant panel. The strip at the right edge of the window does the same.
+/// The top bar's theme switch and the button for the assistant panel. The strip at the right edge of the window does the same.
 final class AssistantBarButton: NSTitlebarAccessoryViewController {
     init() {
         super.init(nibName: nil, bundle: nil)
         layoutAttribute = .trailing
-        let host = NSHostingView(rootView: AssistantBarLabel())
+        let host = NSHostingView(rootView: HStack(spacing: 4) { ThemeBarLabel(); AssistantBarLabel() })
         host.frame.size = host.fittingSize
         view = host
     }
 
     @available(*, unavailable) required init?(coder: NSCoder) { fatalError("not used") }
+}
+
+/// A sun while the app is dark, a moon while it is light (spec section 55).
+private struct ThemeBarLabel: View {
+    @ObservedObject private var appearance = AppearanceController.shared
+
+    var body: some View {
+        let label = appearance.isDark ? "Switch to the light theme" : "Switch to the dark theme"
+        Button { appearance.toggle() } label: {
+            Image(systemName: appearance.isDark ? "sun.max" : "moon")
+                .foregroundStyle(Color(white: 0.86))
+                .font(.system(size: 12, weight: .medium))
+                .frame(width: 28, height: 20)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(label)
+        .accessibilityLabel(label)
+        .accessibilityIdentifier("topbar.theme")
+    }
 }
 
 private struct AssistantBarLabel: View {

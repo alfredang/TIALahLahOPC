@@ -2,8 +2,7 @@ import AppKit
 import SwiftUI
 
 /// The desktop app's appearance choice (the iPhone app is light-themed by design).
-/// Stored as a raw string in `appearanceMode` AppStorage — this is the *default* the app
-/// starts in; the toolbar toggle can flip Light/Dark for the current session on top of it.
+/// Stored as a raw string in `appearanceMode` AppStorage; the switch in the top bar sets the same value.
 enum AppearanceMode: String, CaseIterable, Identifiable {
     case system, light, dark
 
@@ -28,7 +27,7 @@ enum AppearanceMode: String, CaseIterable, Identifiable {
         }
     }
 
-    /// The saved default (Settings ▸ Appearance).
+    /// The setting (Settings ▸ General ▸ Theme).
     static var savedDefault: AppearanceMode {
         UserDefaults.standard.string(forKey: storageKey).flatMap(AppearanceMode.init) ?? .system
     }
@@ -42,34 +41,31 @@ enum AppearanceMode: String, CaseIterable, Identifiable {
 final class AppearanceController: ObservableObject {
     static let shared = AppearanceController()
 
-    /// Session-only Light/Dark flip from the toolbar / View menu. Not persisted: the next
-    /// launch starts in the saved default again. Cleared when the default is changed.
-    @Published private(set) var sessionOverride: AppearanceMode?
+    /// Whether the app is drawing dark now, with "System" resolved against the Mac.
+    @Published private(set) var isDark = false
+    private var watching: NSKeyValueObservation?
 
     private init() {}
 
-    /// The mode currently in force.
-    var current: AppearanceMode { sessionOverride ?? AppearanceMode.savedDefault }
-
-    /// Whether the app is currently drawing dark, resolving "System" against the Mac.
-    var isDark: Bool {
-        let appearance = NSApp?.effectiveAppearance ?? NSAppearance.currentDrawing()
-        return appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-    }
-
+    /// Draws the saved setting. Called at launch and whenever the setting changes.
     func apply() {
-        NSApp?.appearance = current.nsAppearance
+        NSApp?.appearance = AppearanceMode.savedDefault.nsAppearance
+        read()
+        if watching == nil {
+            // With System the Mac can change it at any time.
+            watching = NSApp?.observe(\.effectiveAppearance) { _, _ in Task { @MainActor in AppearanceController.shared.read() } }
+        }
     }
 
-    /// Flip between Light and Dark for this session.
+    private func read() {
+        let dark = NSApp?.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+        if dark != isDark { isDark = dark }
+    }
+
+    /// The switch in the top bar and in the View menu (spec section 55): it sets the setting to the other one of light and
+    /// dark, so Settings always shows what the window shows.
     func toggle() {
-        sessionOverride = isDark ? .light : .dark
-        apply()
-    }
-
-    /// The saved default changed in Settings — it takes effect immediately.
-    func defaultDidChange() {
-        sessionOverride = nil
+        UserDefaults.standard.set((isDark ? AppearanceMode.light : .dark).rawValue, forKey: AppearanceMode.storageKey)
         apply()
     }
 }
