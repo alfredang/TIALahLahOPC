@@ -278,6 +278,33 @@ the workspace `memory/` folder.
   not given (`--disallowedTools`), and sends every other call to the team bridge's `approve` tool
   (`--permission-prompt-tool`), which lets reads through and asks the owner for the rest. Full-access runs skip all of this,
   as before. Test: `-seedSampleData -workforceSelfTest <file> -connectorTest YES -claudeAccountTest YES`.
+- **Each agent has its own tools, and its own account** (spec section 54, not released yet): the rules are in
+  `PlannerApp/Workforce/WorkforceOwnAccounts.swift` (`WFOwnAccounts`; `WFReadyConnector` moved there from `MacConnectors.swift`),
+  the member editor's parts in `PlannerApp/Workforce/WorkforceAccountViews.swift`, test vectors in `scripts/test-workforce.swift`.
+  `member.accounts` holds only the name. The sign-in or key is in the Keychain under `WFSecretKey.account(member, connector)`;
+  `WorkforceStore.update` removes it when the entry goes. `MacConnectors` keeps one source for each connector and account
+  (`sourceKey`), and throws `WFNeedsSignIn` when the account that is to be used has no sign-in here: the company's is never
+  used in its place. Google: `GoogleAccount.own(_:connector:)` is a second instance with the company's client, its own refresh
+  token and `login_hint`; `GoogleAccount.shared` and its Keychain keys are unchanged. Microsoft Outlook and SharePoint
+  (`WFReadyConnector.programs`, `MacProgram.signsIn`): each account has a folder in `Application Support/Planner/Accounts/<program>/<company or member id>/`
+  for `MS365_MCP_TOKEN_CACHE_PATH` and `MS365_MCP_SELECTED_ACCOUNT_PATH`, and `MS365_MCP_USE_KEYTAR=0`: with the system
+  keychain every copy of the program would read one shared sign-in. Never set `MS365_MCP_EXPECTED_USERNAME`: the program
+  then refuses to start before the first sign-in. A ready-made program is not handed to every agent by `link()`.
+  Not in this app: a browser sign-in for a remote server (a key only), and an own account for GitHub, Company systems and
+  a connector of Claude Code (`mac://claude/…`).
+- **The agent's own AI account first** (spec section 52, after 4.32): the rules are in `PlannerApp/Workforce/WorkforceAccounts.swift`
+  (`WFAccounts`: which door a connector uses, which tool names only read), with test vectors in `scripts/test-workforce.swift`.
+  `MacConnectors.account(_:for:)` decides per run: the app's own connection first (`ownConnected`: a program, the Google
+  sign-in, a stored key, a ready-made one that needs no key), else the account of the agent's plan. The engine asks it before
+  `reach` and passes entries `claude:<server>` or `chatgpt:<app id>` to the runner. The ChatGPT list comes from
+  `codex app-server` (`WFCommandLine.codexApps`, `app/list`), kept in memory; the first run that needs it waits for it.
+  Codex gets `apps._default.enabled=false` plus the given apps with `default_tools_approval_mode="writes"`: with
+  `approval_policy="never"` a read runs and a change is refused, which the step says (`Not done: Gmail, …`). So through
+  ChatGPT an agent only reads. A connector that only an account has is saved as `account:<name>` (`isAccountOnly` also
+  covers the earlier `mac://claude/<server>`). **The owner's Claude Code hooks stay on here** (the guards are hooks), unlike
+  LahLah OPC. Before this, a Codex run without full access could reach every app of the ChatGPT account; now only the given
+  ones. Live check, reads only: `-workforceSelfTest <file> -connectorTest YES -accountDoorTest YES -seedSampleData`.
+  The phone has no command line apps, so none of this runs there; it shows such a connector's card text only.
 - Blender is no longer a built-in program, and DeepWiki is in no sample or hint.
 
 ## Build / run / test

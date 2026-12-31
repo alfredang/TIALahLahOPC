@@ -28,8 +28,42 @@ final class GoogleAccount {
     @ObservationIgnored private let session = URLSession(configuration: .ephemeral)
     private var secrets: WFSecretStore { Workforce.shared.store.secrets }
 
+    /// Where this sign-in is kept: the company's, or one agent's own (spec section 54). The Google client is the company's for all.
+    @ObservationIgnored private let grantKey: String
+    /// For an agent's own: where the address it was made for is kept, and that address. Google is opened on it.
+    @ObservationIgnored private let madeForKey: String?
+    private(set) var hint = ""
+
+    init(grantKey: String = GoogleAccount.refreshKey, madeForKey: String? = nil, hint: String = "") {
+        (self.grantKey, self.madeForKey, self.hint) = (grantKey, madeForKey, hint)
+    }
+
+    private static var owned: [String: GoogleAccount] = [:]
+
+    /// One agent's own Google sign-in for a connector. The company's sign-in (`shared`) is not touched by it.
+    static func own(_ use: WFOwnAccounts.Use, connector: String) -> GoogleAccount {
+        let key = WFSecretKey.account(use.memberId, connector)
+        if let known = owned[key] {
+            if known.hint != use.name { known.hint = use.name }
+            return known
+        }
+        let made = GoogleAccount(grantKey: key, madeForKey: WFSecretKey.accountName(use.memberId, connector), hint: use.name)
+        owned[key] = made
+        return made
+    }
+
+    static func forgetOwn(memberId: String, connector: String) {
+        owned.removeValue(forKey: WFSecretKey.account(memberId, connector))?.finishSignIn()
+    }
+
     var hasClient: Bool { _ = version; return !secrets.secret(Self.clientKey).isEmpty && !secrets.secret(Self.clientSecretKey).isEmpty }
-    var isSignedIn: Bool { _ = version; return hasClient && !secrets.secret(Self.refreshKey).isEmpty }
+    var isSignedIn: Bool {
+        _ = version
+        guard hasClient, !secrets.secret(grantKey).isEmpty else { return false }
+        // An agent's own sign-in holds for the address it was made for: a changed name asks for a new one.
+        if let madeForKey { return secrets.secret(madeForKey).lowercased() == hint.lowercased() }
+        return true
+    }
 
     func setClient(id: String, secret: String) {
         secrets.setSecret(id, for: Self.clientKey)
@@ -38,7 +72,8 @@ final class GoogleAccount {
     }
 
     func setGrant(_ refresh: String) {
-        secrets.setSecret(refresh, for: Self.refreshKey)
+        secrets.setSecret(refresh, for: grantKey)
+        if let madeForKey { secrets.setSecret(refresh.isEmpty ? "" : hint, for: madeForKey) }
         access = nil
         problem = nil
         version += 1
@@ -81,6 +116,7 @@ final class GoogleAccount {
             page.queryItems = ["client_id": secrets.secret(Self.clientKey), "redirect_uri": redirect, "response_type": "code", "scope": Self.scopes.joined(separator: " "),
                                "access_type": "offline", "prompt": "consent", "state": state, "code_challenge_method": "S256",
                                "code_challenge": Data(SHA256.hash(data: Data(verifier.utf8))).urlSafe].map { URLQueryItem(name: $0.key, value: $0.value) }
+            if !hint.isEmpty { page.queryItems?.append(URLQueryItem(name: "login_hint", value: hint)) }
             NSWorkspace.shared.open(page.url!)
             giveUp = Task { [weak self] in
                 try? await Task.sleep(for: .seconds(300))
@@ -129,7 +165,7 @@ final class GoogleAccount {
         if let access, access.until > Date() { return access.token }
         if let refreshing { return try await refreshing.value }
         guard isSignedIn else { throw SignInNeeded() }
-        let task = Task { try await token(["grant_type": "refresh_token", "refresh_token": secrets.secret(Self.refreshKey)])["access_token"].stringValue ?? "" }
+        let task = Task { try await token(["grant_type": "refresh_token", "refresh_token": secrets.secret(grantKey)])["access_token"].stringValue ?? "" }
         refreshing = task
         defer { refreshing = nil }
         do { return try await task.value } catch let error as SignInNeeded {
@@ -191,6 +227,10 @@ private extension Data {
 final class GoogleTools: MacToolSource {
     private var helper: LineProcess?
     private let requests = LineRequests()
+    /// The company's sign-in, or one agent's own.
+    private let account: GoogleAccount
+
+    init(account: GoogleAccount = .shared) { self.account = account }
 
     private func running() throws -> LineProcess {
         if let helper, helper.isRunning { return helper }
@@ -212,7 +252,7 @@ final class GoogleTools: MacToolSource {
     private func take(_ message: JSONValue) {
         if let number = message["http"].intValue {
             Task { [weak self] in
-                var answer = await GoogleAccount.shared.perform(message)
+                var answer = await self?.account.perform(message) ?? ["problem": "The Google Workspace tools stopped. Try again."]
                 answer["http"] = .number(Double(number))
                 self?.helper?.send(.object(answer))
             }
@@ -227,7 +267,7 @@ final class GoogleTools: MacToolSource {
     }
 
     func tools() async throws -> [MacTool] {
-        guard GoogleAccount.shared.isSignedIn else { throw WFRunError.message("Sign in with Google on the Connectors page first.") }
+        guard account.isSignedIn else { throw WFRunError.message("Sign in with Google on the Connectors page first.") }
         return (try await ask(["op": "list"], seconds: 30)["tools"].arrayValue ?? []).map {
             MacTool(name: $0["name"].stringValue ?? "", description: $0["description"].stringValue ?? "", schema: $0["schema"], readOnly: $0["readOnly"].boolValue == true)
         }

@@ -70,6 +70,10 @@ enum WFSecretKey {
     static func provider(_ provider: WFProvider) -> String { "provider.\(provider.rawValue)" }
     static func connector(_ id: String) -> String { "connector.\(id)" }
     static func webhook(_ id: String) -> String { "webhook.\(id)" }
+    /// The sign-in or key of one agent's own account for one connector (spec section 54).
+    static func account(_ memberId: String, _ connectorId: String) -> String { "account.\(memberId).\(connectorId)" }
+    /// The name that sign-in was made for, where the app itself holds the sign-in (Google).
+    static func accountName(_ memberId: String, _ connectorId: String) -> String { "account.\(memberId).\(connectorId).for" }
 }
 
 /// The shared copy of the team that Apple devices keep in iCloud. Behind a protocol for tests.
@@ -356,12 +360,28 @@ final class WorkforceStore {
         change(&next)
         next.keepPersonOnTop()
         next.trimCards()
+        next.tidyAccounts()
         guard next != doc || meta else { return }
         if meta { metaAt = Date() }
         let before = doc
         doc = next
+        // An account that went takes its sign-in or key on this device with it (spec section 54).
+        for gone in before.ownAccountKeys.subtracting(next.ownAccountKeys) {
+            let ids = gone.split(separator: "|", maxSplits: 1).map(String.init)
+            if ids.count == 2 { forgetAccount(memberId: ids[0], connectorId: ids[1]) }
+        }
         rememberSchedules(after: before)
         persist()
+    }
+
+    /// Hears of every sign-in of an agent's own that was removed, to clear what is kept outside the secrets (a folder).
+    var onAccountForgotten: ((_ memberId: String, _ connectorId: String) -> Void)?
+
+    /// Removes the sign-in or key of an agent's own account from this device. The name in the team file is not touched.
+    func forgetAccount(memberId: String, connectorId: String) {
+        secrets.setSecret("", for: WFSecretKey.account(memberId, connectorId))
+        secrets.setSecret("", for: WFSecretKey.accountName(memberId, connectorId))
+        onAccountForgotten?(memberId, connectorId)
     }
 
     private func persist() {

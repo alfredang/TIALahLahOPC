@@ -26,16 +26,21 @@ protocol WFExternalRunner: AnyObject {
 @MainActor
 protocol WFLocalConnectors: AnyObject {
     /// Opens the connector for one agent's run: an address on this device and the token it asks for.
-    /// `onCall` hears of every tool that was called and what it answered.
-    func open(_ connector: WFConnector, for member: String, onCall: @escaping @MainActor (WFToolCall, WFToolResult) -> Void) async throws -> (url: String, token: String)
+    /// `onCall` hears of every tool that was called and what it answered. `own` is the agent's own account for
+    /// the connector (spec section 54): that account and no other, or `WFNeedsSignIn` when its sign-in is not here.
+    func open(_ connector: WFConnector, for member: String, own: WFOwnAccounts.Use?, onCall: @escaping @MainActor (WFToolCall, WFToolResult) -> Void) async throws -> (url: String, token: String)
     /// Ends it. A question to the owner that the run left open goes with it.
     func close(_ token: String)
     /// A remote connector whose calls this device carries itself, so that it can ask the owner before a change.
     func proxies(_ connector: WFConnector) -> Bool
+    /// The connectors of the member's own AI account that stand in for this one in a run on that subscription
+    /// (spec section 52). Nil is the app's own way. No entries: it cannot be used, and `problem` says why.
+    func account(_ connector: WFConnector, for member: WFMember) async -> (entries: [WFConnector], problem: String)?
 }
 
 extension WFLocalConnectors {
     func proxies(_ connector: WFConnector) -> Bool { false }
+    func account(_ connector: WFConnector, for member: WFMember) async -> (entries: [WFConnector], problem: String)? { nil }
 }
 
 enum WFWebhookSigner {
@@ -52,6 +57,8 @@ final class WFRunContext {
     var runCount = 1
     var connectors: [String: (client: WFMCPClient, tools: [WFMCPTool])] = [:]
     var connectorErrors: [String: String] = [:]
+    /// The connections that only lack a sign-in (spec section 54).
+    var connectorSignIns: Set<String> = []
     /// The CEO's own words started this. Only then can an agent save a standing instruction.
     var fromOwner = false
     /// The whole request, for the agents who are handed a part of it.
@@ -379,6 +386,9 @@ final class WorkforceEngine {
             parts.append("## Skills you learned\nWays of working from earlier tasks. When one fits the task, open it with skill_read before you start.\n"
                 + learned.map { "- \($0.name): \($0.description)" }.joined(separator: "\n"))
         }
+        // The accounts of its own (spec section 54), before the part about the CEO.
+        let accounts = WFOwnAccounts.prompt(member, connectors: doc.connectors)
+        if !accounts.isEmpty { parts.append(accounts) }
         parts.append(WorkforceEngine.ceoText(doc))
         if !doc.ontology.isEmpty {
             parts.append("## Company ontology\nThe company in pages. Open one with ontology_read, or look through all of them with ontology_search, when the task touches it.\n"
@@ -603,18 +613,23 @@ final class WorkforceEngine {
         var used = taken
         for connector in member.connectorIds.compactMap({ id in doc.connectors.first { $0.id == id && $0.enabled } }) {
             // A local one is opened for this run only, so its questions carry this agent's name.
-            let key = connector.isLocal || localConnectors?.proxies(connector) == true ? "\(connector.id)|\(runID)" : connector.id
+            // An account of the agent's own has a connection of its own: two agents never share one.
+            let key = connector.isLocal || localConnectors?.proxies(connector) == true ? "\(connector.id)|\(runID)"
+                : WFOwnAccounts.connection(connector.id, own: WFOwnAccounts.use(member, connector))
             if context.connectors[key] == nil, context.connectorErrors[key] == nil {
                 do {
                     let reached = try await reach(connector)
                     let client = try WFMCPClient.make(connector: reached.connector, token: reached.token, http: http)
                     context.connectors[key] = (client, try await client.listTools())
+                } catch let error as WFNeedsSignIn {
+                    context.connectorErrors[key] = error.detail
+                    context.connectorSignIns.insert(key)
                 } catch {
                     context.connectorErrors[key] = WorkforceEngine.text(of: error)
                 }
             }
             if let problem = context.connectorErrors[key] {
-                note("Connector \(connector.name) is not available", problem)
+                note(context.connectorSignIns.contains(key) ? WFOwnAccounts.needTitle(connector.name) : "Connector \(connector.name) is not available", problem)
                 continue
             }
             for tool in context.connectors[key]?.tools ?? [] {
@@ -686,10 +701,22 @@ final class WorkforceEngine {
         defer { for token in opened { localConnectors?.close(token) } }
         /// Where a connector answers, and its token. One that runs on this device is opened first.
         func reach(_ connector: WFConnector) async throws -> (connector: WFConnector, token: String) {
-            guard connector.isLocal || localConnectors?.proxies(connector) == true else { return (connector, store.secrets.secret(WFSecretKey.connector(connector.id))) }
+            if connector.isAccountOnly {
+                throw WFRunError.message("It is a connector of your Claude or ChatGPT account, so only an agent on that subscription, on the Mac, can use it.")
+            }
+            // Its own account for this connector: that account and no other, never the company's in its place.
+            let own = WFOwnAccounts.use(member, connector)
+            guard connector.isLocal || localConnectors?.proxies(connector) == true else {
+                guard let own else { return (connector, store.secrets.secret(WFSecretKey.connector(connector.id))) }
+                let key = store.secrets.secret(WFSecretKey.account(member.id, connector.id))
+                guard !key.isEmpty else {
+                    throw WFNeedsSignIn(detail: WFOwnAccounts.needDetail(account: own.name, agent: member.displayName, connector: connector.name))
+                }
+                return (connector, key)
+            }
             guard let localConnectors else { throw WFRunError.message("\(connector.name) runs on the Mac. Start this task there.") }
             let ownLoop = externalRunners[member.runnerKind]?.canRun(member) != true
-            let door = try await localConnectors.open(connector, for: member.displayName) { call, result in
+            let door = try await localConnectors.open(connector, for: member.displayName, own: own) { call, result in
                 // On a model API the loop below notes every call itself. A review never sees what came back.
                 if !ownLoop { note(.tool, call.name, "\(call.input.text())\n→ \(result.text)") }
             }
@@ -737,12 +764,27 @@ final class WorkforceEngine {
             if let external {
                 // The subscription app talks to the connectors itself; it gets this app's own tools through a local bridge.
                 var connectors: [(connector: WFConnector, token: String)] = []
+                // The connectors the agent reaches through its own Claude or ChatGPT account, by name (spec section 52).
+                var through: [String] = []
                 for connector in connectorIds.compactMap({ id in doc.connectors.first { $0.id == id && $0.enabled } }) {
-                    do { connectors.append(try await reach(connector)) } catch {
+                    // An account of its own goes before the AI account's (spec section 54), and is never replaced by it.
+                    if WFOwnAccounts.use(member, connector) == nil, let door = await localConnectors?.account(connector, for: member) {
+                        try Task.checkCancellation()
+                        if door.entries.isEmpty { note(.note, "Connector \"\(connector.name)\" is not available", door.problem) }
+                        connectors += door.entries.map { ($0, "") }
+                        through += door.entries.map(\.name)
+                        continue
+                    }
+                    do { connectors.append(try await reach(connector)) } catch let error as WFNeedsSignIn {
+                        try Task.checkCancellation()
+                        note(.note, WFOwnAccounts.needTitle(connector.name), error.detail)
+                    } catch {
                         try Task.checkCancellation()
                         note(.note, "Connector \(connector.name) is not available", WorkforceEngine.text(of: error))
                     }
                 }
+                let told = WFAccounts.prompt(runner, names: through)
+                if !told.isEmpty { system += "\n\n" + told }
                 run.output = try await WorkforceEngine.$isReviewing.withValue(reviewing) {
                     try await external.run(member: member, system: system, input: input, tools: tools, connectors: connectors, callTool: callBuiltin) { title, detail in
                         note(.tool, title, detail)

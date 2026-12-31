@@ -490,6 +490,9 @@ struct WFMember: Hashable, Sendable, Identifiable {
     /// The group this member is shown in. Left out of the file when there is none.
     var groupId: String?
     var connectorIds: [String] = []
+    /// The agent's own account for a connector, by connector id: the name as the CEO typed it (spec section 54).
+    /// The sign-in or key is on the device, never here. Left out of the file when empty.
+    var accounts: [String: String] = [:]
     var builtinTools = WFMember.builtinToolNames
     var skillIds: [String] = []
     /// Reviews its finished work and improves its memory and skills. Only written when switched off.
@@ -525,6 +528,7 @@ struct WFMember: Hashable, Sendable, Identifiable {
         runner = reader.string("runner", "api")
         groupId = reader.optionalString("groupId").flatMap { $0.isEmpty ? nil : $0 }
         connectorIds = reader.strings("connectorIds")
+        accounts = WFOwnAccounts.kept(WFOwnAccounts.read(reader.take("accounts")), isAgent: kind == .agent, connectorIds: connectorIds)
         builtinTools = reader.strings("builtinTools")
         skillIds = reader.strings("skillIds")
         learns = reader.bool("learns", true)
@@ -556,6 +560,8 @@ struct WFMember: Hashable, Sendable, Identifiable {
         object["runner"] = .string(runner)
         if let groupId { object["groupId"] = .string(groupId) }
         object["connectorIds"] = .strings(connectorIds)
+        let own = WFOwnAccounts.kept(accounts, isAgent: isAgent, connectorIds: connectorIds)
+        if !own.isEmpty { object["accounts"] = .object(own.mapValues(JSONValue.string)) }
         object["builtinTools"] = .strings(builtinTools)
         object["skillIds"] = .strings(skillIds)
         if !learns { object["learns"] = .bool(false) }
@@ -718,7 +724,7 @@ struct WFConnector: Hashable, Sendable, Identifiable {
     static let localScheme = "mac://"
     var isLocal: Bool { url.hasPrefix(WFConnector.localScheme) }
     /// What to show as its address.
-    var place: String { isClaude ? "From your Claude account" : isLocal ? "Runs on the Mac" : url }
+    var place: String { isClaude ? "From your Claude account" : url.hasPrefix("account:") ? "From your Claude or ChatGPT account" : isLocal ? "Runs on the Mac" : url }
     /// A connector of the owner's Claude account (`mac://claude/<server>`): only an agent on the Claude plan, on the Mac, can use it.
     static let claudeScheme = "mac://claude/"
     var isClaude: Bool { url.hasPrefix(WFConnector.claudeScheme) }
@@ -1259,6 +1265,7 @@ struct WorkforceDoc: Hashable, Sendable {
         }
         members = reader.array("members").map(WFMember.init(json:))
         connectors = reader.array("connectors").map(WFConnector.init(json:))
+        tidyAccounts()
         skills = reader.array("skills").map(WFSkill.init(json:))
         cards = reader.array("cards").map(WFCard.init(json:))
         extra = reader.rest
@@ -1475,6 +1482,21 @@ struct WorkforceDoc: Hashable, Sendable {
             members[index].schedules.removeAll { $0.id == id }
             members[index].updatedAt = now
         }
+    }
+
+    /// Keeps only the accounts an agent may have (spec section 54): for a connector it has, and never for a
+    /// connector of an AI account.
+    mutating func tidyAccounts() {
+        for index in members.indices where !members[index].accounts.isEmpty {
+            var kept = WFOwnAccounts.kept(members[index].accounts, isAgent: members[index].isAgent, connectorIds: members[index].connectorIds)
+            for id in Array(kept.keys) where connectors.first(where: { $0.id == id })?.isAccountOnly == true { kept[id] = nil }
+            if kept != members[index].accounts { members[index].accounts = kept }
+        }
+    }
+
+    /// Every account of an agent's own, as `<member id>|<connector id>`.
+    var ownAccountKeys: Set<String> {
+        Set(members.flatMap { member in member.accounts.keys.map { "\(member.id)|\($0)" } })
     }
 
     /// Removes a member: its reports move up to its manager and its cards lose their assignee.

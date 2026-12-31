@@ -252,8 +252,10 @@ final class WFClaudeCodeRunner: WFExternalRunner {
              callTool: @escaping @MainActor (WFToolCall) async -> WFToolResult,
              onStep: @escaping @MainActor (_ title: String, _ detail: String) -> Void) async throws -> String {
         // Connectors of the owner's Claude account are Claude Code's own: it gets their names, not an address.
-        let account = connectors.filter { $0.connector.url.hasPrefix(MacConnectors.claudeDoor) }.map { String($0.connector.url.dropFirst(MacConnectors.claudeDoor.count)) }
-        let connectors = connectors.filter { !$0.connector.url.hasPrefix(MacConnectors.claudeDoor) }
+        let mine = connectors.filter { $0.connector.url.hasPrefix(MacConnectors.claudeDoor) }
+            .map { WFAccounts.Item(name: $0.connector.name, key: String($0.connector.url.dropFirst(MacConnectors.claudeDoor.count))) }
+        let account = mine.map(\.key)
+        let connectors = connectors.filter { !$0.connector.url.hasPrefix(MacConnectors.claudeDoor) && !$0.connector.url.hasPrefix(WFAccounts.chatGPTDoor) }
         var token = ""
         let unattended = MacJobs.access != nil, agent = member.displayName
         let session = try await bridge.open(WFToolBridge.Session(tools: tools + (account.isEmpty ? [] : [Self.approve])) { call in
@@ -295,7 +297,7 @@ final class WFClaudeCodeRunner: WFExternalRunner {
         // The account's connectors have hundreds of tools: Claude Code looks one up when it needs it, instead of reading them all first.
         if !account.isEmpty { environment["ENABLE_TOOL_SEARCH"] = "true" }
         let output = try await WFCommandLine.run("claude", arguments: arguments, input: input, environment: environment, folder: MacJobs.access?.folder) { line in
-            for step in WFClaudeCodeRunner.steps(line, besides: known) { onStep(step.title, step.detail) }
+            for step in WFClaudeCodeRunner.steps(line, besides: known, account: mine) { onStep(step.title, step.detail) }
         }
         guard let json = WFClaudeCodeRunner.result(output.stdout) else {
             let detail = output.stderr.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -322,12 +324,13 @@ final class WFClaudeCodeRunner: WFExternalRunner {
     }
 
     /// The tools of its own that Claude Code starts in one line of its output.
-    static func steps(_ line: String, besides known: [String]) -> [(title: String, detail: String)] {
+    static func steps(_ line: String, besides known: [String], account: [WFAccounts.Item] = []) -> [(title: String, detail: String)] {
         guard line.contains("tool_use"), let event = try? JSONValue.parse(Data(line.utf8)), event["type"].stringValue == "assistant" else { return [] }
         return (event["message"]["content"].arrayValue ?? []).compactMap { block in
             guard block["type"].stringValue == "tool_use", let name = block["name"].stringValue, !known.contains(where: name.hasPrefix) else { return nil }
             let input = block["input"], one = ["command", "file_path", "pattern", "url", "query", "description"].lazy.compactMap { input[$0].stringValue }.first
-            return (name.replacingOccurrences(of: "mcp__", with: "").replacingOccurrences(of: "__", with: ": "), one ?? input.text())
+            // A call through the owner's Claude account carries the connector's own name: "Gmail: list_labels".
+            return (WFAccounts.claudeTitle(name, items: account) ?? name.replacingOccurrences(of: "mcp__", with: "").replacingOccurrences(of: "__", with: ": "), one ?? input.text())
         }
     }
 }
@@ -347,13 +350,17 @@ final class WFCodexRunner: WFExternalRunner {
     struct Server { var name: String; var url: String; var tokenVariable: String? }
 
     /// The command line for one run. The task itself goes in on standard input, tokens in the environment.
-    static func arguments(system: String, model: String, servers: [Server], fullAccess: Bool) -> [String] {
+    static func arguments(system: String, model: String, servers: [Server], fullAccess: Bool, apps: [String] = []) -> [String] {
         var arguments = ["exec", "--json", "--ephemeral", "--skip-git-repo-check"]
         if fullAccess {
             arguments += ["-s", "danger-full-access"]
+            // The owner's own Codex settings decide the rest; the apps this agent was given are switched on in any case.
+            if !apps.isEmpty { arguments += WFAccounts.codexArguments(apps: apps).dropFirst(2) }
         } else {
             // Read-only, and without the owner's own Codex plugins (some can click and type on this Mac).
             arguments += ["--ignore-user-config", "-s", "read-only"]
+            // Of the ChatGPT account's apps, only the ones this agent was given, and only to read (spec section 52).
+            arguments += WFAccounts.codexArguments(apps: apps)
         }
         arguments += ["-m", model.isEmpty ? TerminalAgent.codexRunnerModel : model]
         arguments += ["-c", #"approval_policy="never""#, "-c", "developer_instructions=\(toml(system))"]
@@ -417,11 +424,10 @@ final class WFCodexRunner: WFExternalRunner {
              connectors: [(connector: WFConnector, token: String)],
              callTool: @escaping @MainActor (WFToolCall) async -> WFToolResult,
              onStep: @escaping @MainActor (_ title: String, _ detail: String) -> Void) async throws -> String {
-        // A connector of the owner's Claude account is Claude Code's own; Codex cannot reach it.
-        for entry in connectors where entry.connector.url.hasPrefix(MacConnectors.claudeDoor) {
-            onStep("Connector \(entry.connector.name) is not available", "It comes from your Claude account, so it works for agents on the Claude plan only.")
-        }
-        let connectors = connectors.filter { !$0.connector.url.hasPrefix(MacConnectors.claudeDoor) }
+        // The connectors of the owner's ChatGPT account are Codex's own apps: it gets their ids, not an address.
+        let mine = connectors.filter { $0.connector.url.hasPrefix(WFAccounts.chatGPTDoor) }
+            .map { WFAccounts.Item(name: $0.connector.name, key: String($0.connector.url.dropFirst(WFAccounts.chatGPTDoor.count))) }
+        let connectors = connectors.filter { !$0.connector.url.hasPrefix(MacConnectors.claudeDoor) && !$0.connector.url.hasPrefix(WFAccounts.chatGPTDoor) }
         let session = try await bridge.open(WFToolBridge.Session(tools: tools, call: callTool))
         defer { bridge.close(session.token) }
 
@@ -435,9 +441,9 @@ final class WFCodexRunner: WFExternalRunner {
         }
         let prompt = system + "\n\nYour team tools are the ones on the MCP server named \"team\" (for example board_list)."
         let arguments = WFCodexRunner.arguments(system: prompt, model: member.model.provider == "openai" ? member.model.model : "",
-                                                servers: servers, fullAccess: WFCommandLine.fullAccess(store))
+                                                servers: servers, fullAccess: WFCommandLine.fullAccess(store), apps: mine.map(\.key))
         let output = try await WFCommandLine.run("codex", arguments: arguments, input: input, environment: environment, folder: MacJobs.access?.folder) { line in
-            if let step = WFCodexRunner.step(line) { onStep(step.title, step.detail) }
+            if let step = WFCodexRunner.step(line) ?? WFAccounts.codexStep(line, items: mine, app: "TIA LahLah OPC") { onStep(step.title, step.detail) }
         }
         let answer = WFCodexRunner.answer(String(decoding: output.stdout, as: UTF8.self))
         if let error = answer.error { throw WFRunError.message("Codex: \(error.prefix(500))") }
@@ -490,6 +496,60 @@ enum WFCommandLine {
                     } else {
                         continuation.resume(returning: (out, String(decoding: errors, as: UTF8.self), process.terminationStatus))
                     }
+                }
+            }
+        } onCancel: {
+            if process.isRunning { process.terminate() }
+        }
+    }
+
+    /// Codex's own list of the ChatGPT account's apps, asked over its app server (`app/list`, page by page).
+    /// Only ids, names and the two switches are used. Nil when Codex is missing, signed out or too slow.
+    static func codexApps(seconds: Double = 60) async -> [JSONValue]? {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/bin/zsh")
+        process.arguments = ["-l", "-c", #"exec "$@""#, "zsh", "codex", "app-server"]
+        process.environment = TerminalAgent.environment()
+        process.currentDirectoryURL = FileManager.default.temporaryDirectory
+        let stdin = Pipe(), stdout = Pipe()
+        process.standardInput = stdin
+        process.standardOutput = stdout
+        process.standardError = FileHandle.nullDevice
+        do { try process.run() } catch { return nil }
+        let limit = DispatchWorkItem { if process.isRunning { process.terminate() } }
+        DispatchQueue.global().asyncAfter(deadline: .now() + seconds, execute: limit)
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { (continuation: CheckedContinuation<[JSONValue]?, Never>) in
+                DispatchQueue.global().async {
+                    func send(_ message: JSONValue) { try? stdin.fileHandleForWriting.write(contentsOf: message.data() + Data("\n".utf8)) }
+                    var apps: [JSONValue] = [], rest = Data(), page = 0, done = false, answered = false
+                    send(["id": 1, "method": "initialize", "params": ["clientInfo": ["name": "tia-lahlah-opc", "title": "TIA LahLah OPC", "version": "1"]]])
+                    while !done {
+                        let piece = stdout.fileHandleForReading.availableData
+                        if piece.isEmpty || rest.count > 8_000_000 { break }
+                        rest.append(piece)
+                        while !done, let end = rest.firstIndex(of: UInt8(ascii: "\n")) {
+                            let line = Data(rest[..<end])
+                            rest = Data(rest[rest.index(after: end)...])
+                            guard let message = try? JSONValue.parse(line), let id = message["id"].intValue else { continue }
+                            if id == 1 {
+                                if message["error"].objectValue != nil { done = true; break }
+                                send(["method": "initialized"])
+                                send(["id": 2, "method": "app/list", "params": ["limit": 500]])
+                            } else if id == 2 + page {
+                                guard let data = message["result"]["data"].arrayValue else { done = true; break }
+                                apps += data
+                                answered = true
+                                page += 1
+                                guard let next = message["result"]["nextCursor"].stringValue, !next.isEmpty, page < 30 else { done = true; break }
+                                send(["id": .number(Double(2 + page)), "method": "app/list", "params": ["limit": 500, "cursor": .string(next)]])
+                            }
+                        }
+                    }
+                    limit.cancel()
+                    try? stdin.fileHandleForWriting.close()
+                    if process.isRunning { process.terminate() }
+                    continuation.resume(returning: answered ? apps : nil)
                 }
             }
         } onCancel: {
