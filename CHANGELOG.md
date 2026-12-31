@@ -2,15 +2,10 @@
 
 ## [4.6] — 2027-01-01
 
-iPhone and iPad.
+iPhone and iPad. Includes 4.5, which 4.6 replaced before its review.
 
 - **MiniMax** is a new provider: connect it with your own API key or the Subscription Key of an M Plan, and choose MiniMax-M4,
   M4 Highspeed or M3.1 Flash for an agent
-
-## [4.5] — 2027-01-01
-
-iPhone and iPad.
-
 - **An agent's page in five groups**: Who am I, How I think, My capabilities, My channels and My routines
 - **Conversational style**: choose how an agent talks, from concise or technical to teacher, Shakespeare or noir
 - **Tokens used**: a chart of tokens per day for one agent or all of them, and the share of each agent
