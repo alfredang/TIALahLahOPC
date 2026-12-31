@@ -796,6 +796,11 @@ struct WFConnector: Hashable, Sendable, Identifiable {
     }
 }
 
+/// A file that came with a skill from skills.sh, as text.
+struct WFSkillFile: Hashable, Sendable {
+    var path: String, text: String
+}
+
 struct WFSkill: Hashable, Sendable, Identifiable {
     var id = UUID().uuidString.lowercased()
     var name = ""
@@ -810,6 +815,18 @@ struct WFSkill: Hashable, Sendable, Identifiable {
     var source = ""
     var updatedAt = Date()
     var extra: [String: JSONValue] = [:]
+
+    /// The text files that came with it from skills.sh (spec section 59): a reference, a template. Never run. They are
+    /// kept in the team file as `files`, as LahLah OPC for Windows and Mac keeps them.
+    var files: [WFSkillFile] {
+        get {
+            Array((extra["files"]?.arrayValue ?? []).compactMap { one -> WFSkillFile? in
+                guard let path = one["path"].stringValue, !path.isEmpty, let text = one["text"].stringValue else { return nil }
+                return WFSkillFile(path: path, text: text)
+            }.prefix(40))
+        }
+        set { extra["files"] = newValue.isEmpty ? nil : .array(newValue.map { ["path": .string($0.path), "text": .string($0.text)] }) }
+    }
 
     /// With more skills than this, an agent sees their names and opens the one it needs.
     static let inPromptLimit = 5

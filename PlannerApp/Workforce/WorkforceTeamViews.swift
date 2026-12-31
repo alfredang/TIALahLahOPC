@@ -383,6 +383,8 @@ struct WFMemberEditor: View {
     @State private var addingTool: WFConnector?
     @State private var addedTool: String?
     @State private var group = UserDefaults.standard.string(forKey: "debugAgentGroup").flatMap(WFAgentGroup.init) ?? .who
+    @State private var exportingMemory = false
+    @State private var importingMemory = false
     @State private var knowledgeNote = ""
     /// The memory as it was when this editor opened, so a save keeps what an agent added since.
     @State private var openedMemory: [WFMemoryNote]?
@@ -655,16 +657,6 @@ struct WFMemberEditor: View {
         }
     }
 
-    /// Adds what a memory.md holds that the memory has not (spec section 48). Each entry is the CEO's own.
-    private func importMemory() {
-        guard let read = importText(limit: WFMemoryNote.fileLimit, limitSaid: "That file is over 200 KB.") else { return }
-        guard let text = read.text else { memoryNote = read.note; return }
-        let plan = WFMemoryNote.plan(member.memory, adding: WFMemoryNote.entries(in: text))
-        var added = 0
-        for entry in plan.add where member.remember(entry.text, kind: entry.part.kind, why: entry.why, section: entry.part.section) { added += 1 }
-        memoryNote = WFMemoryNote.importSaid(added: added, there: plan.there, full: plan.full + plan.add.count - added)
-    }
-
     private func importSoul() {
         guard let read = importText() else { return }
         if let text = read.text { member.soul = String(text.prefix(WFMember.soulLimit)) }
@@ -711,20 +703,38 @@ struct WFMemberEditor: View {
                         Button("Clear \(member.memory.count) note\(member.memory.count == 1 ? "" : "s")", role: .destructive) { member.memory = [] }
                     } message: { Text("The notes are removed when you save. This cannot be undone.") }
             }
-            if member.isAgent { Toggle("Learns from its work", isOn: $member.learns).accessibilityIdentifier("workforce.member.learns") }
-            #if os(macOS)
-            HStack {
-                Button("Export memory.md…") {
-                    memoryNote = exportText(WFMemoryNote.markdown(member.memory, name: member.displayName), named: "memory")
+            // The memory as a file (spec section 48): memory.md with its four parts.
+            if member.isAgent {
+                HStack {
+                    Button(WFMemoryFile.importButton) { importingMemory = true }
+                        .fileImporter(isPresented: $importingMemory, allowedContentTypes: WFMemoryDocument.readableContentTypes) { importMemory($0) }
+                        .accessibilityIdentifier("workforce.member.memory.import")
+                    Button(WFMemoryFile.exportButton) { exportingMemory = true }
+                        .disabled(member.memory.isEmpty)
+                        .fileExporter(isPresented: $exportingMemory, document: WFMemoryDocument(text: WFMemoryFile.text(name: member.name, notes: member.memory)),
+                                      contentType: WFMemoryDocument.markdown, defaultFilename: WFMemoryFile.fileName(member.displayName)) { result in
+                            if case .success(let url) = result { memoryNote = "Saved \(url.lastPathComponent)." } else if case .failure = result { memoryNote = "Could not save the file." }
+                        }
+                        .accessibilityIdentifier("workforce.member.memory.export")
                 }
-                .disabled(member.memory.isEmpty)
-                Button("Import memory.md…") { importMemory() }
+                .buttonStyle(.borderless)
                 if !memoryNote.isEmpty { Text(memoryNote).font(.ll(.caption)).foregroundStyle(Theme.secondaryText) }
             }
-            #endif
+            if member.isAgent { Toggle("Learns from its work", isOn: $member.learns).accessibilityIdentifier("workforce.member.learns") }
         } header: { Text("Agent memory") } footer: {
             Text("Read at the start of every task. Instructions are what you told this agent to do from now on: here, or in a message such as “From now on, …”. They are never dropped. Facts, preferences and commitments are notes: up to \(WFMember.memoryLimit) entries in all, the oldest notes go first. It also keeps a searchable diary of its tasks on this device.")
         }
+    }
+
+    /// Adds the entries of a memory.md that are not there yet; they are kept when the editor is saved.
+    private func importMemory(_ result: Result<URL, Error>) {
+        guard case .success(let url) = result else { return }
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        let size = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+        guard size <= WFMemoryFile.max else { memoryNote = WFMemoryFile.tooLarge; return }
+        guard let data = try? Data(contentsOf: url), data.count <= WFMemoryFile.max, let text = String(data: data, encoding: .utf8) else { memoryNote = "That file could not be read as text."; return }
+        memoryNote = member.importMemory(text)
     }
 
     private var instructions: some View {
@@ -1277,4 +1287,15 @@ struct WFWebhookEditor: View {
         }
         .wfSheetSize(width: 480, height: 520)
     }
+}
+
+/// A memory.md as it is exported and imported (spec section 48).
+struct WFMemoryDocument: FileDocument {
+    static let markdown = UTType(filenameExtension: "md", conformingTo: .plainText) ?? .plainText
+    static let readableContentTypes: [UTType] = [markdown, .plainText]
+    var text = ""
+
+    init(text: String) { self.text = text }
+    init(configuration: ReadConfiguration) throws { text = String(decoding: configuration.file.regularFileContents ?? Data(), as: UTF8.self) }
+    func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper { FileWrapper(regularFileWithContents: Data(text.utf8)) }
 }

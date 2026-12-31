@@ -28,6 +28,8 @@ enum WFReadable {
         private let bytes: [UInt8]
         private var entries: [String: Entry] = [:]
         var names: [String] { Array(entries.keys) }
+        /// How long a file says it is when unpacked; nil when it is not there.
+        func size(_ name: String) -> Int? { entries[name]?.size }
 
         init(_ data: Data) throws {
             bytes = [UInt8](data)

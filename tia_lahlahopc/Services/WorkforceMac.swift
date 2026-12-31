@@ -549,6 +549,37 @@ final class WorkforceMacSupport {
         workforce.engine.externalRunners = [.claudeCode: WFClaudeCodeRunner(store: workforce.store), .codex: WFCodexRunner(store: workforce.store)]
         workforce.engine.localConnectors = MacConnectors.shared
         workforce.localFacts = MacAgentFacts.shared
+        // Skills from skills.sh (spec section 59): fetched as a zip from GitHub, added only after the CEO's yes.
+        workforce.engine.skillFinder = { try await WFSkillFetcher.find($0) }
+        /// A question that is asked each time, with its own two buttons and no "always".
+        @MainActor func asked(_ ask: OwnerAsk, _ session: String) async -> WFReplaceAnswer {
+            OwnerAsks.shared.begin(session)
+            defer { OwnerAsks.shared.end(session) }
+            let answer = await withTaskCancellationHandler { await OwnerAsks.shared.put(ask, from: session) } onCancel: { Task { @MainActor in OwnerAsks.shared.end(session) } }
+            return switch answer {
+            case .once, .always: .yes
+            case .no: .no
+            case .late: .late
+            case .stopped: .stopped
+            }
+        }
+        workforce.engine.skillAsk = { agent, skill, from, run in
+            await asked(OwnerAsk(agent: agent, connector: "Skills", message: WFSkillShop.askText(agent),
+                                 details: [.init(name: "What it is for", value: skill.description.isEmpty ? "The skill gives no description." : skill.description), .init(name: "Where it comes from", value: from)]
+                                    + (skill.files.isEmpty ? [] : [.init(name: "Its files, as text", value: skill.files.map(\.path).joined(separator: "\n"))]),
+                                 canRemember: false, title: WFSkillShop.question(agent, skill.name), yes: WFSkillShop.addSkill, no: WFSkillShop.no), "skill-" + run)
+        }
+        // A page on the web in the CEO's browser (spec section 58): https only, and asked each time.
+        workforce.engine.pageAsk = { agent, url, host, run in
+            await asked(OwnerAsk(agent: agent, connector: "The browser", message: WFOutputs.pageAskText, details: [.init(name: WFOutputs.pageDetail, value: String(url.prefix(1_000)))],
+                                 canRemember: false, title: WFOutputs.pageQuestion(agent, host), yes: WFOutputs.openPage, no: WFOutputs.pageNo), "page-" + run)
+        }
+        workforce.engine.openLink = { link in
+            // A run on sample data stays out of sight.
+            guard !HermesBridge.isSampleRun else { return true }
+            guard let url = URL(string: link), url.scheme == "https" else { return false }
+            return NSWorkspace.shared.open(url)
+        }
         MacConnectors.shared.start()
         AgentChannels.shared.start()
         let tell = Workforce.shared.engine.onFinished

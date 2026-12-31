@@ -12,6 +12,10 @@ struct OwnerAsk: Identifiable, Equatable {
     var details: [Detail]
     /// Whether "until TIA LahLah OPC quits" may be offered. Never for email, files and calendars.
     var canRemember: Bool
+    /// The heading and the two buttons, when the question is not "may this be done once" (adding a skill, spec section 59).
+    var title: String?
+    var yes = "Allow once"
+    var no = "Don’t allow"
 
     struct Detail: Equatable { var name: String; var value: String }
     enum Answer { case no, once, always, late, stopped }

@@ -44,7 +44,7 @@ struct OwnerAskView: View {
                 HStack(spacing: 10) {
                     LLDisc(icon: "bot")
                     VStack(alignment: .leading, spacing: 1) {
-                        Text("\(ask.agent) is asking you").font(.ll(size: 16, weight: .bold)).foregroundStyle(LL.ink)
+                        Text(ask.title ?? "\(ask.agent) is asking you").font(.ll(size: 16, weight: .bold)).foregroundStyle(LL.ink)
                         Text(ask.connector + (queue.asks.count > 1 ? " · \(queue.asks.count - 1) more waiting" : "")).font(.ll(size: 12)).foregroundStyle(LL.muted)
                     }
                 }
@@ -63,10 +63,10 @@ struct OwnerAskView: View {
                 }
                 .llRows()
                 HStack(spacing: 8) {
-                    Button("Don’t allow") { queue.reply(ask.id, .no) }.llButton()
+                    Button(ask.no) { queue.reply(ask.id, .no) }.llButton()
                     Spacer()
                     if ask.canRemember { Button("Allow until I quit") { queue.reply(ask.id, .always) }.llButton().disabled(readable != ask.id) }
-                    Button("Allow once") { queue.reply(ask.id, .once) }.llButton(prominent: true).disabled(readable != ask.id)
+                    Button(ask.yes) { queue.reply(ask.id, .once) }.llButton(prominent: true).disabled(readable != ask.id)
                 }
             }
             .padding(20)

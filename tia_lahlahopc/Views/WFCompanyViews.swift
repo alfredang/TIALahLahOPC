@@ -550,12 +550,14 @@ struct WFSkillsView: View {
     @State private var editing: WFSkill?
     @State private var deleting: WFSkill?
     @State private var browsing = false
+    @State private var shopping = false
 
     var body: some View {
         let doc = workforce.store.doc
         WFPage(intro: "A skill is a set of instructions for a kind of task. Write one once and give it to any number of agents. Agents also write their own, when they work out a way of doing something that will be needed again.", add: "Add skill", id: "workforce.addSkill", action: { editing = WFSkill() }) {
             HStack(spacing: 8) {
                 Button("Add from library…") { browsing = true }.llButton().accessibilityIdentifier("workforce.skillLibrary")
+                Button(WFSkillShop.button) { shopping = true }.llButton().accessibilityIdentifier("workforce.skillShop")
                 Button("Import a skill folder…") { SkillLibrary.importFolder(into: workforce.store) }.llButton()
                 Text("\(SkillLibrary.entries().count) in the library on this Mac").font(.ll(.footnote)).foregroundStyle(LL.muted)
             }
@@ -601,6 +603,7 @@ struct WFSkillsView: View {
             }
         }
         .sheet(isPresented: $browsing) { SkillLibraryView().environment(workforce) }
+        .sheet(isPresented: $shopping) { WFSkillShopSheet().environment(workforce) }
         .sheet(item: $editing) { WFSkillEditor(skill: $0) }
         .confirmationDialog("Delete \(deleting?.name ?? "this skill")?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), titleVisibility: .visible) {
             Button("Delete skill", role: .destructive) {
