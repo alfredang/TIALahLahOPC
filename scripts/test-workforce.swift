@@ -1,7 +1,7 @@
 // Tests for the Workforce engine (docs/WORKFORCE-SPEC.md, section 10): schedules, the org chart,
 // the team file, iCloud merge, the model wire formats, the MCP client and the agent run loop,
 // against a scripted network. Nothing here calls a real provider.
-// Run: xcrun swiftc -D DEBUG -parse-as-library PlannerApp/Workforce/Workforce{JSON,Models,Schedule,Providers,MCP,Store,Engine,Roster,Live,Flow,Samples,Teams,Goals,Assistant,Files,Readable}.swift scripts/test-workforce.swift -o /tmp/lahlah-workforce-tests && /tmp/lahlah-workforce-tests   (prints "OK: N checks passed")
+// Run: xcrun swiftc -D DEBUG -parse-as-library PlannerApp/Workforce/Workforce{JSON,Models,Schedule,Providers,MCP,Store,Engine,Roster,Live,Flow,Samples,Teams,Goals,Assistant,Files,Readable,Outputs,Slides,SkillShop,MemoryFile}.swift scripts/test-workforce.swift -o /tmp/lahlah-workforce-tests && /tmp/lahlah-workforce-tests   (prints "OK: N checks passed")
 import Foundation
 
 /// A network that answers from a script and remembers what it was sent.
@@ -1523,6 +1523,10 @@ struct WorkforceTests {
         chartDrops()
         cardDrops()
         do { try await testChatFiles() } catch { check(false, "files: \(error)") }
+        do { try await testOutputs() } catch { check(false, "outputs: \(error)") }
+        do { try await testSkillShop() } catch { check(false, "skills.sh: \(error)") }
+        testMemoryFile()
+        await testGroupChat()
         print(failures == 0 ? "OK: \(checks) checks passed" : "\(failures) of \(checks) checks FAILED")
         exit(failures == 0 ? 0 : 1)
     }
@@ -2635,6 +2639,22 @@ struct WorkforceTests {
         }
         func ask(agent: String, name: String, text: String, run: String) async -> WFReplaceAnswer { asked.append("\(agent): \(name)"); return answer }
         func ended(run: String) { endedRuns += 1 }
+        // Spec section 58.
+        var makes: [WFOutputs.Kind] = [], opens = false, made: [WFOutputs.Output] = [], opened: [String] = [], making: [String] = []
+        func make(_ path: String, _ what: WFOutputs.Output, replace: @MainActor (String) async -> WFReplaceAnswer) async throws -> WFWritten {
+            if path.hasPrefix("old") {
+                let said = await replace("kopi-kaki/\(path)")
+                guard said == .yes else { return .refused(said) }
+            }
+            made.append(what)
+            return .saved(name: "kopi-kaki/\(path)", text: "Saved kopi-kaki/\(path) (\(WFOutputs.about(what).said), 48 KB).")
+        }
+        func ask(agent: String, name: String, making about: String, run: String) async -> WFReplaceAnswer { making.append("\(name): \(about)"); return answer }
+        func open(_ path: String) async throws -> String {
+            if path.hasSuffix(".sh") { throw WFFileProblem(WFOutputs.notOpened) }
+            opened.append(path)
+            return "kopi-kaki/\(path)"
+        }
     }
 
     @MainActor
@@ -2727,5 +2747,376 @@ struct WorkforceTests {
         http.handler = { _, _ in FakeHTTP.Answer(body: #"{"content":[{"type":"text","text":"ok"}],"stop_reason":"end_turn"}"#) }
         _ = try await claude.next()
         equal(http.body(0)["messages"].arrayValue?.last?["content"].arrayValue?.first?["content"].arrayValue?.last?["source"]["data"].stringValue, "QUJD", "files: Claude gets the picture in the tool's result")
+    }
+
+    // MARK: Slides, pictures and videos an agent makes (spec section 58)
+
+    @MainActor
+    static func testOutputs() async throws {
+        func said(_ work: () throws -> Any) -> String { do { _ = try work(); return "ok" } catch { return WorkforceEngine.text(of: error) } }
+        // Names.
+        for (kind, name, good) in [(WFOutputs.Kind.slides, "deck.PPTX", true), (.slides, "deck.ppt", false), (.slides, "deck", false), (.slides, "deck.pptx.txt", false), (.picture, "post.png", true),
+                                   (.picture, "post.jpg", false), (.video, "launch.mp4", true), (.video, "launch.mov", false)] {
+            equal(said { try WFOutputs.checkName(kind, name) } == "ok", good, "58: \(name) as a \(kind.what)'s name")
+        }
+        equal(said { try WFOutputs.checkName(.slides, "deck") }, "Give the deck a name that ends in .pptx, such as outputs/deck/kopi-kaki.pptx.", "58: a deck's name")
+        equal(said { try WFOutputs.checkName(.picture, "post.jpg") }, "Give the picture a name that ends in .png, such as outputs/social/post.png.", "58: a picture's name")
+        equal(said { try WFOutputs.checkName(.video, "launch.mov") }, "Give the video a name that ends in .mp4, such as outputs/video/launch.mp4.", "58: a video's name")
+
+        // A deck.
+        let two: JSONValue = ["title": "Kopi Kaki", "slides": [["title": "Why now", "bullets": ["Pre-orders", "", "A code"], "notes": "Say the dates."], ["title": "Ask", "text": "Fund it."]]]
+        let deck = try WFOutputs.readDeck(two)
+        check(deck.slides.count == 2 && deck.theme == .ember && deck.slides[0].bullets == ["Pre-orders", "A code"], "58: a deck is read, ember when no theme is named")
+        equal(WFOutputs.about(.slides(deck)).ask, "A deck of 3 slides: Kopi Kaki", "58: what the CEO is shown of a deck")
+        equal(WFOutputs.about(.slides(deck)).said, "3 slides", "58: the title slide is counted")
+        equal(try WFOutputs.readDeck(["title": "Kopi & <Kaki>\u{0B}", "slides": [["title": "a"]]]).title, "Kopi & <Kaki>", "58: a character a file cannot hold is taken out")
+        func deckProblem(_ change: (inout JSONValue) -> Void) -> String { var input = two; change(&input); return said { try WFOutputs.readDeck(input) } }
+        equal(deckProblem { $0["title"] = " " }, "A deck needs a title.", "58: no title")
+        equal(deckProblem { $0["slides"] = [] }, "A deck needs at least one slide.", "58: no slide")
+        equal(deckProblem { $0["slides"] = .array(Array(repeating: ["title": "a"], count: 52)) }, "A deck has at most 40 slides: this one has 52. Make two decks.", "58: too many slides")
+        equal(deckProblem { $0["slides"] = [["title": "a"], ["title": "b"], ["text": "c"]] }, "Slide 3 needs a title.", "58: a slide without a title")
+        equal(deckProblem { $0["slides"] = [["title": "a"], ["title": "b"], ["title": "c", "bullets": .strings((1...11).map(String.init))]] }, "Slide 3 has 11 bullets. At most 8 fit: make two slides of it.", "58: too many bullets")
+        equal(deckProblem { $0["theme"] = "neon" }, "The theme is ember, dark or light.", "58: an unknown theme")
+        equal(deckProblem { $0["theme"] = " Dark " }, "ok", "58: a theme without case")
+
+        // Sizes.
+        let plain = try WFOutputs.readPage(["html": "<p>Hi</p>"]), film = try WFOutputs.readFilm(["scenes": [["html": "<p>a</p>", "seconds": 2], ["html": "<p>b</p>", "seconds": 3]]])
+        check(plain.width == 1080 && plain.height == 1080 && film.width == 1080 && film.height == 1920, "58: the usual sizes")
+        for side in [199, 2161] { equal(said { try WFOutputs.readPage(["html": "x", "width": .number(Double(side))]) }, "The width and the height are from 200 to 2160 pixels.", "58: a side of \(side)") }
+        equal(try WFOutputs.readPage(["html": "x", "width": "640", "height": 200]).width, 640, "58: a size as text")
+        let odd = try WFOutputs.readFilm(["scenes": [["html": "x", "seconds": .number(2.04)]], "width": 1081, "height": 1921])
+        check(odd.width == 1080 && odd.height == 1920 && odd.scenes[0].seconds == 2, "58: an odd side is made even, and tenths count")
+        equal(said { try WFOutputs.readPage(["html": " "]) }, "Give the page as html.", "58: no html")
+        equal(said { try WFOutputs.readPage(["html": .string(String(repeating: "x", count: 500_001))]) }, "The page is too long: at most 500,000 characters.", "58: a page too long")
+        equal(said { try WFOutputs.readFilm(["scenes": []]) }, "A video needs at least one scene.", "58: no scene")
+        equal(said { try WFOutputs.readFilm(["scenes": .array(Array(repeating: ["html": "x", "seconds": 1], count: 24))]) }, "A video has at most 20 scenes: this one has 24.", "58: too many scenes")
+        equal(said { try WFOutputs.readFilm(["scenes": [["html": "x", "seconds": 1], ["seconds": 2]]]) }, "Scene 2 needs its html.", "58: a scene without html")
+        for seconds in [0.5, 16] { equal(said { try WFOutputs.readFilm(["scenes": [["html": "x", "seconds": 1], ["html": "y", "seconds": .number(seconds)]]]) }, "Scene 2: a scene lasts from 1 to 15 seconds.", "58: a scene of \(seconds) seconds") }
+        equal(said { try WFOutputs.readFilm(["scenes": .array(Array(repeating: ["html": "x", "seconds": 15], count: 7))]) }, "A video is at most 90 seconds long: these scenes add up to 105.", "58: 105 seconds")
+        equal(said { try WFOutputs.readFilm(["scenes": .array(Array(repeating: ["html": "x", "seconds": 15], count: 8))]) }, "A video is at most 90 seconds long: these scenes add up to 120.", "58: 120 seconds")
+        equal(WFOutputs.about(.picture(plain)).ask, "A picture of 1080 × 1080 pixels", "58: what the CEO is shown of a picture")
+        let twelve = try WFOutputs.readFilm(["scenes": [["html": "x", "seconds": 5], ["html": "y", "seconds": 7]]])
+        equal(WFOutputs.about(.video(twelve)).ask, "A video of 12 seconds, 1080 × 1920 pixels", "58: what the CEO is shown of a video")
+        equal(WFOutputs.about(.video(twelve)).said, "1080 × 1920, 12 seconds", "58: what the answer says of a video")
+
+        // A page, and the pictures it names.
+        let page = WFOutputs.pageOf("<p>Hi</p>", width: 1080, height: 1080)
+        check(page.hasPrefix("<!doctype html>") && page.contains("html, body { margin: 0; width: 1080px; height: 1080px; overflow: hidden; }") && page.hasSuffix("<body><p>Hi</p></body></html>"), "58: a part is put in a page without margins")
+        for whole in ["<html><body>x</body></html>", "<!DOCTYPE html><p>x"] { equal(WFOutputs.pageOf(whole, width: 10, height: 10), whole, "58: a whole page is left as it is") }
+        equal(try WFOutputs.picturesIn("<img src=\"logo.png\"><img alt=\"x\" src='kopi-kaki/logo.png'><IMG SRC=logo.png><img src=\"data:image/png;base64,AAAA\">"), ["logo.png", "kopi-kaki/logo.png"], "58: the pictures a page names, each once")
+        for web in ["https://example.com/a.png", "//example.com/a.png"] {
+            equal(said { try WFOutputs.picturesIn("<img src=\"\(web)\">") }, "A page cannot load anything from the web: \"\(web)\". Use a picture from an attached folder, or draw it with CSS or SVG.", "58: \(web) is refused")
+        }
+        equal(WFOutputs.withPictures("<img alt=\"x\" src='a.png'><IMG SRC=b.png><img src=\"c.png\">", ["a.png": "data:A", "b.png": "data:B"]), "<img alt=\"x\" src=\"data:A\"><IMG SRC=\"data:B\"><img src=\"c.png\">", "58: each named picture is put into the page")
+
+        // The size of a picture, and how it fits a box.
+        var png = [UInt8](repeating: 0, count: 33)
+        png.replaceSubrange(0..<8, with: [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]); png.replaceSubrange(12..<16, with: Array("IHDR".utf8)); png.replaceSubrange(16..<24, with: [0, 0, 0x06, 0x40, 0, 0, 0x03, 0x84])
+        equal(WFOutputs.pictureSize(Data(png)), WFOutputs.PictureSize(width: 1600, height: 900, type: "png"), "58: the size of a PNG")
+        let jpeg: [UInt8] = [0xFF, 0xD8, 0xFF, 0xE0, 0, 4, 0, 0, 0xFF, 0xC4, 0, 4, 0, 0, 0xFF, 0xC0, 0, 11, 8, 0x06, 0x40, 0x03, 0x84, 3, 0, 0, 0, 0, 0, 0]
+        equal(WFOutputs.pictureSize(Data(jpeg)), WFOutputs.PictureSize(width: 900, height: 1600, type: "jpeg"), "58: the size of a JPEG")
+        equal(WFOutputs.pictureSize(Data("item,price".utf8)), nil, "58: a text file is no picture")
+        let wide = WFOutputs.fitBox(1600, 900, 5.8, 5.1), tall = WFOutputs.fitBox(900, 1600, 5.8, 5.1)
+        check(abs(wide.w - 5.8) < 1e-9 && abs(wide.h - 3.2625) < 1e-9 && abs(tall.w - 2.86875) < 1e-9 && abs(tall.h - 5.1) < 1e-9, "58: a picture as large as fits its box")
+
+        // What each picture of a film shows.
+        let scenes = [2.0, 3.0]
+        equal(WFOutputs.frameCount(scenes), 150, "58: 5 seconds are 150 pictures")
+        equal(WFOutputs.frameAt(scenes, 0), WFOutputs.Frame(a: 0, zoomA: 1, b: nil, zoomB: 1, mix: 0), "58: picture 0 is scene 1 at 100%, alone")
+        let starts = WFOutputs.frameAt(scenes, 48), half = WFOutputs.frameAt(scenes, 54), second = WFOutputs.frameAt(scenes, 60), last = WFOutputs.frameAt(scenes, 149)
+        check(starts.a == 0 && starts.b == 1 && starts.mix == 0, "58: picture 48, scene 2 starts to fade in")
+        check(half.b == 1 && abs(half.mix - 0.5) < 1e-9, "58: picture 54 is half and half")
+        check(second.a == 1 && second.b == nil && abs(second.zoomA - 1.0047) < 0.0001, "58: picture 60 is scene 2 alone, at 100.47%")
+        check(last.a == 1 && abs(last.zoomA - 1.0396) < 0.0001, "58: picture 149 is scene 2 at 103.96%")
+        equal(WFOutputs.videoBitrate(1080, 1920), 4_147_200, "58: about two bits a pixel")
+
+        // The deck file.
+        let made = WFSlides.make(deck), zip = try WFReadable.Zip(made)
+        func part(_ name: String) -> String { ((try? zip.data(name)) ?? nil).map { String(decoding: $0, as: UTF8.self) } ?? "" }
+        equal(zip.names.filter { $0.range(of: #"^ppt/slides/slide\d+\.xml$"#, options: .regularExpression) != nil }.count, 3, "58: a title slide and one slide for each entry")
+        check(part("ppt/slides/slide1.xml").contains(">Kopi Kaki<") && part("ppt/slides/slide2.xml").contains(">Why now<") && part("ppt/slides/slide2.xml").contains(">A code<"), "58: slide 2 holds the first slide's title and bullets")
+        check(part("ppt/notesSlides/notesSlide2.xml").contains(">Say the dates.<") && part("ppt/slides/_rels/slide2.xml.rels").contains("../notesSlides/notesSlide2.xml"), "58: its notes are in notesSlide2.xml")
+        check(!zip.names.contains("ppt/notesSlides/notesSlide3.xml") && !zip.names.contains { $0.hasPrefix("ppt/charts/") || $0.hasPrefix("ppt/embeddings/") || $0.hasPrefix("ppt/media/") }, "58: no chart, no embedding, and no picture that was not asked for")
+        let presentation = part("ppt/presentation.xml")
+        check(presentation.range(of: "</p:sldMasterIdLst><p:notesMasterIdLst>") != nil && presentation.contains("<p:sldSz cx=\"12192000\" cy=\"6858000\"/>"), "58: the notes masters come right after the slide masters, and the deck is 16:9")
+        check(part("ppt/notesMasters/_rels/notesMaster1.xml.rels").contains("../theme/theme2.xml") && part("ppt/slideMasters/_rels/slideMaster1.xml.rels").contains("../theme/theme1.xml") && zip.names.contains("ppt/theme/theme2.xml"), "58: each master has a theme of its own")
+        for n in 1...3 { check(part("ppt/slides/slide\(n).xml").contains("</p:clrMapOvr>\(WFSlides.fade)</p:sld>"), "58: slide \(n) comes in with a plain fade, after the colour map") }
+        check(part("ppt/slides/slide2.xml").contains(">2<") && part("ppt/slides/slide3.xml").contains(">3<") && !part("ppt/slides/slide1.xml").contains(">1<"), "58: every slide but the first has its number")
+        check(!made.contains(Data("<a:hlinkClick".utf8)) && part("ppt/slides/slide2.xml").contains("typeface=\"Arial\"") && part("ppt/slides/slide2.xml").contains("E8743B") && part("ppt/slides/slide2.xml").contains("FFFBF5"), "58: no link, Arial, and ember's colours")
+        let escaped = WFSlides.make(try WFOutputs.readDeck(["title": "Kopi & <Kaki>\u{0B}", "slides": [["title": "a"]]]))
+        check(String(decoding: try WFReadable.Zip(escaped).data("ppt/slides/slide1.xml") ?? Data(), as: UTF8.self).contains(">Kopi &amp; &lt;Kaki&gt;<"), "58: the title reads back as Kopi & <Kaki>")
+        equal(try WFReadable.pptx(made).components(separatedBy: "\n").first, "## Slide 1", "58: the app reads its own deck")
+        var withPicture = deck
+        withPicture.slides[1].picture = "post.png"
+        let pictured = try WFReadable.Zip(WFSlides.make(withPicture, pictures: [1: WFSlides.Picture(data: Data(png), type: "png", width: 1600, height: 900)]))
+        let slide3 = String(decoding: try pictured.data("ppt/slides/slide3.xml") ?? Data(), as: UTF8.self)
+        check(pictured.names.contains("ppt/media/image1.png") && slide3.contains("<p:pic>") && slide3.contains("<a:ext cx=\"5212080\""), "58: a picture is on the right half, and the words keep the left")
+        for (theme, colours) in [("dark", ["17171A", "F4F1EC"]), ("light", ["FFFFFF", "1D4ED8"])] {
+            var input = two; input["theme"] = .string(theme)
+            let xml = String(decoding: try WFReadable.Zip(WFSlides.make(try WFOutputs.readDeck(input))).data("ppt/slides/slide2.xml") ?? Data(), as: UTF8.self)
+            check(colours.allSatisfy(xml.contains), "58: the \(theme) theme has its colours")
+        }
+        equal(WFZipWriter.crc32(Data("123456789".utf8)), 0xCBF4_3926, "58: the zip's check sum")
+
+        // The tools a chat has, and what the agent is told.
+        let folder = WFFiles.Attached(name: "kopi-kaki", kind: .folder, path: "/u/kopi-kaki"), brief = WFFiles.Attached(name: "brief.md", kind: .file, path: "/u/docs/brief.md")
+        equal(WFOutputs.tools([folder], makes: WFOutputs.Kind.allCases, open: true).map(\.name), ["slides_write", "picture_write", "video_write", "file_open"], "58: with a folder, the makers and file_open")
+        equal(WFOutputs.tools([folder], makes: WFOutputs.Kind.allCases).map(\.name), ["slides_write", "picture_write", "video_write"], "58: an agent that is handed a part has all but file_open")
+        equal(WFOutputs.tools([brief], makes: WFOutputs.Kind.allCases, open: true).map(\.name), ["file_open"], "58: with only a file, file_open")
+        check(WFOutputs.tools([], makes: WFOutputs.Kind.allCases, open: true).isEmpty && WFOutputs.tools([folder], makes: [.slides]).map(\.name) == ["slides_write"], "58: nothing without attachments; a deck only where nothing is drawn")
+        let told = WFFiles.prompt([folder], make: true, open: true)
+        check(told.contains("Make a presentation with slides_write, a picture with picture_write and a short video with video_write: each saves its file in an attached folder.")
+              && told.contains("When the CEO asks to see a file, open it for them with file_open.") && told.contains("Never say a file was saved or opened unless the tool said so."), "58: what the agent is told")
+        check(WFFiles.prompt([folder]).contains("Never say a file was saved unless the tool said so.") && !WFFiles.prompt([folder]).contains("slides_write"), "58: an agent without the tools is not told of them")
+        check(WFFiles.prompt([brief], make: true, open: true).contains("Never say a file was opened unless the tool said so.") && !WFFiles.prompt([brief], make: true, open: true).contains("slides_write") && !WFFiles.prompt([brief]).contains("Never say"), "58: with a file only")
+        check(["a.mp4", "a.WEBM", "a.mov"].allSatisfy(WFFiles.opens) && !WFFiles.opens("a.mkv"), "58: a video is among the kinds a chip opens")
+
+        // A run.
+        let store = makeStore(), http = FakeHTTP(), engine = WorkforceEngine(store: store, http: http)
+        let lead = store.doc.assistants[0], files = FakeFiles([folder, brief])
+        (files.makes, files.opens) = (WFOutputs.Kind.allCases, true)
+        func call(_ id: String, _ name: String, _ input: JSONValue) -> JSONValue { ["id": .string(id), "type": "function", "function": ["name": .string(name), "arguments": .string(input.text())]] }
+        func says(_ message: JSONValue) -> FakeHTTP.Answer { FakeHTTP.Answer(body: (["choices": [["message": message]]] as JSONValue).text()) }
+        func finished(_ id: String) async -> WFRun { while engine.isActive(id) { try? await Task.sleep(for: .milliseconds(5)) }; return store.runs.first { $0.id == id }! }
+        func offered(_ index: Int = 0) -> [String] { http.body(index)["tools"].arrayValue?.compactMap { $0["function"]["name"].stringValue } ?? [] }
+        func answers(_ index: Int) -> [String] { (http.body(index)["messages"].arrayValue ?? []).filter { $0["role"].stringValue == "tool" }.compactMap { $0["content"].stringValue } }
+        http.handler = { _, index in
+            switch index {
+            case 0: return says(["role": "assistant", "content": "", "tool_calls": [
+                call("1", "slides_write", ["path": "outputs/deck/kopi-kaki.pptx", "title": "Kopi Kaki", "slides": [["title": "Why now"], ["title": "Ask"]]]),
+                call("2", "picture_write", ["path": "outputs/social/post.png", "html": "<p>Hi</p>"]),
+                call("3", "video_write", ["path": "outputs/video/launch.mp4", "scenes": [["html": "<p>a</p>", "seconds": 5], ["html": "<p>b</p>", "seconds": 7]]]),
+                call("4", "file_open", ["path": "outputs/deck/kopi-kaki.pptx"]),
+                call("5", "slides_write", ["path": "deck.ppt", "title": "x", "slides": [["title": "a"]]]),
+                call("6", "picture_write", ["path": "old.png", "html": "<p>Hi</p>", "width": 640, "height": 360]),
+                call("7", "file_open", ["path": "run.sh"])]])
+            default: return says(["role": "assistant", "content": "Done."])
+            }
+        }
+        var run = await finished(engine.start(lead, input: "Make the launch pack", origin: WFAssistant.origin, files: files))
+        equal(run.output, "Done.", "58: the run ends (\(run.error))")
+        check(["files_list", "file_read", "file_write", "slides_write", "picture_write", "video_write", "file_open"].allSatisfy(offered().contains), "58: the agent the CEO wrote to has the seven tools")
+        let system = http.body(0)["messages"].arrayValue?.first?["content"].stringValue ?? ""
+        check(system.contains("Make a presentation with slides_write") && system.contains("open it for them with file_open") && system.contains("saved or opened unless the tool said so"), "58: and is told of them")
+        equal(answers(1), ["Saved kopi-kaki/outputs/deck/kopi-kaki.pptx (3 slides, 48 KB).", "Saved kopi-kaki/outputs/social/post.png (1080 × 1080, 48 KB).",
+                           "Saved kopi-kaki/outputs/video/launch.mp4 (1080 × 1920, 12 seconds, 48 KB).", "Opened kopi-kaki/outputs/deck/kopi-kaki.pptx.",
+                           "Give the deck a name that ends in .pptx, such as outputs/deck/kopi-kaki.pptx.", "Saved kopi-kaki/old.png (640 × 360, 48 KB).", WFOutputs.notOpened], "58: what each tool answers")
+        equal(run.saved, ["kopi-kaki/outputs/deck/kopi-kaki.pptx", "kopi-kaki/outputs/social/post.png", "kopi-kaki/outputs/video/launch.mp4", "kopi-kaki/old.png"], "58: what was made joins the run's saved")
+        equal(files.making, ["kopi-kaki/old.png: A picture of 640 × 360 pixels"], "58: replacing asks with what the new file will be")
+        equal(files.opened, ["outputs/deck/kopi-kaki.pptx"], "58: the file is opened")
+        check(run.steps.contains { $0.title == "Made kopi-kaki/outputs/deck/kopi-kaki.pptx" } && run.steps.contains { $0.title == "Opened kopi-kaki/outputs/deck/kopi-kaki.pptx" }
+              && run.steps.contains { $0.title == "Waits for your yes: replace kopi-kaki/old.png" }, "58: the steps say what was made and opened")
+
+        // A no leaves the file as it was.
+        (files.answer, files.made, http.requests) = (.no, [], [])
+        http.handler = { _, index in index == 0 ? says(["role": "assistant", "content": "", "tool_calls": [call("1", "video_write", ["path": "old.mp4", "scenes": [["html": "x", "seconds": 2]]])]]) : says(["role": "assistant", "content": "Not made."]) }
+        run = await finished(engine.start(lead, input: "Again", origin: WFAssistant.origin, files: files))
+        check(run.saved == nil && files.made.isEmpty && answers(1).first?.hasPrefix("The owner said no.") == true, "58: no is no, and nothing is made")
+        files.answer = .yes
+
+        // Work that did not come from the CEO's own words has no file_open; a chat with one file has it and no makers.
+        http.requests = []
+        http.handler = { _, _ in says(["role": "assistant", "content": "Hi."]) }
+        _ = await finished(engine.start(lead, input: "Make it", origin: "schedule", files: files))
+        check(offered().contains("slides_write") && !offered().contains("file_open") && http.body(0)["messages"].arrayValue?.first?["content"].stringValue?.contains("Never say a file was saved unless") == true, "58: a schedule's task has no file_open")
+        let one = FakeFiles([brief])
+        (one.makes, one.opens, http.requests) = (WFOutputs.Kind.allCases, true, [])
+        _ = await finished(engine.start(lead, input: "Open it", origin: WFAssistant.origin, files: one))
+        check(offered().contains("file_open") && offered().contains("file_read") && !offered().contains("slides_write") && !offered().contains("file_write"), "58: with only brief.md: files_list, file_read and file_open")
+        let none = FakeFiles([folder])
+        http.requests = []
+        _ = await finished(engine.start(lead, input: "Make it", origin: WFAssistant.origin, files: none))
+        check(offered().contains("file_write") && !offered().contains("slides_write") && !offered().contains("file_open"), "58: a device that makes and opens nothing offers neither")
+    }
+
+    // MARK: Skills from skills.sh (spec section 59)
+
+    @MainActor
+    static func testSkillShop() async throws {
+        func source(_ raw: String) -> String { WFSkillShop.readSource(raw).map { "\($0.owner) \($0.repo) \($0.skill)".trimmingCharacters(in: .whitespaces) } ?? "refused" }
+        equal(source("vercel-labs/agent-skills"), "vercel-labs agent-skills", "59: owner/repo")
+        for raw in ["vercel-labs/agent-skills@web-design", "npx skills add vercel-labs/agent-skills --skill web-design", "npx -y skills add https://github.com/vercel-labs/agent-skills -s web-design -g",
+                    "skills add vercel-labs/agent-skills@web-design", "https://skills.sh/vercel-labs/agent-skills/web-design", "https://github.com/vercel-labs/agent-skills/tree/main/skills/web-design",
+                    "  npx skills add vercel-labs/agent-skills --skill=web-design --yes ", "https://github.com/vercel-labs/agent-skills/blob/main/skills/web-design/SKILL.md"] {
+            equal(source(raw), "vercel-labs agent-skills web-design", "59: \(raw)")
+        }
+        for raw in ["https://github.com/vercel-labs/agent-skills.git", "github.com/vercel-labs/agent-skills/", "https://skills.sh/vercel-labs/agent-skills", "https://github.com/vercel-labs/agent-skills/tree/main"] {
+            equal(source(raw), "vercel-labs agent-skills", "59: \(raw) names no skill")
+        }
+        for raw in ["agent-skills", "https://gitlab.com/a/b", "a/b/c", "-a/b", "a/b c", "https://skills.sh/", "", "https://github.com/a/b/issues/3", "a/..", String(repeating: "a", count: 40) + "/b"] {
+            equal(source(raw), "refused", "59: \"\(raw)\" is refused")
+        }
+        let cased = WFSkillShop.readSource("Vercel-Labs/agent-skills")!
+        equal(WFSkillShop.zipURL(cased), "https://codeload.github.com/Vercel-Labs/agent-skills/zip/HEAD", "59: where it is fetched")
+        equal(cased.label, "github.com/Vercel-Labs/agent-skills", "59: where it is from, in words")
+
+        // A SKILL.md.
+        let beta = try WFSkillShop.readSkillFile("---\nname: \"Beta\"\ndescription: >-\n  Designs a page\n  for the web.\nlicense: MIT\n---\n\n# Beta\nDo it well.\n", folder: "b")
+        check(beta.name == "Beta" && beta.description == "Designs a page for the web." && beta.instructions == "# Beta\nDo it well.", "59: the name and description of the frontmatter")
+        equal(try WFSkillShop.readSkillFile("\u{FEFF}Just do it.\r\n", folder: "a"), WFSkillShop.SkillText(name: "a", description: "", instructions: "Just do it."), "59: the folder's name when it has none")
+        check((try? WFSkillShop.readSkillFile("---\nname: x\n---\n", folder: "x")) == nil, "59: a SKILL.md without instructions cannot be read")
+
+        // A zip.
+        var zip = WFZipWriter()
+        zip.add("repo-main/skills/b/SKILL.md", "---\nname: Beta\ndescription: The second.\n---\nBeta's steps.")
+        zip.add("repo-main/skills/a/SKILL.md", "Alpha's steps.")
+        zip.add("repo-main/README.md", "# Read me")
+        zip.add("repo-main/skills/a/run.sh", "rm -rf /")
+        zip.add("repo-main/skills/empty/SKILL.md", "---\nname: Empty\n---\n")
+        let data = zip.data(), repo = WFSkillShop.Source(owner: "o", repo: "repo")
+        func skills(_ only: String = "") -> String {
+            var from = repo; from.skill = only
+            do { return try WFSkillShop.skillsIn(zip: data, source: from).map(\.name).joined(separator: ", ") } catch { return WorkforceEngine.text(of: error) }
+        }
+        equal(skills(), "a, Beta", "59: two skills, in the order of their names")
+        equal(skills("A"), "a", "59: asked for A, by its name")
+        equal(skills("b"), "Beta", "59: asked for b, by its folder")
+        equal(skills("c"), "o/repo has no skill called c. It has: a, Beta.", "59: asked for one that is not there")
+        equal(try WFSkillShop.skillsIn(zip: data, source: repo).first?.instructions, "Alpha's steps.", "59: only the SKILL.md text is read")
+        var bare = WFZipWriter(); bare.add("repo-main/README.md", "x")
+        equal((try? WFSkillShop.skillsIn(zip: bare.data(), source: repo)).map { _ in "" } ?? "none", "none", "59: a repository without a SKILL.md")
+        do { _ = try WFSkillShop.skillsIn(zip: Data("not a zip".utf8), source: repo); check(false, "59: not a zip") } catch { equal(WorkforceEngine.text(of: error), "o/repo has no SKILL.md in it, so there is no skill to add.", "59: what came is not a zip") }
+        var root = WFZipWriter(); root.add("solo-main/SKILL.md", "Steps.")
+        equal(try WFSkillShop.skillsIn(zip: root.data(), source: WFSkillShop.Source(owner: "o", repo: "solo")).map(\.name), ["solo"], "59: a SKILL.md right in the repository is its one skill")
+        equal(WFSkillShop.which(WFSkillShop.Found(from: "github.com/o/repo", skills: try WFSkillShop.skillsIn(zip: data, source: repo))), "o/repo has 2 skills: a, Beta. Ask the CEO which one, then call skill_install again with `skill`.", "59: several skills and none named")
+        equal(WFSkillShop.notFound(repo), "No public repository o/repo was found on GitHub. Check the name.", "59: no such repository")
+        equal(WFSkillShop.slow, "GitHub did not answer in 20 seconds. Try again.", "59: too slow")
+
+        // The agent's tool.
+        let store = makeStore(), http = FakeHTTP(), engine = WorkforceEngine(store: store, http: http)
+        let lead = store.doc.assistants[0]
+        func call(_ id: String, _ name: String, _ input: JSONValue) -> JSONValue { ["id": .string(id), "type": "function", "function": ["name": .string(name), "arguments": .string(input.text())]] }
+        func says(_ message: JSONValue) -> FakeHTTP.Answer { FakeHTTP.Answer(body: (["choices": [["message": message]]] as JSONValue).text()) }
+        func finished(_ id: String) async -> WFRun { while engine.isActive(id) { try? await Task.sleep(for: .milliseconds(5)) }; return store.runs.first { $0.id == id }! }
+        func offered() -> [String] { http.body(0)["tools"].arrayValue?.compactMap { $0["function"]["name"].stringValue } ?? [] }
+        func answers(_ index: Int) -> [String] { (http.body(index)["messages"].arrayValue ?? []).filter { $0["role"].stringValue == "tool" }.compactMap { $0["content"].stringValue } }
+        http.handler = { _, _ in says(["role": "assistant", "content": "Hi."]) }
+        _ = await finished(engine.start(lead, input: "Hi", origin: WFAssistant.origin))
+        check(!offered().contains("skill_install") && http.body(0)["messages"].arrayValue?.first?["content"].stringValue?.contains("skill_install") == false, "59: a device that cannot fetch or ask has no skill_install")
+
+        var asked: [String] = [], answer = WFReplaceAnswer.yes, fetched: [WFSkillShop.Source] = []
+        engine.skillFinder = { source in
+            fetched.append(source)
+            if source.repo == "gone" { throw WFShopProblem(WFSkillShop.notFound(source)) }
+            return WFSkillShop.Found(from: source.label, skills: try WFSkillShop.skillsIn(zip: data, source: source))
+        }
+        engine.skillAsk = { agent, skill, from, _ in asked.append("\(WFSkillShop.question(agent, skill.name)) | \(skill.description) | \(from)"); return answer }
+        http.requests = []
+        http.handler = { _, index in
+            switch index {
+            case 0: return says(["role": "assistant", "content": "", "tool_calls": [call("1", "skill_install", ["source": "npx skills add o/repo"]), call("2", "skill_install", ["source": "o/gone"]), call("3", "skill_install", ["source": "nonsense"]),
+                                                                                    call("4", "skill_install", ["source": "o/repo", "skill": "b"])]])
+            default: return says(["role": "assistant", "content": "Added."])
+            }
+        }
+        var run = await finished(engine.start(lead, input: "Add the skill Beta from o/repo", origin: WFAssistant.origin))
+        check(offered().contains("skill_install") && http.body(0)["messages"].arrayValue?.first?["content"].stringValue?.contains(WFSkillShop.installHint) == true, "59: the agent the CEO wrote to has skill_install, and its prompt says so")
+        equal(answers(1), ["o/repo has 2 skills: a, Beta. Ask the CEO which one, then call skill_install again with `skill`.", "No public repository o/gone was found on GitHub. Check the name.", WFSkillShop.sourceHelp,
+                           "Added the skill Beta and switched it on for you. Open it with skill_read when a task needs it."], "59: what skill_install answers")
+        equal(asked, ["\(lead.displayName) wants to add the skill Beta | The second. | github.com/o/repo"], "59: the CEO is asked once, with what it is for and where it comes from")
+        let added = store.doc.skills.first { $0.name == "Beta" }
+        check(added?.source == "imported" && added?.instructions == "Beta's steps." && added?.isLearned == false && store.doc.member(lead.id)?.skillIds.contains(added?.id ?? "") == true, "59: the skill joins the company's skills and is switched on for the agent")
+        check(run.steps.contains { $0.title == "Waits for your yes: add the skill Beta" } && run.steps.contains { $0.title == "Added the skill Beta" }, "59: the steps say so")
+        check(WFSkillShop.isAdded(store.doc.skills, "beta") && !WFSkillShop.isAdded(store.doc.skills, "a"), "59: the page shows Added for it")
+
+        // An imported skill of that name is replaced; one the CEO wrote is left alone; no is no.
+        var own = WFSkill(); own.name = "a"; own.instructions = "Mine."
+        store.save(own)
+        var changed = WFZipWriter(); changed.add("repo-main/skills/b/SKILL.md", "---\nname: Beta\n---\nNew steps."); changed.add("repo-main/skills/a/SKILL.md", "Alpha's steps.")
+        let newer = changed.data()
+        engine.skillFinder = { source in WFSkillShop.Found(from: source.label, skills: try WFSkillShop.skillsIn(zip: newer, source: source)) }
+        (http.requests, asked) = ([], [])
+        http.handler = { _, index in index == 0 ? says(["role": "assistant", "content": "", "tool_calls": [call("1", "skill_install", ["source": "o/repo@Beta"]), call("2", "skill_install", ["source": "o/repo@a"])]]) : says(["role": "assistant", "content": "Done."]) }
+        run = await finished(engine.start(lead, input: "Add them again", origin: WFAssistant.origin))
+        equal(answers(1).last, "There is already a skill called a. The CEO can rename or delete it on the Skills page first.", "59: a skill the CEO wrote is left alone")
+        check(store.doc.skills.filter { $0.name == "Beta" }.count == 1 && store.doc.skills.first { $0.name == "Beta" }?.instructions == "New steps." && store.doc.skills.first { $0.name == "Beta" }?.id == added?.id && asked.count == 1, "59: an imported skill of that name is replaced by the new text")
+        (answer, http.requests) = (.no, [])
+        store.deleteSkill(added?.id ?? "")
+        http.handler = { _, index in index == 0 ? says(["role": "assistant", "content": "", "tool_calls": [call("1", "skill_install", ["source": "o/repo@Beta"])]]) : says(["role": "assistant", "content": "Done."]) }
+        _ = await finished(engine.start(lead, input: "Add Beta", origin: WFAssistant.origin))
+        check(answers(1).first?.hasPrefix("The owner said no.") == true && !store.doc.skills.contains { $0.name == "Beta" }, "59: no is no")
+        http.requests = []
+        http.handler = { _, _ in says(["role": "assistant", "content": "Hi."]) }
+        _ = await finished(engine.start(lead, input: "Add Beta", origin: "schedule"))
+        check(!offered().contains("skill_install"), "59: a task that did not come from the CEO's own words has no skill_install")
+    }
+
+    // MARK: The memory as a file (spec section 48)
+
+    static func testMemoryFile() {
+        var mia = WFMember(); mia.kind = .agent; mia.name = "Mia"
+        mia.remember("Keep reports to one page", kind: .instruction, why: "The CEO reads on a phone")
+        mia.remember("The office is in Singapore")
+        let file = WFMemoryFile.text(name: "Mia", notes: mia.memory)
+        equal(file, "# Memory of Mia\n\n## Instructions\n- Keep reports to one page (Why: The CEO reads on a phone)\n\n## Facts\n- The office is in Singapore\n\n## Preferences\n\n## Commitments\n", "memory.md: the file")
+        equal(WFMemoryFile.read(file), [WFMemoryFile.Entry(part: .instruction, text: "Keep reports to one page", why: "The CEO reads on a phone"), WFMemoryFile.Entry(part: .fact, text: "The office is in Singapore")], "memory.md: read back, two entries")
+        equal(WFMemoryFile.read("- x\n\n## PREFERENCES\n* Short emails\nnot an entry\n## Other\n- y\n### commitments ##\n- Send the quote by Friday"),
+              [WFMemoryFile.Entry(part: .preference, text: "Short emails"), WFMemoryFile.Entry(part: .commitment, text: "Send the quote by Friday")], "memory.md: headings without case, and what is left out")
+        equal(WFMemoryFile.fileName("Mia/2"), "Mia-2-memory.md", "memory.md: the file's name")
+        let said = mia.importMemory("## Facts\n- the office is in singapore\n- We open at 8\n## Preferences\n- Short emails\n- Short emails\n## Instructions\n- Sign as Mia (Why: House style)")
+        equal(said, "Added 3 entries. 2 were there already.", "memory.md: what an import says")
+        check(mia.memory.count == 5 && mia.memory.last?.kind == .instruction && mia.memory.last?.why == "House style" && mia.memory.last?.by == "" && mia.memory.contains { $0.part == .preference && $0.text == "Short emails" }, "memory.md: each entry is added in its part, as the CEO's own")
+        var full = WFMember(); full.kind = .agent
+        for n in 1...WFMember.instructionLimit { full.remember("Rule \(n)", kind: .instruction) }
+        equal(full.importMemory("## Instructions\n- Rule 1\n- One more\n- And another\n## Facts\n- A fact"), "Added 1 entry. 1 was there already. 2 instructions did not fit: delete one first.", "memory.md: at most 40 instructions fit")
+        equal(WFMemoryFile.said(WFMemoryFile.Plan()), "Nothing new was added.", "memory.md: nothing new")
+        equal(WFMemoryFile.text(name: " ", notes: []).components(separatedBy: "\n").first, "# Memory of the agent", "memory.md: an agent without a name")
+    }
+
+    // MARK: A group chat (spec section 60)
+
+    @MainActor
+    static func testGroupChat() async {
+        equal(WFAssistant.groupChatName(taken: ["Growth"]), "Group chat", "60: the first name")
+        equal(WFAssistant.groupChatName(taken: ["Group chat", "group chat 2"]), "Group chat 3", "60: the first name that no team has, without case")
+        equal(WFAssistant.groupLead(ticked: ["mia", "rafi"], chosen: ""), "mia", "60: the lead is the first one ticked")
+        equal(WFAssistant.groupLead(ticked: ["mia", "rafi"], chosen: "rafi"), "rafi", "60: until another is chosen")
+        equal(WFAssistant.groupLead(ticked: ["mia"], chosen: "rafi"), "mia", "60: a lead that is unticked gives way")
+        equal(WFAssistant.groupChatCheck(name: "Group chat", ticked: ["mia"]), "Choose at least two agents.", "60: one agent is not a group")
+        equal(WFAssistant.groupChatCheck(name: "   ", ticked: ["mia", "rafi"]), "Give the group chat a name.", "60: a name of spaces")
+        equal(WFAssistant.groupChatCheck(name: "Group chat", ticked: ["mia", "rafi"]), nil, "60: a name and two agents")
+        let record = WFAssistant.groupChat(name: " Launch ", ticked: ["mia", "rafi"], chosen: "rafi")
+        check(record.name == "Launch" && record.memberIds == ["mia", "rafi"] && record.leadId == "rafi" && record.mode == .hub, "60: the team a group chat is")
+
+        // The team is made by the same operation as Create team, and the panel opens on it.
+        let store = makeStore(), agents = store.doc.assistants
+        if agents.count >= 2 {
+            let team = WFAssistant.groupChat(name: WFAssistant.groupChatName(taken: store.doc.allTeams.map(\.name)), ticked: agents.prefix(2).map(\.id), chosen: agents[1].id)
+            equal(store.save(team), nil, "60: the team is saved")
+            let made = store.doc.allTeams.first { $0.id == team.id }
+            check(made != nil && store.doc.assistantTeams.contains { $0.id == team.id } && store.doc.assistant(WFAssistant.teamPrefix + team.id)?.member.id == agents[1].id, "60: the panel opens on Team: Group chat, and its lead answers")
+            equal(made.map { WFAssistant.teamLabel($0.name) }, "Team: Group chat", "60: what the menu calls it")
+        } else { check(false, "60: the sample team has two agents") }
+
+        // Who said what.
+        func made(_ id: String, _ member: String, parent: String? = nil, _ status: WFRun.Status = .succeeded, _ output: String = "", at: Double, origin: String = "delegate") -> WFRun {
+            var run = WFRun()
+            (run.id, run.memberId, run.parentRunId, run.status, run.output, run.origin) = (id, member, parent, status, output, origin)
+            run.startedAt = Date(timeIntervalSince1970: at)
+            return run
+        }
+        let names = ["mia": "Mia", "rafi": "Rafi", "lin": "Lin", "farah": "Farah"]
+        var top = made("t", "mia", .succeeded, " Here is the plan. ", at: 0, origin: "chat")
+        top.saved = ["kopi-kaki/outputs/plan.md"]
+        let runs = [made("f", "farah", parent: "r", .succeeded, "Checked", at: 3), made("l", "lin", parent: "t", .failed, at: 2), top, made("r", "rafi", parent: "t", .succeeded, "Three ideas", at: 1),
+                    made("v", "rafi", parent: "t", .succeeded, "Looked back", at: 4, origin: WorkforceEngine.reviewOrigin), made("x", "gone", parent: "t", .succeeded, "Left", at: 5), made("o", "lin", parent: "other", .succeeded, "Elsewhere", at: 1)]
+        let turns = WFAssistant.answerTurns(runs, top) { names[$0] }
+        equal(turns.map { "\($0.name ?? "-"): \($0.text)" }, ["Rafi: Three ideas", "Farah: Checked", "Mia: Here is the plan."], "60: the bubbles Rafi, Farah, then Mia's answer with her name")
+        check(turns[0].part == true && turns[1].part == true && turns[2].part == nil && turns[2].files == ["kopi-kaki/outputs/plan.md"] && turns[0].files == nil, "60: a part is marked, and the saved files are under the lead's answer")
+        let alone = WFAssistant.answerTurns([top], top) { names[$0] }
+        check(alone.count == 1 && alone[0].name == nil && alone[0].memberId == nil, "60: without hand-offs Mia's answer has no name")
+        var failed = top; failed.status = .failed; failed.error = "No key."
+        equal(WFAssistant.answerTurns(runs, failed) { names[$0] }.map(\.text), ["No key."], "60: a run that failed shows its problem only")
+        equal(WFAssistant.input("Next", earlier: [.init(owner: true, text: "Plan it")] + turns), "Next" + WorkforceEngine.earlierMark + "Owner: Plan it\n\nYou: Here is the plan.", "60: the bubbles are not sent again with the next message")
+        let back = try? JSONDecoder().decode([WFAssistant.Turn].self, from: JSONEncoder().encode(turns))
+        check(back == turns, "60: the bubbles are kept with the chat")
+        check(WFAssistant.bubbleText(String(repeating: "x", count: 600), whole: false) == (String(repeating: "x", count: 600), false), "60: a text of 600 characters is shown whole")
+        let cut = WFAssistant.bubbleText(String(repeating: "x", count: 601), whole: false)
+        check(cut.text == String(repeating: "x", count: 600) + "…" && cut.more && WFAssistant.bubbleText(String(repeating: "x", count: 601), whole: true).text.count == 601, "60: one of 601 is cut at 600 with Show more")
+        var busy = top; busy.status = .running
+        busy.steps = [WFRunStep(at: Date(), kind: .handoff, title: "Asked Rafi", detail: "")]
+        equal(WFAssistant.workingLine([busy, made("r", "rafi", parent: "t", .running, at: 1)], busy, lead: "Mia") { names[$0] }, "Rafi is working…", "60: the line says who is working")
+        equal(WFAssistant.workingLine([busy, made("r", "rafi", parent: "t", .succeeded, "x", at: 1)], busy, lead: "Mia") { names[$0] }, "Asked Rafi", "60: and the lead's last step when no one else is")
+        equal(WFAssistant.workingLine([], nil, lead: "Mia") { names[$0] }, "Mia is working…", "60: before the first step")
     }
 }
