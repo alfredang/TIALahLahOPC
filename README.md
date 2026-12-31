@@ -11,9 +11,9 @@ projects**. On iPhone and iPad they sync through your private iCloud.
 
 | App | Latest version | Where |
 |---|---|---|
-| TIA LahLah OPC (native Mac, our company's own) | **4.35** (build 118, 31 Dec 2026) | `tia_lahlahopc/` here; not offered for download |
+| TIA LahLah OPC (native Mac, our company's own) | **4.36** (build 119, 31 Dec 2026) | `tia_lahlahopc/` here; not offered for download |
 | LahLah OPC for iPhone and iPad | **4.3** on the App Store; 4.4 (build 60) in App Review since 31 Dec 2026 | `PlannerApp/` here |
-| LahLah OPC for Windows and Mac | **4.25.0** (31 Dec 2026) | [lahlahopc](https://github.com/alfredang/lahlahopc) |
+| LahLah OPC for Windows and Mac | **4.26.0** (31 Dec 2026) | [lahlahopc](https://github.com/alfredang/lahlahopc) |
 
 The two apps are kept in step: a feature added to one is added to the other.
 
@@ -38,8 +38,8 @@ Formerly LahLah OPC and Tertiary Planner. Your tasks, appointments and lists are
 | Platform | Get it | Source |
 |---|---|---|
 | iPhone / iPad | [App Store](https://apps.apple.com/app/id6785397240) (version 4.3; 4.4 is in App Review since 31 Dec 2026) | this repo (`PlannerApp/`) |
-| Mac | [LahLah-OPC.dmg](https://github.com/alfredang/lahlahopc/releases/latest/download/LahLah-OPC.dmg), **version 4.25.0** (31 Dec 2026): macOS 13 or newer, Apple silicon and Intel. Open it and drag the app onto **Applications** (signed and notarized). The same app as on Windows | [lahlahopc](https://github.com/alfredang/lahlahopc) |
-| Windows | [LahLah-OPC-Setup.exe](https://github.com/alfredang/lahlahopc/releases/latest/download/LahLah-OPC-Setup.exe), **version 4.25.0** (31 Dec 2026) (unsigned: Windows SmartScreen asks you to confirm) | [lahlahopc](https://github.com/alfredang/lahlahopc) |
+| Mac | [LahLah-OPC.dmg](https://github.com/alfredang/lahlahopc/releases/latest/download/LahLah-OPC.dmg), **version 4.26.0** (31 Dec 2026): macOS 13 or newer, Apple silicon and Intel. Open it and drag the app onto **Applications** (signed and notarized). The same app as on Windows | [lahlahopc](https://github.com/alfredang/lahlahopc) |
+| Windows | [LahLah-OPC-Setup.exe](https://github.com/alfredang/lahlahopc/releases/latest/download/LahLah-OPC-Setup.exe), **version 4.26.0** (31 Dec 2026) (unsigned: Windows SmartScreen asks you to confirm) | [lahlahopc](https://github.com/alfredang/lahlahopc) |
 | Android | [Google Play](https://play.google.com/store/apps/details?id=com.tertiaryinfotech.tertiaryplannerapp) (version 4.0: an earlier planner, without the company, CEO and workflow pages) | [lahlahopc_android](https://github.com/alfredang/lahlahopc_android) |
 
 The links always give the newest release, and the version you have is at the foot of the app's sidebar.
@@ -293,6 +293,17 @@ The iPhone and iPad apps share one private iCloud database. A team moves between
 - 📎 **Files and folders in the chat (Mac)** — press **+** in the chat box and choose **Files and photos…** or **Folder…**,
   drop them on the panel, or paste a picture. The agent reads text, code, tables, PDF, Word, PowerPoint, Excel and
   pictures, and saves its results in the attached folder. It sees only what you attach, and asks before it replaces a file.
+- 🎬 **A deck, a picture and a video from any agent (Mac)** — with a folder attached, ask an agent for a pitch deck and it
+  saves a PowerPoint file; ask for a social post and it draws a PNG; ask for a short video and it saves a silent MP4 of
+  up to 90 seconds. "Open it" opens the file with its own app. A page an agent draws runs no script and loads nothing
+  from the web.
+- 🧩 **Skills from skills.sh (iPhone + Mac)** — on the Skills page, **Add from skills.sh…** takes `owner/repo`, a skills.sh
+  or GitHub link, or the `npx skills add` line, and lists the skills found. Only the SKILL.md text is read. On the Mac you
+  can also ask an agent in the chat to add one: it asks you first.
+- 👥 **Group chat (Mac)** — **New group chat…** in the AI assistant's menu: tick the agents, pick the lead, and the chat
+  shows what each agent answered, with its name and avatar, before the lead's answer.
+- 🧠 **memory.md (iPhone + Mac)** — **Export memory.md…** and **Import memory.md…** in an agent's editor move its
+  memory between agents, devices and the Windows app.
 - 📰 **Updates and Logs (iPhone + Mac)** — **Updates** holds only the briefs and weekly updates
   you act on (Morning Brief, Business Brief, and the weekly strategy, project, HR and AI-news
   updates); every other agent report is in **Logs** so it doesn't distract. On iPhone these are the

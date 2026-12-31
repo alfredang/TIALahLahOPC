@@ -426,6 +426,38 @@ Spec sections 25 to 28. Checks: `scripts/test-workforce.swift` (551) and the new
   beside Telegram and WhatsApp. **Not tried against the live services yet**: only what they send was tested, from
   their documented shapes. Services that need a public webhook (LINE, Teams, Google Chat…) are listed as not possible.
 
+## 4.36: a deck, a picture and a video; skills from skills.sh; group chat; memory.md
+
+Spec sections 58, 59, 60 and 48 ("The memory as a file"), as LahLah OPC 4.26.0 has them. Checks: `scripts/test-workforce.swift`
+(1104) and `scripts/test-chat-files.swift` (the real disk, a page really drawn and a film really encoded, 77).
+
+- **The four tools** (`slides_write`, `picture_write`, `video_write`, `file_open`): the arguments, limits, messages and frame maths
+  are in `PlannerApp/Workforce/WorkforceOutputs.swift` (pure). `WorkforceSlides.swift` writes the `.pptx` by hand, with its own zip
+  writer (`WFZipWriter`): no new dependency. `Services/PageRenderer.swift` draws a page in a `WKWebView` nobody sees (a session of
+  its own that keeps nothing, JavaScript off, a content rule list that blocks every load, a CSP in front of the page, every
+  navigation but the page itself cancelled) and `VideoMaker` encodes H.264 with `AVAssetWriter`. `ChatFiles.make` and `open` are the
+  only place that saves or opens. A page's `<img src>` from an attached folder is put into the page as `data:`.
+- **A deck must open in PowerPoint without Repair.** Kept on purpose: the notes master has a theme of its own, `notesMasterIdLst`
+  comes right after `sldMasterIdLst`, the transition comes after `clrMapOvr`, and only a slide with notes has a notes slide.
+  Checked on sample decks with the house repair check and in real PowerPoint.
+- **Not as in the spec:** there is no WebM. H.264 is always there on a Mac, so the video is always an `.mp4`, and the sentence
+  about `.webm` is never said. `file_open` on a run on sample data only notes the file (`ChatFiles.noted`), where the Electron app
+  has `LAHLAH_OPC_QUIET=1`.
+- **The video is silent.** `VideoMaker.make(..., sound:)` already takes a `VideoSound` (samples) and writes an AAC track, for
+  the spoken line and music the spec will get; nothing calls it with sound yet.
+- **Skills from skills.sh:** `WorkforceSkillShop.swift` (pure: the source, the zip, `SKILL.md`) and `WFSkillFetcher` (one zip from
+  `codeload.github.com`, 30 MB, 20 seconds, no redirect to another host). The dialog `WFSkillShopSheet` is shared with the iPhone.
+  `skill_install` asks through `OwnerAsks` with the buttons **Add skill** and **No** (`OwnerAsk.title/yes/no`); the engine has it
+  only where `skillFinder` and `skillAsk` are set (`WorkforceMac`), so the iPhone has the page button and not the tool.
+- **Group chat:** `WFGroupChatSheet` (the menu's **New group chat…**) saves a team with `store.save`, as Create team does.
+  `WFAssistant.answerTurns` and `workingLine` (shared, tested) give the bubbles and the line; a `Turn` has `memberId`, `name`
+  and `part`, and a `part` is not sent again with the next message. A saved `.png` is shown under the answer, at most 96 high.
+- **memory.md:** `WorkforceMemoryFile.swift` and `WFMember.importMemory`; the buttons are in the shared member editor, with the
+  system's own file dialogs on both platforms.
+- The iPhone has no + button, so it has none of the four tools and no chat panel for a group chat.
+- **Not tried in the running app or with a real model.** The Debug build was made without signing: this Mac's provisioning
+  profile does not hold the present development certificate.
+
 ## 4.35: files and folders in the chat
 
 Spec section 57, and the wait for the team's tools in section 15. Checks: `scripts/test-workforce.swift` (928) and
