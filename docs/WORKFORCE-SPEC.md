@@ -2149,6 +2149,41 @@ a workflow will run again; the status here says how its newest execution went.
 - Statuses completed, failed, completed, running, not run yet: `5 workflows: 1 running, 2 completed, 1 failed, 1 not run yet`.
   One completed: `1 workflow: 1 completed`. None: the line is not there.
 
+## 48. A memory is in four parts
+
+A memory list (the handbook, a project's, a team's, an agent's own) reads like a `MEMORY.md`: four parts under one roof, each
+with its own text box.
+
+| Part | What it holds | In the team file |
+|---|---|---|
+| Instructions | How the CEO wants things done | `kind: "instruction"` |
+| Facts | What is true | neither `kind` nor `section` |
+| Preferences | What the CEO likes | `section: "preference"` |
+| Commitments | What was promised, and by when | `section: "commitment"` |
+
+- `section` is left out for a fact and for an instruction. A value other than the two is kept as it is and counts as a fact.
+  So a file from before this section is unchanged: its notes are the facts.
+- Facts, preferences and commitments are all notes: the limits and the prompt of sections 17 and 20 do not change.
+
+### Screens
+- Wherever a memory list is shown: a row of four tabs, `Instructions`, `Facts`, `Preferences`, `Commitments`, each with its
+  count (on the phone, where only the names fit, the count is in the line under the tabs). It opens on Instructions. Under the tabs: one line that says what the part is for, the text box with its Add button,
+  and the entries of that part, the newest first. What is typed goes into the open part.
+- An entry can be moved to another part. Moving into Instructions is refused when there are 40.
+
+### Tools
+- `remember` also takes `section`: `fact` (default), `preference` or `commitment`. It is not used with `kind: instruction`.
+  With `replaces` and no `section`, the new note stays in the part of the note it replaces.
+- `memory_read` names each entry by its part in place of `note`: `- 2026-12-31, preference: …` (`instruction`, `fact`,
+  `preference` or `commitment`).
+
+### Test vectors
+- A note without `section` is a fact, and is written back without it.
+- `remember {note: "Short reports", section: "preference"}` writes `"section": "preference"` and no `kind`.
+- With `kind: "instruction"` from the CEO, `section` is not written.
+- `section: "idea"` in a file is kept, and the entry is a fact.
+- Moving a commitment to Facts removes `section`.
+
 ## 49. CEO Update on the phone: Opportunities, Reminders, Alerts
 
 The CEO opens the phone to see the few things that matter. After the three numbers the page has three sections, always in this

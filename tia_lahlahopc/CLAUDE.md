@@ -426,6 +426,15 @@ Spec sections 25 to 28. Checks: `scripts/test-workforce.swift` (551) and the new
   beside Telegram and WhatsApp. **Not tried against the live services yet**: only what they send was tested, from
   their documented shapes. Services that need a public webhook (LINE, Teams, Google Chat…) are listed as not possible.
 
+## 4.33: a memory is in four parts
+
+Spec section 48. Checks: `scripts/test-workforce.swift` (866).
+
+- `WFMemoryNote.section` is `preference` or `commitment`, and empty for a fact. An instruction stays `kind: instruction`. No migration: the
+  notes of before are the facts, and an older app keeps the field.
+- `WFMemoryNote.Part` is the four parts with their words. `PlannerApp/Workforce/WorkforceMemoryTabs.swift` draws the tabs on the Mac and the
+  phone; `WFMemoryList` takes only the keeper. `WorkforceStore.move` moves an entry in place, so its date and who saved it stay.
+
 ## 4.32: Settings in tabs, ontology in plain text, agents' former names, the goal picture, CEO Update for the iPhone
 
 Checks: `scripts/test-workforce.swift` (859), `scripts/test-self-update.swift`. A version that waits is announced as "New version …

@@ -40,12 +40,19 @@ struct WFMemoryList: View {
                 Text("\(note.by.isEmpty ? "You" : "Saved by \(note.by)") · \(note.at.formatted(date: .abbreviated, time: .omitted))").font(.ll(.caption)).foregroundStyle(LL.faint)
             }
             Spacer(minLength: 8)
-            Menu("Move") {
+            Menu {
                 ForEach(WFMemoryNote.Part.allCases.filter { $0 != note.part }, id: \.self) { other in
                     Button("To \(other.title)") { full = !workforce.store.move(note, to: other, memberId: keeper) }
                 }
+            } label: {
+                // The same height as Delete beside it.
+                Text("Move").font(.ll(size: 12, weight: .medium)).foregroundStyle(LL.ink)
+                    .padding(.horizontal, 9).frame(minHeight: 27)
+                    .background(LL.card, in: RoundedRectangle(cornerRadius: 8))
+                    .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(LL.hairlineStrong))
             }
-            .fixedSize()
+            .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+            .accessibilityLabel("Move this entry")
             LLDeleteButton(label: "Delete this entry") { workforce.store.forget(note, memberId: keeper) }
         }
     }

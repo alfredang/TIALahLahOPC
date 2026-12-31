@@ -771,6 +771,9 @@ extension WorkforceMacSupport {
         if Workforce.isDemo, UserDefaults.standard.bool(forKey: "workforceStarterTeam") {
             let store = Workforce.shared.store
             store.createStarterTeam()
+            #if DEBUG
+            Workforce.seedMemory(store)
+            #endif
             MacJobs.shared.showSample()
             // One connected connector, so the Connectors page shows a row as well as the grid.
             if store.doc.connectors.isEmpty {

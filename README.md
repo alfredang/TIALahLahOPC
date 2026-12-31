@@ -11,9 +11,9 @@ projects**. On iPhone and iPad they sync through your private iCloud.
 
 | App | Latest version | Where |
 |---|---|---|
-| TIA LahLah OPC (native Mac, our company's own) | **4.32** (build 115, 31 Dec 2026) | `tia_lahlahopc/` here; not offered for download |
+| TIA LahLah OPC (native Mac, our company's own) | **4.33** (build 116, 31 Dec 2026) | `tia_lahlahopc/` here; not offered for download |
 | LahLah OPC for iPhone and iPad | **4.3** on the App Store; 4.4 (build 60) in App Review since 31 Dec 2026 | `PlannerApp/` here |
-| LahLah OPC for Windows and Mac | **4.22.0** (31 Dec 2026) | [lahlahopc](https://github.com/alfredang/lahlahopc) |
+| LahLah OPC for Windows and Mac | **4.23.0** (31 Dec 2026) | [lahlahopc](https://github.com/alfredang/lahlahopc) |
 
 The two apps are kept in step: a feature added to one is added to the other.
 
@@ -38,8 +38,8 @@ Formerly LahLah OPC and Tertiary Planner. Your tasks, appointments and lists are
 | Platform | Get it | Source |
 |---|---|---|
 | iPhone / iPad | [App Store](https://apps.apple.com/app/id6785397240) (version 4.3; 4.4 is in App Review since 31 Dec 2026) | this repo (`PlannerApp/`) |
-| Mac | [LahLah-OPC.dmg](https://github.com/alfredang/lahlahopc/releases/latest/download/LahLah-OPC.dmg), **version 4.22.0** (31 Dec 2026): macOS 13 or newer, Apple silicon and Intel. Open it and drag the app onto **Applications** (signed and notarized). The same app as on Windows | [lahlahopc](https://github.com/alfredang/lahlahopc) |
-| Windows | [LahLah-OPC-Setup.exe](https://github.com/alfredang/lahlahopc/releases/latest/download/LahLah-OPC-Setup.exe), **version 4.22.0** (31 Dec 2026) (unsigned: Windows SmartScreen asks you to confirm) | [lahlahopc](https://github.com/alfredang/lahlahopc) |
+| Mac | [LahLah-OPC.dmg](https://github.com/alfredang/lahlahopc/releases/latest/download/LahLah-OPC.dmg), **version 4.23.0** (31 Dec 2026): macOS 13 or newer, Apple silicon and Intel. Open it and drag the app onto **Applications** (signed and notarized). The same app as on Windows | [lahlahopc](https://github.com/alfredang/lahlahopc) |
+| Windows | [LahLah-OPC-Setup.exe](https://github.com/alfredang/lahlahopc/releases/latest/download/LahLah-OPC-Setup.exe), **version 4.23.0** (31 Dec 2026) (unsigned: Windows SmartScreen asks you to confirm) | [lahlahopc](https://github.com/alfredang/lahlahopc) |
 | Android | [Google Play](https://play.google.com/store/apps/details?id=com.tertiaryinfotech.tertiaryplannerapp) (version 4.0: an earlier planner, without the company, CEO and workflow pages) | [lahlahopc_android](https://github.com/alfredang/lahlahopc_android) |
 
 The links always give the newest release, and the version you have is at the foot of the app's sidebar.
@@ -315,7 +315,8 @@ The iPhone and iPad apps share one private iCloud database. A team moves between
 - 💬 **Channels (Mac)** — chat with your agents from your phone: a Telegram bot for each agent, or one
   WhatsApp link they share. Only you are answered, and an agent asks there before it sends or changes something.
 - 🧠 **Memory and learning** — agents remember what you tell them, share what you want from everyone, and look
-  back after a longer task to save a better way of working. You can read, change or lock all of it.
+  back after a longer task to save a better way of working. A memory has four tabs: Instructions, Facts,
+  Preferences and Commitments. You can read, change or lock all of it.
 - 💬 **Feedback & About** — WhatsApp feedback, developer info and version; in the ⋯ menu on iPhone and iPad.
 
 ## Tech Stack
