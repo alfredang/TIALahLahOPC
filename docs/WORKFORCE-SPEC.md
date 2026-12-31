@@ -2460,12 +2460,26 @@ saved file joins the run's `saved`, so it is a chip under the answer.
 - `picture_write {path, html, width?, height?}`: a `.png` of a page. `html` is a whole page, or a part of one that the app puts in a page
   without margins. Each side is 200 to 2160 pixels; 1080 × 1080 when none is given. The file has exactly that many pixels, on a
   Retina screen too. It answers `Saved kopi-kaki/outputs/social/post.png (1080 × 1080, 212 KB).`
-- `video_write {path, scenes: [{html, seconds}], width?, height?}`: a `.mp4`, H.264, 30 pictures a second, without sound. 1 to 20
+- `video_write {path, scenes: [{html, seconds, voice?}], music?, width?, height?}`: a `.mp4`, H.264, 30 pictures a second, with sound (from 4.27.0). 1 to 20
   scenes, each 1 to 15 seconds (tenths count), 90 seconds in all at most; 1080 × 1920 when no size is given; an odd side is made even.
   Each scene is drawn once, exactly as `picture_write` draws a page, and shown with a slow zoom from 100% to 104%. The last 0.4 seconds
   of a scene fade into the next one. A computer that cannot make H.264 makes VP9 in a `.webm` file with the same name, and the answer
   starts with "This computer cannot make H.264 video, so it is a WebM file." It answers
-  `Saved kopi-kaki/outputs/video/launch.mp4 (1080 × 1920, 12 seconds, 1.4 MB).`
+  `Saved kopi-kaki/outputs/video/launch.mp4 (1080 × 1920, 12 seconds, with a voice, 1.4 MB).`
+  - **The words.** `voice` is what is said while a scene shows, at most 400 characters. The computer's own voice says it: `say` on a
+    Mac, the speech engine of Windows. No key, and nothing goes to the web. The words are given to the voice in a file, never on a
+    command line. A voice says about 2.3 words a second (a character of Chinese, Japanese or Korean counts as half a word), so a
+    scene must last the time its words take and 0.3 seconds before and after, rounded up to a tenth: 10 words need 5 seconds.
+    A scene too short for its words is refused before anything is drawn. The words start 0.3 seconds after the scene does, and
+    never sooner than 0.15 seconds after the words of the scene before.
+  - **The music.** `music` is `calm` (when none is given), `upbeat` or `none`. The app makes it itself, sample by sample: four chords
+    that go round, a plucked note on every half beat, and a drum on the beat when it is upbeat. No file is loaded. It is quieter
+    while somebody speaks, comes in over 0.4 seconds and goes out over the last second.
+  - **The file.** One track of sound, two channels, 48,000 samples a second: AAC in an `.mp4`, Opus in a `.webm`, and Opus in an
+    `.mp4` on a computer that makes no AAC. The answer says `with a voice`, `with music` or `without sound`.
+  - A computer that cannot say the words still makes the video, and the answer starts with "This computer could not say the words,
+    so the video has music only." (with `music: none`: "…so the video has no sound."). A computer that encodes no sound: "This
+    computer cannot put sound in a video, so it has none."
 - `file_open {path}`: opens a file that is attached, or in an attached folder, with its own app: a page in the browser, a deck in
   PowerPoint. Only the kinds a chip opens (section 57), and `mp4`, `webm` and `mov` are among them now. Only the agent the CEO
   wrote to has it, in a task that came from the CEO's own words, never an agent that was handed a part. It answers `Opened kopi-kaki/outputs/deck/kopi-kaki.pptx.`
@@ -2479,6 +2493,13 @@ saved file joins the run's `saved`, so it is a chip under the answer.
   the page by the app before it is drawn. One that names anything on the web is refused before anything is drawn:
   `A page cannot load anything from the web: "https://example.com/logo.png". Use a picture from an attached folder, or draw it with CSS or SVG.`
 - The HTML is at most 500,000 characters. A page that is not drawn in 20 seconds: "The page could not be drawn. Make it simpler."
+- `page_open {url}` (from 4.27.0): opens a page on the web in the CEO's browser, when the CEO asks to see a site or a social network.
+  Only an https address; a bare name such as `linkedin.com/feed` gets `https://` in front. Refused: any other scheme, a name and
+  password in the address, a name without a dot, a number address, more than 2,000 characters: "Give the page as an https address,
+  such as https://www.linkedin.com/." Only the agent the CEO wrote to has it, in a task from the CEO's own words, and never while it
+  looks back. The CEO is asked each time, without "Always allow": "<Agent> wants to open <host>", "The page opens in your browser.
+  Nothing is sent to it but its address.", the address under **The page**, and the buttons **Open page** and **No**. It answers
+  "Opened https://linkedin.com/feed in the browser." A file the agent made is opened with `file_open`, never with this.
 - A video is put together in a second window of that session, with the app's own script and still no network: each picture of the film is
   drawn on a canvas and encoded as it is drawn, so a 90 second video does not take 90 seconds.
 
@@ -2502,6 +2523,8 @@ before. A picture that is gone is the chip again. Every other kind keeps its chi
 - "A video needs at least one scene." "A video has at most 20 scenes: this one has 24." "Scene 2 needs its html."
   "Scene 2: a scene lasts from 1 to 15 seconds." "A video is at most 90 seconds long: these scenes add up to 120."
 - "This computer cannot make a video." when it encodes neither H.264 nor VP9.
+- "The music is calm, upbeat or none." "Scene 2: the words are at most 400 characters."
+  "Scene 2: its words take about 5.9 seconds to say. Give the scene 5.9 seconds or more, or fewer words."
 
 ### Test vectors
 - Names: `deck.PPTX` is a deck's name; `deck.ppt`, `deck` and `deck.pptx.txt` are not. `post.png` yes, `post.jpg` no. `launch.mp4` yes, `launch.mov` no.
@@ -2540,8 +2563,18 @@ An owner is letters, digits and `-`, at most 39; a repository is letters, digits
 - The app downloads `https://codeload.github.com/<owner>/<repo>/zip/HEAD` in the main process: https only, that host only, no
   redirect to another host followed, at most 30 MB, 20 seconds. No sign-in and no GitHub API, so there is no hourly limit.
 - It reads every `SKILL.md` in the zip (section on Skills: name and description from the frontmatter, the folder's name when it has
-  none), at most 1 MB each, and nothing else. **Nothing in the repository is run or kept.** A `SKILL.md` that cannot be read is left out.
-- The skills are in the order of their names, at most 50. Two with the same name: the first one, by its path.
+  none), at most 1 MB each. **Nothing in the repository is run.** A `SKILL.md` that cannot be read is left out.
+- **The files of a skill (from 4.27.0).** The text files in the skill's own folder are kept with it, as `files: [{path, text}]` on the
+  skill, the path from the skill's folder (`references/command.md`): `.md .mdx .txt .json .yaml .yml .csv .tsv .html .htm .css .xml
+  .svg .toml .js .mjs .cjs .ts .tsx .jsx .py .sh .rb .go .sql`. Left out: `SKILL.md` itself, a licence file, a hidden file, anything
+  in `node_modules`, a file of more than 100,000 characters, an empty one, one with a zero byte in it. At most 40 files and 600,000
+  characters for one skill, in the order of their paths. A script among them is text to read: it is never run. A `SKILL.md` at the
+  top of a repository has the whole repository beside it, so that skill keeps no files.
+- `skill_read {name, file?}`: without `file` it answers with the instructions, and for a skill with files a last line
+  "Files of this skill, as text (open one with skill_read and \`file\`; a script in them is to read, it is never run): a, b".
+  With `file` it answers with that file's text: by its path, without case, or by its last part alone. "Web design has no file called
+  nope.md. It has: references/command.md, templates/page.html." "Web design has no files: its instructions are all of it."
+- The skills are in the order of their names, at most 300. Two with the same name: the first one, by its path.
 - With a skill's name given, only that one is listed: by its name or its folder's name, without case.
 - "No public repository owner/repo was found on GitHub. Check the name." (404) · "owner/repo is larger than 30 MB, too large to look through." ·
   "owner/repo has no SKILL.md in it, so there is no skill to add." · "owner/repo has no skill called x. It has: a, b, c." ·
@@ -2549,7 +2582,7 @@ An owner is letters, digits and `-`, at most 39; a repository is letters, digits
 
 ### The Skills page
 - A button **Add from skills.sh…** beside **Add from library**. It opens the dialog **Skills from skills.sh**: the field
-  **Skill or repository**, the button **Find skills**, and under it "Only the SKILL.md text of each skill is read. Nothing in the repository is run."
+  **Skill or repository**, the button **Find skills**, and under it "Only text is read: each skill's SKILL.md and the text files in its folder. Nothing in the repository is run."
 - The skills found are listed with name and description, each with **Add**, and **Add all** above them when there is more than one. One that is
   there already (an imported skill with that name) shows **Added**.
 - An added skill is a skill like any other, with `source: "imported"`: the CEO can change it and gives it to agents in the member editor.
