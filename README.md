@@ -306,6 +306,13 @@ The iPhone and iPad apps share one private iCloud database. A team moves between
   shows what each agent answered, with its name and avatar, before the lead's answer.
 - 🧠 **memory.md (iPhone + Mac)** — **Export memory.md…** and **Import memory.md…** in an agent's editor move its
   memory between agents, devices and the Windows app.
+- 🪪 **An agent's page in five groups (iPhone + Mac)** — **Who am I** (name, avatar, persona, instructions, a
+  conversational style and a voice choice), **How I think** (model, agent, company and project memory, tokens per day and
+  by agent, providers), **My capabilities** (tools and skills), **My channels** and **My routines**.
+- 🔌 **Connectors in groups (Mac)** — Ready to connect is sorted into Google, Microsoft, Communication, Productivity,
+  Documents and files, Design, Payments, Research and web, Developer and data. LahLah Voice, LahLah Drama and LahLah Video
+  are cards that download the app.
+- 🌗 **Theme** — Dark, Light or System in Settings, Light at first; on the Mac a switch in the top bar sets it too.
 - 📰 **Updates and Logs (iPhone + Mac)** — **Updates** holds only the briefs and weekly updates
   you act on (Morning Brief, Business Brief, and the weekly strategy, project, HR and AI-news
   updates); every other agent report is in **Logs** so it doesn't distract. On iPhone these are the
