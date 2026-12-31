@@ -2359,3 +2359,53 @@ Test vectors:
   `send_message`, `delete_event`, `label_thread`, `get_and_delete`, `foo`.
 - Saved answer: `/Users/me/.claude/projects/-tmp-run/abc/tool-results/a.json` → may be read;
   `/Users/me/.claude/settings.json`, `…/tool-results/../../.ssh/id_rsa`, `/etc/passwd` → refused.
+
+## 53. A report in points, and a link that opens the email
+
+The CEO reads an update and acts from it. So each thing is one point that says what it is, when it is due and who does what, and a
+point that comes from an email ends with a link that opens that email.
+
+- **The shape.** A job whose reports show in CEO Update (section 23) tells its agent, after the rule for the `CEO:` lines (section 39),
+  to write the report so, without headings:
+  1. One point for each thing that needs somebody to act, the most urgent first. A point starts with `• `, then the thing in bold
+     with a colon, then when it is due in bold when it has a time, then in one or two sentences what happened and who does what next.
+  2. One short paragraph for what is settled or only to know.
+  3. One last paragraph on the CEO's own day: what is on, and what to check before it.
+
+  This goes before what the job's instructions say about the shape of the answer. What they say about content, sources and files still holds.
+- **The link.** A point or a sentence that comes from an email ends with the word `Email` (in the language of the report), a space
+  and the email's address in round brackets. The address is the one the tool gave for that email. When the tool gave none it is
+  `https://mail.google.com/mail/u/?authuser=<mailbox>#all/<id>`: the mailbox the email is in, with `%40` for `@`, and the id of the
+  email or of its thread. The agent uses only an id and a mailbox that a tool gave; without them the link is left out. The form
+  `…/mail/u/0/…` is not used: it opens whichever account the browser has first.
+- **Showing a report.** Where the app shows a report as text (the panel of CEO Update, an execution, the phone), every address opens with a click:
+  - A Markdown link `[words](address)` stays as it is, and so does `<address>` and everything inside `` `code` ``.
+  - `Word (address)`, also with the wide brackets `（ ）`: the word becomes the link and the address is not shown. The word is what
+    stands directly before the bracket, with one space at most between them, back to the nearest space, bracket or one of
+    `. , ; : ! ?` and `。 ， ； ： ！ ？ 、`.
+  - Any other address becomes a link that shows the name of its site, without `www.`.
+  - An address starts with `https://` and runs to the next space, `"`, `<`, `>` or character outside ASCII. In brackets it
+    ends at the closing bracket. Elsewhere `. , ; : ! ? ' "` at its end are not part of it, nor is a `)` that no `(` in it opens.
+    In the link the brackets of an address are written `%28` and `%29`.
+  - Only `https` links open. Any other link shows its words and does nothing, and an address that starts otherwise stays text.
+- **In the list** a title, a `CEO:` sentence and each line under a title leave out a `Word (address)` at the end, and show any other
+  link's word only.
+- **The app's own Gmail tool**, where an app has one (TIA LahLah OPC's Google connector), gives every email its address in this form
+  with the mailbox that is signed in. LahLah OPC has no Gmail tool of its own: its agents read mail through a ready-made connector
+  or the account's (section 52), and build the address from the id.
+
+### Test vectors
+- `• **Hall booking:** **Today.** Finance pays the deposit. Email (https://mail.google.com/mail/u/?authuser=office%40example.com#all/18c2f0a1b2c3d4e5)`
+  is shown as `• **Hall booking:** **Today.** Finance pays the deposit. [Email](https://mail.google.com/mail/u/?authuser=office%40example.com#all/18c2f0a1b2c3d4e5)`.
+  As a title it is "Hall booking: Today. Finance pays the deposit."
+- `已确认。更正邮件（https://example.com/a）；下一步` → `已确认。[更正邮件](https://example.com/a)；下一步`.
+- `See https://www.example.com/a_(b).` → `See [example.com](https://www.example.com/a_%28b%29).`
+- `(https://example.com/x), then` → `([example.com](https://example.com/x)), then`.
+- `Read "https://example.com/q?a=1&b=2", please` → `Read "[example.com](https://example.com/q?a=1&b=2)", please`.
+- Unchanged: `[Email](https://example.com/1)`, `<https://example.com/2>`, `` `curl https://example.com/3` ``, `ftp://example.com/4`, `http://example.com/6`,
+  `Email (http://example.com/7)`, `Email (later)`.
+- `**Email** (https://example.com/5)` → `[**Email**](https://example.com/5)`.
+- Opens: `https://example.com`, `HTTPS://example.com`. Does nothing: `http://example.com`, `planner://todo/1`, `file:///etc/hosts`, `javascript:alert(1)`, `mailto:a@example.com`.
+- The lines under a title for `Send it today. Email (https://example.com/1)` and `Then call https://www.example.com/x.` are
+  "Send it today." and "Then call example.com."
+- `CEO: risk: The deposit is due today; ask Finance to pay. Email (https://example.com/1)` is the entry "The deposit is due today; ask Finance to pay."

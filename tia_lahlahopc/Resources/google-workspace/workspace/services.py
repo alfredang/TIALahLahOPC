@@ -176,6 +176,22 @@ def extract_body(payload: dict) -> str:
     return ""
 
 
+_mailbox: Optional[str] = None
+
+
+def mail_url(place: str) -> str:
+    """The Gmail address of an email or a folder, in the mailbox that is signed in.
+
+    `u/0` would open whichever account the browser has first, so the link names the mailbox.
+    """
+    global _mailbox
+    if not _mailbox:
+        _mailbox = client.account_email() or None
+    if not _mailbox:
+        return f"https://mail.google.com/mail/#{place}"
+    return f"https://mail.google.com/mail/u/?authuser={quote(_mailbox, safe='')}#{place}"
+
+
 def _message_meta(message: dict) -> dict:
     payload = message.get("payload") or {}
     headers = _headers(payload)
@@ -202,7 +218,7 @@ def _message_meta(message: dict) -> dict:
         "hasAttachments": any(
             part.get("filename") for part in _parts(payload) if isinstance(part, dict)
         ),
-        "webUrl": f"https://mail.google.com/mail/u/0/#all/{message.get('id')}",
+        "webUrl": mail_url(f"all/{message.get('id')}"),
     }
 
 
@@ -357,7 +373,7 @@ def gmail_send(*, to: str, subject: str, body: str, cc: str = "", bcc: str = "",
         "id": sent.get("id"),
         "threadId": sent.get("threadId"),
         "labels": sent.get("labelIds") or [],
-        "webUrl": f"https://mail.google.com/mail/u/0/#all/{sent.get('id')}",
+        "webUrl": mail_url(f"all/{sent.get('id')}"),
     }
 
 
@@ -373,7 +389,7 @@ def gmail_draft(*, to: str, subject: str, body: str, cc: str = "", bcc: str = ""
         "draftId": draft.get("id"),
         "messageId": (draft.get("message") or {}).get("id"),
         "threadId": (draft.get("message") or {}).get("threadId"),
-        "webUrl": "https://mail.google.com/mail/u/0/#drafts",
+        "webUrl": mail_url("drafts"),
     }
 
 
@@ -404,7 +420,7 @@ def gmail_update_draft(
         "draftId": draft.get("id") or key,
         "messageId": inner.get("id"),
         "threadId": inner.get("threadId"),
-        "webUrl": "https://mail.google.com/mail/u/0/#drafts",
+        "webUrl": mail_url("drafts"),
         "updated": True,
     }
 
@@ -435,7 +451,7 @@ def gmail_forward(message_id: str, *, to: str, note: str = "", cc: str = "", bcc
         "id": sent.get("id"),
         "threadId": sent.get("threadId"),
         "forwardedFrom": message_id,
-        "webUrl": f"https://mail.google.com/mail/u/0/#all/{sent.get('id')}",
+        "webUrl": mail_url(f"all/{sent.get('id')}"),
     }
 
 

@@ -278,6 +278,13 @@ the workspace `memory/` folder.
   not given (`--disallowedTools`), and sends every other call to the team bridge's `approve` tool
   (`--permission-prompt-tool`), which lets reads through and asks the owner for the rest. Full-access runs skip all of this,
   as before. Test: `-seedSampleData -workforceSelfTest <file> -connectorTest YES -claudeAccountTest YES`.
+- **A report in points, and a link that opens the email** (spec section 53, after 4.32): the rule the agents get is `WFLinks.rule` in
+  `PlannerApp/Workforce/WorkforceLive.swift`, added to a job's task in `MacJobs.runAgent` after the rule for the `CEO:` lines. `WFLinks.rich`
+  shows a report: `Word (https://…)` becomes a link on the word, any other `https` address a link named by its site, and no other kind
+  of link opens. `MacUpdatesPane.rich` and the phone's `WFCEOLineView` use it. Company-only: the Google helper
+  (`Resources/google-workspace/workspace/services.py`, `mail_url`) gives each email's `webUrl` with `authuser=<the signed-in mailbox>`,
+  never `/mail/u/0/`, which opens whichever account the browser has first. The live job instructions (`Application Support/Planner/Jobs/*.md`)
+  say the same shape in their "Your answer" part; they are the owner's files and are not in this repository.
 - **The agent's own AI account first** (spec section 52, after 4.32): the rules are in `PlannerApp/Workforce/WorkforceAccounts.swift`
   (`WFAccounts`: which door a connector uses, which tool names only read), with test vectors in `scripts/test-workforce.swift`.
   `MacConnectors.account(_:for:)` decides per run: the app's own connection first (`ownConnected`: a program, the Google

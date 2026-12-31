@@ -532,7 +532,7 @@ struct WFCEOLineView: View {
                         // Line by line, so that the lists of the report stay lists.
                         ForEach(Array(line.text.components(separatedBy: .newlines).enumerated()), id: \.offset) { _, row in
                             if !row.trimmingCharacters(in: .whitespaces).isEmpty {
-                                Text((try? AttributedString(markdown: row, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(row))
+                                Text(WFLinks.rich(row))
                                     .font(.ll(.callout))
                                     .fixedSize(horizontal: false, vertical: true)
                             }

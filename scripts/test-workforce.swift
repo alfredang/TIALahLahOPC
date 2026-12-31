@@ -2639,5 +2639,31 @@ struct WorkforceTests {
         check(WFAccounts.codexStep(#"{"type":"item.completed","item":{"type":"mcp_tool_call","server":"team","tool":"board_list"}}"#, items: chatList.items, app: "x") == nil, "accounts: a team tool in Codex is no account call")
         check(WFAccounts.prompt(.codex, names: ["Gmail"]).contains("only read") && WFAccounts.prompt(.claudeCode, names: ["Gmail"]).contains("mcp__claude_ai_") && WFAccounts.prompt(.api, names: ["Gmail"]).isEmpty && WFAccounts.prompt(.codex, names: []).isEmpty, "accounts: what the agent is told")
         }
+
+        // Spec section 53: a report in points, and a link that opens the email.
+        do {
+            let mail = "https://mail.google.com/mail/u/?authuser=office%40example.com#all/18c2f0a1b2c3d4e5"
+            let point = "• **Hall booking:** **Today.** Finance pays the deposit. Email (\(mail))"
+            equal(WFLinks.linked(point), "• **Hall booking:** **Today.** Finance pays the deposit. [Email](\(mail))", "53: the word before an address in brackets is the link")
+            equal(WFHeadline.plain(point), "Hall booking: Today. Finance pays the deposit.", "53: a title leaves the link at its end out")
+            equal(WFLinks.linked("已确认。更正邮件（https://example.com/a）；下一步"), "已确认。[更正邮件](https://example.com/a)；下一步", "53: wide brackets and a word without spaces")
+            equal(WFLinks.linked("See https://www.example.com/a_(b)."), "See [example.com](https://www.example.com/a_%28b%29).", "53: another address shows its site")
+            equal(WFLinks.linked("(https://example.com/x), then"), "([example.com](https://example.com/x)), then", "53: an address alone in brackets")
+            equal(WFLinks.linked(#"Read "https://example.com/q?a=1&b=2", please"#), #"Read "[example.com](https://example.com/q?a=1&b=2)", please"#, "53: an address in quotes")
+            for same in ["[Email](https://example.com/1)", "<https://example.com/2>", "`curl https://example.com/3`", "ftp://example.com/4", "http://example.com/6", "Email (http://example.com/7)", "Email (later)"] {
+                equal(WFLinks.linked(same), same, "53: stays as it is: \(same)")
+            }
+            equal(WFLinks.linked("**Email** (https://example.com/5)"), "[**Email**](https://example.com/5)", "53: a bold word")
+            check(["https://example.com", "HTTPS://example.com"].allSatisfy { WFLinks.opens(URL(string: $0)!) }, "53: https links open")
+            check(["http://example.com", "planner://todo/1", "file:///etc/hosts", "javascript:alert(1)", "mailto:a@example.com"].allSatisfy { !WFLinks.opens(URL(string: $0)!) }, "53: no other link opens")
+            let shown = WFLinks.rich("\(point)\n[Open](planner://todo/1)")
+            equal(shown.runs.compactMap(\.link).map(\.absoluteString), [mail], "53: the shown report has the email link and no other")
+            equal(String(shown.characters), "• Hall booking: Today. Finance pays the deposit. Email\nOpen", "53: and shows words, not addresses")
+            let entry = WFUpdate(id: "u", at: Date(timeIntervalSince1970: 0), name: "A", title: "T", text: "Send it today. Email (https://example.com/1)\nThen call https://www.example.com/x.")
+            equal(entry.summary, "Send it today. Then call example.com.", "53: the lines under a title leave the link at the end out and show a site's name")
+            let read = WFTopic.read("CEO: risk: The deposit is due today; ask Finance to pay. Email (https://example.com/1)\n\nThe report.")
+            equal(read.points?.map(\.text) ?? [], ["The deposit is due today; ask Finance to pay."], "53: a CEO line without its link")
+            check(WFLinks.rule.contains("authuser=") && WFLinks.rule.contains("• **") && !WFLinks.rule.contains("\n"), "53: the rule names the shape and the link, in one line")
+        }
     }
 }
