@@ -538,6 +538,23 @@ final class WorkforceMacSupport {
         let workforce = Workforce.shared
         workforce.engine.externalRunners = [.claudeCode: WFClaudeCodeRunner(store: workforce.store), .codex: WFCodexRunner(store: workforce.store)]
         workforce.engine.localConnectors = MacConnectors.shared
+        // Skills from skills.sh (spec section 59): fetched as a zip from GitHub, added only after the CEO's yes.
+        workforce.engine.skillFinder = { try await WFSkillFetcher.find($0) }
+        workforce.engine.skillAsk = { agent, skill, from, run in
+            let session = "skill-" + run
+            let ask = OwnerAsk(agent: agent, connector: "Skills", message: WFSkillShop.askText(agent),
+                               details: [.init(name: "What it is for", value: skill.description.isEmpty ? "The skill gives no description." : skill.description), .init(name: "Where it comes from", value: from)],
+                               canRemember: false, title: WFSkillShop.question(agent, skill.name), yes: WFSkillShop.addSkill, no: WFSkillShop.no)
+            OwnerAsks.shared.begin(session)
+            defer { OwnerAsks.shared.end(session) }
+            let answer = await withTaskCancellationHandler { await OwnerAsks.shared.put(ask, from: session) } onCancel: { Task { @MainActor in OwnerAsks.shared.end(session) } }
+            return switch answer {
+            case .once, .always: .yes
+            case .no: .no
+            case .late: .late
+            case .stopped: .stopped
+            }
+        }
         MacConnectors.shared.start()
         AgentChannels.shared.start()
         let tell = Workforce.shared.engine.onFinished

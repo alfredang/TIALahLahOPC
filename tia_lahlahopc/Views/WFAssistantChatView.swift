@@ -36,6 +36,8 @@ struct WFAssistantChatView: View {
     @State private var runID: String?
     @State private var showingConsent = false
     @State private var dropping = false
+    /// The hand-off answers that are shown whole (spec section 60).
+    @State private var whole = Set<Int>()
     @FocusState private var focused: Bool
     private var files: ChatFiles { .shared }
     @ObservedObject private var voice = LahLahVoiceLink.shared
@@ -52,7 +54,7 @@ struct WFAssistantChatView: View {
             ScrollViewReader { proxy in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 12) {
-                        if turns.isEmpty { empty } else { ForEach(Array(turns.enumerated()), id: \.offset) { turn($0.element) } }
+                        if turns.isEmpty { empty } else { ForEach(Array(turns.enumerated()), id: \.offset) { turn($0.element, at: $0.offset) } }
                         if runID != nil { working }
                         Color.clear.frame(height: 1).id("end")
                     }
@@ -111,7 +113,7 @@ struct WFAssistantChatView: View {
         }
     }
 
-    @ViewBuilder private func turn(_ turn: WFAssistant.Turn) -> some View {
+    @ViewBuilder private func turn(_ turn: WFAssistant.Turn, at index: Int) -> some View {
         if turn.owner {
             if let names = turn.files, !names.isEmpty {
                 FileChips(chips: names.map { .init(id: $0, name: $0, icon: "paperclip") }, trailing: true)
@@ -121,11 +123,49 @@ struct WFAssistantChatView: View {
                 .background(LL.ember.opacity(0.14), in: RoundedRectangle(cornerRadius: 12))
                 .frame(maxWidth: .infinity, alignment: .trailing)
         } else {
-            Text(Self.rich(turn.text)).font(.ll(.body)).foregroundStyle(turn.failed ? SwiftUI.Color(red: 0.6, green: 0.1, blue: 0.1) : LL.ink)
-                .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+            // Who said it, when more than one agent answered (spec section 60).
+            if let name = turn.name {
+                HStack(spacing: 6) {
+                    WFAvatar(member: turn.memberId.flatMap { workforce.store.doc.member($0) } ?? member, size: 20)
+                    Text(name).font(.ll(size: 12, weight: .semibold)).foregroundStyle(LL.ink)
+                }
+                .accessibilityElement(children: .combine)
+            }
+            if turn.part == true {
+                let shown = WFAssistant.bubbleText(turn.text, whole: whole.contains(index))
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(Self.rich(shown.text)).font(.ll(.callout)).foregroundStyle(LL.ink).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                    if shown.more {
+                        Button(whole.contains(index) ? WFAssistant.showLess : WFAssistant.showMore) {
+                            if whole.contains(index) { whole.remove(index) } else { whole.insert(index) }
+                        }
+                        .buttonStyle(.plain).font(.ll(size: 12, weight: .semibold)).foregroundStyle(LL.emberInk)
+                    }
+                }
+                .padding(.horizontal, 12).padding(.vertical, 8)
                 .frame(maxWidth: .infinity, alignment: .leading)
+                .background(LL.card, in: RoundedRectangle(cornerRadius: 12))
+                .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(LL.hairline))
+            } else {
+                Text(Self.rich(turn.text)).font(.ll(.body)).foregroundStyle(turn.failed ? SwiftUI.Color(red: 0.6, green: 0.1, blue: 0.1) : LL.ink)
+                    .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
             if let names = turn.files, !names.isEmpty {
-                FileChips(chips: names.map { .init(id: $0, name: $0, icon: "doc.text") }, open: { files.open($0.name) })
+                // A saved picture is shown as itself; a press opens it (spec section 58).
+                let pictures = names.filter { WFFiles.extensionOf($0) == "png" && files.location($0) != nil }
+                ForEach(pictures, id: \.self) { name in
+                    if let url = files.location(name), let image = NSImage(contentsOf: url) {
+                        Button { files.open(name) } label: {
+                            Image(nsImage: image).resizable().scaledToFit().frame(maxHeight: 96)
+                                .clipShape(RoundedRectangle(cornerRadius: 8))
+                                .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(LL.hairlineStrong))
+                        }
+                        .buttonStyle(.plain).help("Open \(name)").accessibilityLabel("Open \(name)")
+                    }
+                }
+                let others = names.filter { !pictures.contains($0) }
+                if !others.isEmpty { FileChips(chips: others.map { .init(id: $0, name: $0, icon: "doc.text") }, open: { files.open($0.name) }) }
             }
         }
     }
@@ -133,7 +173,7 @@ struct WFAssistantChatView: View {
     private var working: some View {
         HStack(spacing: 8) {
             ProgressView().controlSize(.small)
-            Text(run?.steps.last?.title.isEmpty == false ? run!.steps.last!.title : "\(member.name) is working…")
+            Text(WFAssistant.workingLine(workforce.store.runs, run, lead: member.name) { workforce.store.doc.member($0)?.name })
                 .font(.ll(.footnote)).foregroundStyle(LL.muted).lineLimit(2)
             Spacer(minLength: 0)
             Button("Stop") { if let runID { workforce.engine.stop(runID) } }.llButton().controlSize(.small)
@@ -213,16 +253,15 @@ struct WFAssistantChatView: View {
 
     private func finish() {
         guard let run, run.status != .running else { return }
-        let ok = run.status == .succeeded
-        let said = ok ? run.output : (run.error.isEmpty ? "The task did not finish." : run.error)
-        turns = WFAssistant.keep(turns + [WFAssistant.Turn(owner: false, text: said, failed: !ok, files: run.saved)])
+        // Every agent that was handed a part and answered, then the answer itself (spec section 60).
+        turns = WFAssistant.keep(turns + WFAssistant.answerTurns(workforce.store.runs, run) { workforce.store.doc.member($0)?.name })
         runID = nil
         save()
     }
 
     private func newChat() {
         if let runID { workforce.engine.stop(runID) }
-        (turns, runID, text) = ([], nil, "")
+        (turns, runID, text, whole) = ([], nil, "", [])
         files.clear()
         save()
         focused = true

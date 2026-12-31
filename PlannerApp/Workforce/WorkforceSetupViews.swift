@@ -11,6 +11,7 @@ struct WFSetupView: View {
     @Environment(Workforce.self) private var workforce
     @State private var editingConnector: WFConnector?
     @State private var editingSkill: WFSkill?
+    @State private var shoppingSkills = false
     @State private var showingConsent = false
 
     private var doc: WorkforceDoc { workforce.store.doc }
@@ -49,6 +50,8 @@ struct WFSetupView: View {
                             .buttonStyle(.plain)
                     }
                     Button { editingSkill = WFSkill() } label: { Label("Add skill", systemImage: "plus") }
+                    Button { shoppingSkills = true } label: { Label(WFSkillShop.button, systemImage: "square.and.arrow.down") }
+                        .accessibilityIdentifier("workforce.skillShop")
                 } header: { Text("Skills") } footer: {
                     Text("A skill is a set of instructions you write once and give to any number of agents.")
                 }
@@ -74,6 +77,7 @@ struct WFSetupView: View {
         .formStyle(.grouped)
         .sheet(item: $editingConnector) { WFConnectorEditor(connector: $0) }
         .sheet(item: $editingSkill) { WFSkillEditor(skill: $0) }
+        .sheet(isPresented: $shoppingSkills) { WFSkillShopSheet().environment(workforce) }
         .sheet(isPresented: $showingConsent) { WFConsentSheet() }
     }
 }

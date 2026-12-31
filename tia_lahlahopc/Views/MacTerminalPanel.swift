@@ -254,6 +254,7 @@ struct MacTerminalPanel: View {
     /// Claude Code answers.
     @AppStorage(WFAssistantPanel.choiceKey) private var memberID = ""
     @State private var freshChat = 0
+    @State private var groupChat = false
     /// The panel sits outside the pages' environment.
     private var workforce: Workforce { Workforce.shared }
 
@@ -396,6 +397,13 @@ struct MacTerminalPanel: View {
                     }
                 }
             }
+            // A team made from the chat itself (spec section 60); it needs two agents.
+            if agents.count >= 2 {
+                Divider()
+                Button { if !WFAssistantPanel.busy { groupChat = true } } label: { Label(WFAssistant.groupNew, systemImage: "bubble.left.and.bubble.right") }
+                    .disabled(busy)
+                    .accessibilityIdentifier("assistant.groupChat")
+            }
         } label: {
             HStack(spacing: 6) {
                 Text(who.map(Self.label) ?? tabs.selectedTerminal.title)
@@ -409,6 +417,7 @@ struct MacTerminalPanel: View {
         }
         .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
         .help("Who answers: Codex, Claude Code, one of your agents or a team")
+        .sheet(isPresented: $groupChat) { WFGroupChatSheet().environment(Workforce.shared) }
         .accessibilityIdentifier("assistant.who")
     }
 
