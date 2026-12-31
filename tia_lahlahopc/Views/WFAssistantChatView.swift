@@ -35,6 +35,7 @@ struct WFAssistantChatView: View {
     @State private var runID: String?
     @State private var showingConsent = false
     @FocusState private var focused: Bool
+    @ObservedObject private var voice = LahLahVoiceLink.shared
 
     private static let turnsKey = WFAssistantPanel.turnsKey, whoKey = WFAssistantPanel.whoKey
 
@@ -58,7 +59,6 @@ struct WFAssistantChatView: View {
                 .onChange(of: turns.count) { withAnimation { proxy.scrollTo("end", anchor: .bottom) } }
                 .onChange(of: runID) { withAnimation { proxy.scrollTo("end", anchor: .bottom) } }
             }
-            LL.hairline.frame(height: 1)
             box
         }
         .background(LL.panel)
@@ -115,23 +115,50 @@ struct WFAssistantChatView: View {
         }
     }
 
+    /// The same box as the Claude Code and Codex chat: the text on top, then the mic and Send (spec section 44).
     private var box: some View {
-        HStack(alignment: .bottom, spacing: 8) {
+        let lit = focused || voice.state == .listening
+        return VStack(spacing: 4) {
             TextField(team.map { WFAssistant.teamHint($0.name) } ?? "Ask \(member.name). Enter sends, Shift+Enter makes a new line.", text: $text, axis: .vertical)
-                .textFieldStyle(.plain).font(.ll(.body)).lineLimit(1...6).focused($focused)
-                .padding(10)
-                .background(LL.card, in: RoundedRectangle(cornerRadius: 10))
-                .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(LL.hairlineStrong))
+                .textFieldStyle(.plain).font(.ll(size: 13.5)).lineLimit(2...7).focused($focused)
+                .padding(.horizontal, 4)
                 .onSubmit(send)
                 .accessibilityIdentifier("assistant.box")
-            WFVoiceButton { focused = true }
-            Button(action: send) {
-                Image(systemName: "paperplane.fill").font(.system(size: 14)).foregroundStyle(.white)
-                    .frame(width: 36, height: 36).background(canSend ? LL.ink : LL.muted.opacity(0.5), in: RoundedRectangle(cornerRadius: 10))
+            HStack(spacing: 6) {
+                modelMenu
+                Spacer(minLength: 0)
+                WFVoiceButton { focused = true }
+                Button(action: send) {
+                    Text("Send").font(.ll(size: 13, weight: .bold)).foregroundStyle(LL.onEmber)
+                        .padding(.horizontal, 16).frame(height: 32)
+                        .background(LL.ember, in: RoundedRectangle(cornerRadius: 9))
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain).help(canSend ? "Send (Return)" : "Type a message first").accessibilityLabel("Send")
             }
-            .buttonStyle(.plain).disabled(!canSend).help("Send").accessibilityLabel("Send")
         }
-        .padding(10)
+        .padding(.horizontal, 8)
+        .padding(.top, 8)
+        .padding(.bottom, 6)
+        .background(LL.card, in: RoundedRectangle(cornerRadius: 12))
+        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(lit ? LL.ember : LL.hairlineStrong, lineWidth: lit ? 1.5 : 1))
+        .padding(.horizontal, 10)
+        .padding(.top, 8)
+        .padding(.bottom, 10)
+    }
+
+    /// The model of the agent that answers. A pick is saved on the agent (spec section 44).
+    private var modelMenu: some View {
+        let agent = workforce.store.doc.member(member.id) ?? member
+        return Picker("Model", selection: Binding(get: { agent.model.model }, set: { model in
+            if let changed = WFAssistant.picking(model, for: agent) { try? workforce.store.save(changed) }
+        })) {
+            ForEach(WFAssistant.modelChoices(agent), id: \.id) { Text($0.label).tag($0.id) }
+        }
+        .labelsHidden().pickerStyle(.menu).buttonStyle(.borderless).controlSize(.small).fixedSize().tint(LL.muted)
+        .disabled(runID != nil)
+        .help("The model \(agent.name) uses, here and in its other work")
+        .accessibilityIdentifier("assistant.model")
     }
 
     private var canSend: Bool { runID == nil && !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
@@ -187,7 +214,7 @@ struct WFAssistantChatView: View {
 /// The microphone of a chat box (spec section 44): LahLah Voice. `focus` puts the keyboard in the box, where
 /// LahLah Voice pastes the words; a second press ends the dictation. Nothing is sent by speaking.
 struct WFVoiceButton: View {
-    var size: CGFloat = 36
+    var size: CGFloat = 32
     var focus: () -> Void
     @ObservedObject private var voice = LahLahVoiceLink.shared
 
@@ -201,9 +228,9 @@ struct WFVoiceButton: View {
                 .font(.system(size: 14, weight: .semibold))
                 .foregroundStyle(listening ? Color(red: 0.1, green: 0.1, blue: 0.12) : LL.ink)
                 .frame(width: size, height: size)
-                .background(listening ? LL.ember : LL.card, in: RoundedRectangle(cornerRadius: 10))
-                .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(listening ? LL.ember : LL.hairlineStrong))
-                .contentShape(Rectangle())
+                .background(listening ? LL.ember : LL.card, in: Circle())
+                .overlay(Circle().strokeBorder(LL.ember, lineWidth: 1.5))
+                .contentShape(Circle())
         }
         .buttonStyle(.plain)
         .help(!voice.isInstalled ? "Speak: get LahLah Voice" : listening ? "Listening. Click to finish; your words are typed in the box" : "Speak with LahLah Voice. Click, talk, click again.")

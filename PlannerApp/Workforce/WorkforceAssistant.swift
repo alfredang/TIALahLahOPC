@@ -37,6 +37,34 @@ enum WFAssistant {
     }
 }
 
+// MARK: The model menu of the chat box (spec section 44)
+
+extension WFAssistant {
+    struct ModelChoice: Equatable, Sendable {
+        var id: String
+        var label: String
+    }
+
+    /// What the menu lists for the agent that answers. An empty id is the subscription app's own default.
+    static func modelChoices(_ member: WFMember) -> [ModelChoice] {
+        let provider = WFProvider(rawValue: member.model.provider)
+        var list = (provider?.builtInModels ?? []).map { ModelChoice(id: $0, label: provider?.modelLabel($0) ?? $0) }
+        let current = member.model.model
+        if member.runnerKind != .api { list.insert(ModelChoice(id: "", label: "\(member.runnerKind.app)'s default"), at: 0) }
+        else if current.isEmpty { list.insert(ModelChoice(id: "", label: "Choose a model"), at: 0) }
+        if !current.isEmpty, !list.contains(where: { $0.id == current }) { list.append(ModelChoice(id: current, label: current)) }
+        return list
+    }
+
+    /// The agent with this model, or nil when nothing changes. The effort goes back to the model's default.
+    static func picking(_ model: String, for member: WFMember) -> WFMember? {
+        guard model != member.model.model else { return nil }
+        var ref = member.model
+        ref.model = model
+        return member.switched(to: ref)
+    }
+}
+
 // MARK: One agent or a team (spec section 44)
 
 extension WFAssistant {

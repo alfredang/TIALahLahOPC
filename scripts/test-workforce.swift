@@ -848,6 +848,27 @@ struct WorkforceTests {
             let failed = before + [WFAssistant.Turn(owner: false, text: "You stopped this task.", failed: true)]
             check(!WFAssistant.input("Again", earlier: failed).contains("stopped"), "38: a failed turn is left out of the next input")
             equal(WFAssistant.starters.map(\.lines.count), [4, 3, 2], "38: nine starters in three groups")
+            var chooser = WFMember()
+            chooser.model.provider = "anthropic"
+            chooser.model.model = "claude-haiku-5-5"
+            chooser.model.effort = "high"
+            equal(WFAssistant.modelChoices(chooser).map(\.id), WFProvider.anthropic.builtInModels, "44: the menu is the provider's models")
+            let picked = WFAssistant.picking("claude-opus-5-6", for: chooser)
+            equal(picked?.model.model, "claude-opus-5-6", "44: a pick changes the model")
+            equal(picked?.model.effort, "", "44: and drops the effort")
+            check(WFAssistant.picking("claude-haiku-5-5", for: chooser) == nil, "44: the same model changes nothing")
+            var subscriber = chooser
+            subscriber.runner = "claude-code"
+            equal(WFAssistant.picking("", for: subscriber)?.model.model, "", "44: the subscription's default can be picked")
+            chooser.model.model = "my-model"
+            equal(WFAssistant.modelChoices(chooser).last?.id, "my-model", "44: the agent's own model is listed last")
+            chooser.model.model = ""
+            equal(WFAssistant.modelChoices(chooser).first?.label, "Choose a model", "44: a key and no model")
+            chooser.runner = "claude-code"
+            equal(WFAssistant.modelChoices(chooser).first?.label, "Claude Code's default", "44: the Claude subscription's default")
+            chooser.runner = "codex"
+            chooser.model.provider = "openai"
+            equal(WFAssistant.modelChoices(chooser).first?.label, "Codex's default", "44: the ChatGPT subscription's default")
             var doc = WorkforceDoc()
             var (a, b, c, p) = (WFMember(), WFMember(), WFMember(), WFMember())
             (a.name, b.name, c.name, p.name) = ("Ana", "Ben", "Cy", "Pat")

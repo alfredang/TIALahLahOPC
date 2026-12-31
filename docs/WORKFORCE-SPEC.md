@@ -2022,6 +2022,25 @@ assistant's panel (section 38); this section adds who it can be with, the ways t
   and speak." On Windows the press shows, under the box, "Hold Alt+1 and speak with LahLah Voice, or press Windows + H for
   Windows voice typing. Your words are typed here." with the same link; a second press hides it. Nothing is sent by
   speaking: the CEO still presses Send.
+- **The box.** The panel's chat box is one rounded card (corner 12), the same as the box of the Mac edition's Claude
+  Code and Codex chat: the text on top, two lines tall at least and seven at most, and under it, at the right, the
+  round microphone with an ember ring (32 points) and the ember button **Send** with the word on it. The card's border
+  is ember while the keyboard is in the box or LahLah Voice is listening. Send looks solid also when there is nothing
+  to send; a press then does nothing. **Stop** stays in the line that says the agent is working.
+- **Model menu.** At the left under the text is the menu **Model**: the model of the agent that answers (for a team,
+  its lead). It lists the built-in models of the agent's provider by name, and the agent's own model at the end when it
+  is not one of them. An agent on a Claude or ChatGPT subscription has first `Claude Code's default` or
+  `Codex's default` (no model set). An agent with a key and no model has first `Choose a model`. A pick is saved on the
+  agent, as on its profile: the effort goes back to the model's own default, and the provider and runner stay. It
+  counts for every later run of that agent, not only this chat, and it does not start a new chat. The menu is off while
+  an answer is being made.
+- **Speaking.** Every chat box (the panel, and any other chat with an agent the app has) has a microphone button; a
+  press puts the keyboard in the box. In the native Mac app it is LahLah Voice: the press starts dictation, a second
+  press ends it and the words are typed into the box; without LahLah Voice installed the press opens its page. In
+  LahLah OPC the press shows, under the box, how to speak: on a Mac "Hold Fn and speak with LahLah Voice. Your words
+  are typed here.", on Windows "Hold Alt+1 and speak with LahLah Voice, or press Windows + H for Windows voice typing.
+  Your words are typed here.", each followed by the link **Get LahLah Voice**; a second press hides it. Nothing is
+  sent by speaking: the CEO still presses Send.
 - Everyone's team id is empty, so the whole team is remembered as `team:`.
 
 ### Test vectors
@@ -2032,6 +2051,21 @@ assistant's panel (section 38); this section adds who it can be with, the ways t
 - A message to Marketing (hub and spoke) starts one run of Nova with the origin `chat`, the team Marketing and the
   structure hub; to a Kanban team it starts the lead's run with the structure hub and makes no card.
 - Chat on Nova's card with the panel on Atlas and two turns: the panel opens on Nova with an empty chat.
+- Everyone's team id is empty, so the whole team is remembered as `team:`.
+
+### Test vectors
+- With agents Atlas (coordinator) and Nova, and the teams Everyone (lead Atlas), Marketing (lead Nova) and Baristas
+  (people only): the menu is Atlas, Nova, then Teams: `Team: Everyone`, `Team: Marketing`.
+- The remembered choice `team:marketing` reads back as the team Marketing; `team:gone` and `x-gone` read back as the
+  agent Atlas.
+- A message to Marketing (hub and spoke) starts one run of Nova with the origin `chat`, the team Marketing and the
+  structure hub; to a Kanban team it starts the lead's run with the structure hub and makes no card.
+- Chat on Nova's card with the panel on Atlas and two turns: the panel opens on Nova with an empty chat.
+- The menu of an agent with a key on `anthropic` and `claude-haiku-5-5` is that provider's built-in models; with the
+  model `my-model` it has `my-model` last. On a Claude subscription with no model the first entry is
+  `Claude Code's default`; on a ChatGPT subscription, `Codex's default`.
+- Picking `claude-opus-5-6` for an agent with effort `high` gives that model with no effort. Picking the model it
+  already has changes nothing.
 
 ## 45. The app shows its version and keeps itself up to date
 
