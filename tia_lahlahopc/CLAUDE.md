@@ -800,6 +800,9 @@ not run against a real model yet**.
   (4.11.1) and the company's other desktop apps. `BlackTopBar` in `Views/LahLahStyle.swift`: the bar is see-through over a
   black window background, and the title bar's own view draws dark so the title stays light in the light theme.
 - The Settings window and the page window keep the system's bar.
+- **The theme switch** (spec section 55, after 4.34) is left of AI assistant: `ThemeBarLabel` in the same accessory. A press sets the setting
+  (`appearanceMode`), so Settings and the View menu's Toggle Light / Dark Mode always agree with the window; there is no choice for one
+  session any more. `-appearanceMode` as a launch argument wins over the setting, so test the switch without it.
 - Seen on sample data in light and dark (the check copy).
 
 ## 4.21: CEO Update lists the newest day first again, and the phone gets the pages again

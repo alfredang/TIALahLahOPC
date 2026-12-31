@@ -105,13 +105,13 @@ struct MacSettingsPane: View {
     private var appearanceSection: some View {
         Section("Appearance") {
             LLRow("Theme") { LLSegmented(options: AppearanceMode.allCases.map { ($0.rawValue, $0.title) }, selection: $appearanceModeRaw) }
-            .onChange(of: appearanceModeRaw) { AppearanceController.shared.defaultDidChange() }
+            .onChange(of: appearanceModeRaw) { AppearanceController.shared.apply() }
             LLRow("Week starts on") {
                 Picker("Week starts on", selection: $weekStartRaw) {
                     ForEach(WeekStart.allCases) { Text($0.title).tag($0.rawValue) }
                 }
             }
-            note("LahLah OPC starts in this theme; System follows the Mac's appearance. View ▸ Toggle Light / Dark Mode (⇧⌘D) switches until you quit.")
+            note("LahLah OPC starts in this theme; System follows the Mac's appearance. The switch in the top bar, and View ▸ Toggle Light / Dark Mode (⇧⌘D), set it too.")
         }
     }
 
