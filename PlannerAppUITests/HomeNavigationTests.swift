@@ -1,6 +1,6 @@
 import XCTest
 
-/// The five bottom tabs and the CEO Update page: KPIs, org chart, key reminders and key opportunities.
+/// The bottom tabs and the CEO Update page: KPIs, opportunities, reminders and alerts.
 /// Runs on the seeded sample data and the in-memory demo team, so nothing is saved, synced or sent.
 final class HomeNavigationTests: XCTestCase {
     private func launch(_ extra: [String] = []) -> XCUIApplication {
@@ -183,7 +183,7 @@ final class HomeNavigationTests: XCTestCase {
         shoot("person")
     }
 
-    func testHomeShowsKpisChartRemindersAndOpportunities() {
+    func testHomeShowsOpportunitiesThenRemindersThenAlerts() {
         let app = launch(["-workforceDemo"])
         let agents = element(app, "home.kpi.agents")
         XCTAssertTrue(agents.waitForExistence(timeout: 10))
@@ -192,17 +192,27 @@ final class HomeNavigationTests: XCTestCase {
         XCTAssertEqual(element(app, "home.kpi.tasks").label, "Pending tasks: 5")
         shoot("home-top")
 
-        // Built on the device from the sample items: yesterday's unticked appointment and the critical to-do.
-        let overdue = text(app, containing: "overdue:")
-        reveal(app, overdue)
-        XCTAssertTrue(overdue.exists)
-        XCTAssertTrue(text(app, containing: "Top priority: Submit tender proposal (due tomorrow)").exists)
-
-        // The demo team's last answer to the opportunity scan.
+        // Opportunities first: what the agents on the Mac told, then the demo team's last answer to the scan.
+        let lead = text(app, containing: "weekly delivery for 40")
+        XCTAssertTrue(lead.exists)
+        lead.tap()
+        XCTAssertTrue(app.buttons["Done"].firstMatch.waitForExistence(timeout: 5), "the line opens to its report")
+        app.buttons["Done"].firstMatch.tap()
         let scan = element(app, "home.scan")
         reveal(app, scan)
         XCTAssertTrue(text(app, containing: "loyalty cards").exists)
         XCTAssertEqual(scan.label, "Scan again")
+
+        // Then Reminders, with nothing about yesterday's unticked appointment, and Alerts at the end.
+        let alert = text(app, containing: "The hall is not confirmed")
+        reveal(app, alert)
+        XCTAssertTrue(alert.exists)
+        XCTAssertTrue(text(app, containing: "Top priority: Submit tender proposal (due tomorrow)").exists)
+        XCTAssertTrue(text(app, containing: "The tasting is on Saturday").exists)
+        XCTAssertFalse(text(app, containing: "overdue").exists)
+        XCTAssertFalse(text(app, containing: "Partner check-in").exists)
+        let y = ["home.opportunities", "home.reminders", "home.alerts"].map { element(app, $0).frame.minY }
+        XCTAssertEqual(y, y.sorted(), "Opportunities, Reminders, Alerts")
         shoot("home-bottom")
     }
 

@@ -132,8 +132,8 @@ struct MacPlannerPane: View {
     private var capturePlaceholder: String {
         if isListening { return "Listening…" }
         switch researchedCaptureKind {
-        case .goal: return "Say your goal, e.g. “More than 5 franchisees by 2027”. Nova turns it into a researched page."
-        case .idea: return "Say your idea. Nova turns it into a researched page."
+        case .goal: return "Say your goal, e.g. “More than 5 franchisees by 2027”. \(ItemResearcher.agentName) turns it into a researched page."
+        case .idea: return "Say your idea. \(ItemResearcher.agentName) turns it into a researched page."
         default:    return pinnedOnly != nil ? "e.g. “Prepare the launch poster by Friday”" : "e.g. “Lunch with Sam tomorrow 1pm”"
         }
     }
@@ -191,7 +191,7 @@ struct MacPlannerPane: View {
             WorkspaceChartView.trainers
         } else if let page = personPage, let list = currentList {
             WorkspaceChartView(fileURL: page, windowTitle: list.name, emptyTitle: "No overview yet",
-                               emptyHint: "Vesta builds it from the HRMS and the LMS/TMS.")
+                               emptyHint: "\(Workforce.shared.store.doc.shownName("Vesta")) builds it from the HRMS and the LMS/TMS.")
                 .id(page)
         } else if let list = currentList {
             let members = OrgChartBuilder.staff(of: list, roster: roster)
@@ -684,13 +684,13 @@ struct MacPlannerPane: View {
                 ContentUnavailableView {
                     Label("No goals yet", systemImage: "target")
                 } description: {
-                    Text("Say or type a goal below — what the business should achieve, and by when. Nova reviews it and writes a page with market research, competitor analysis, features, recommendations, a strategy and steps to implement.")
+                    Text("Say or type a goal below — what the business should achieve, and by when. \(ItemResearcher.agentName) reviews it and writes a page with market research, competitor analysis, features, recommendations, a strategy and steps to implement.")
                 }
             } else if selection == .category(.ideas) {
                 ContentUnavailableView {
                     Label("No CEO notes yet", systemImage: "lightbulb")
                 } description: {
-                    Text("Say or type a note or an idea below. Nova reviews it and writes a page with market research, competitor analysis, features, recommendations, a strategy and steps to implement.")
+                    Text("Say or type a note or an idea below. \(ItemResearcher.agentName) reviews it and writes a page with market research, competitor analysis, features, recommendations, a strategy and steps to implement.")
                 }
             } else {
                 ContentUnavailableView {

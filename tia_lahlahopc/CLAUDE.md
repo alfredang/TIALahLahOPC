@@ -108,8 +108,7 @@ the workspace `memory/` folder.
   `MacResearchPagesView`: one tab per item, the selected one's page rendered in the pane through an
   embedded `AgentBrowser`, so Reply boxes work and links open in the page window), `MacCalendarPane`, `MacUpdatesPane`,
   `MacSchedulePane` (workforce LaunchAgents `com.alfred.workforce.*`, Hermes/OpenClaw cron),
-  `MacSettingsPane` (Settings scene, ⌘,: AI subscriptions, AI models with keys and the default model, appearance, agents on this Mac,
-  webhooks, team file, reminders, planner backup, then what only this Mac has; the shared sections are in `WorkforceSetupViews.swift`), `MacAgentProfileView`/`MacAgentChatView`/
+  `MacSettingsPane` (Settings scene, ⌘,, in five tabs, spec section 50: AI models, Agents, General, Data, About), `MacAgentProfileView`/`MacAgentChatView`/
   `DigitalWorkforceArtifactView`.
 - `Views/MacTerminalPanel.swift` — right-hand agent panel (⌥⌘T, `hermesPanelVisible`):
   styled like LahLah Video's AI panel; since 4.25 a dropdown (`whoMenu`) lists Codex, Claude Code and the company's
@@ -230,10 +229,13 @@ the workspace `memory/` folder.
   `FollowUpDigest`: Telegram if WhatsApp is not connected), `PowerSettings` (pmset wake schedule),
   `AppearanceController` (`appearanceMode`; ⇧⌘D toggle), `AgentRoster` (`~/.claude/agents`),
   `AgentChat` (`~/DigitalWorkforce/bin/chat-agent.py`).
-- Staff agents show as "Name ROLE" (Atlas CSO, Oracle CST, Nova CGO, Mercury SBD, Muse CMO, Sage CLO,
-  Sentinel QCD, Forge CTO, Ledger CFO, Helm PMO, Vesta CHRO): `AgentProfile.fullName` from
-  `AgentRoster.roleCodes`, display only. Lists stay named "Atlas" etc., because lists are matched to agents by
-  `displayName`; don't rename them.
+- Staff agents show as "Name ROLE" ("承宇 Chengyu CSO"): `AgentProfile.fullName` (end of `WorkforceMac.swift`) is the name of
+  the team member linked by `claudeAgent`, plus `AgentRoster.roleCodes`; display only. The agent files, `COMPANY.md`, report
+  file names and the planner lists keep the English names ("Atlas"), because lists are matched to agents by `displayName`
+  (the file's name); don't rename those.
+- **Chinese names (31 Dec 2026, owner's choice)**: the 17 agents of the live team have a name in Chinese characters and pinyin,
+  and their English name in `formerly` (spec section 51). To find an agent in code use `doc.resolve(_:among:)`, never `name ==`;
+  to show an agent named in an older text use `doc.shownName(_:)`. The starter teams, templates and samples keep English names.
 
 ## 4.8 to 4.10: independent of Hermes Agent, with its own jobs, teams and executions
 
@@ -424,6 +426,56 @@ Spec sections 25 to 28. Checks: `scripts/test-workforce.swift` (551) and the new
   beside Telegram and WhatsApp. **Not tried against the live services yet**: only what they send was tested, from
   their documented shapes. Services that need a public webhook (LINE, Teams, Google Chat…) are listed as not possible.
 
+## 4.32: Settings in tabs, ontology in plain text, agents' former names, the goal picture, CEO Update for the iPhone
+
+Checks: `scripts/test-workforce.swift` (859), `scripts/test-self-update.swift`. A version that waits is announced as "New version …
+is available. Restart to update." (spec 45), and Settings ▸ About then has a dot. Agents' former names: spec 51. The picture of the
+loop on CEO Goal: `Views/WFGoalPictureView.swift`, spec 36.
+
+### Settings in tabs and choosing the AI (spec section 50)
+
+- `Views/MacAIModels.swift` is the page: what new agents run on, eight choices, connect, choose a model. The rules are pure and tested in
+  `WorkforceProviders.swift` (`WFAIChoice`, `WFAISetup`); `Views/SubscriptionStatus.swift` asks `claude` and `codex` whether they are signed in.
+  The phone keeps `WFModelSections` in its Settings list.
+- A subscription of another provider than the default model starts on its app's own model, so `modelInUse` is empty there.
+- `LLFormStyle` has no width limit since this version; `.llWide` puts the parts in two columns when the page is wider than 980 points.
+- `codex` is now called "OpenAI subscription" (it was "ChatGPT subscription").
+- Pictures: `-debugSidebar settings -debugSettingsTab General` (AI models, Agents, General, Data, About). For the connected state, set `HOME` to a
+  test folder with a stand-in `.local/bin/claude` that prints `{"loggedIn":true,"subscriptionType":"max"}`.
+
+### Ontology in plain text, default pages, onboarding as a built-in workflow
+
+Spec sections 26, 29, 39 and 47. Checks: `scripts/test-workforce.swift` (814).
+
+- **Pages are plain text**: the first line says what the page holds, a line in capitals is a heading (`WFOntology.isHeading`).
+  Files for assistants are `INDEX.txt` and one `.txt` a page; `HermesBridge.writeOntology` removes the `.md` files of before.
+- **Onboarding gives every page whole** (`WFOnboarding.pagesLimit`: only above 400 000 characters in all, each gets an equal share).
+- **Default pages** (`WFOntology.defaults`, `defaultsLeft`): ten, listed under the real pages of `WFOntologyView`. A default is
+  not in the team file until it is saved (`draft`), so agents are never told about a page with only headings.
+- **Agent onboarding** has the tag Built in, its status and last executions in the list, and its runs in Execution of all
+  workflows. The badge says Onboarded; the state in code is still `.confirmed`.
+- The phone app has the same badge, the status of the last onboarding in Workflows and the executions on the onboarding page.
+  It has no Company Ontology page.
+
+### What the agents told the CEO goes to the iPhone
+
+- `UpdatesSync.publishCEOPage` keeps one `AgentReport` row, `ceo-update.html`, with the lines of the last three days
+  (`WFCEOPage` in `WorkforceLive.swift`, spec section 49). No schema change. Only the Mac with `runsAgentsHere` writes it, and only
+  when a line changed. The iPhone's CEO Update shows it as Opportunities, Reminders and Alerts.
+
+## 4.31: the app updates itself from this Mac
+
+Spec section 45 (Native Mac app). Checks: `scripts/test-self-update.swift` (23; give it the installed app as its argument).
+
+- `build-dmg.sh` ends by putting the notarised app in `~/Library/Application Support/TIA LahLah OPC Updates/`. The installed app looks there
+  10 seconds after it starts and every 10 minutes, and installs what it finds when it is quit, or with **Restart to update**. So run
+  `build-dmg.sh` only for a build that is tested: it reaches the owner at the next quit. Nothing is published.
+- `Services/SelfUpdateFiles.swift` (pure, tested): which build is newer, the signature (the new app must meet the running app's own designated
+  requirement) and the swap of the two apps in one step. `Services/SelfUpdate.swift`: when to look and when to install. `Views/UpdatesSection.swift`: Settings ▸ Updates
+  and the button at the foot of the sidebar.
+- The app never restarts by itself, and the button asks first while a workflow runs. A new version needs a higher version, or the same version and a higher build.
+- Picture: `-debugUpdate 4.99`.
+
 ## 4.30: every workflow shows its status, its last executions and its times; related jobs are one workflow
 
 Spec section 47. Checks: `scripts/test-workforce.swift` (803). Seen on sample data only.
@@ -603,6 +655,9 @@ not run against a real model yet**.
 - **CEO Goal** (`Views/WFGoalView.swift`): the goals left Company Profile. A goal is still the planner's goal item; its
   loop is in the team file (`goalLoops`, keyed by the item's id in lower case), so no CloudKit change. The second look,
   "Researched pages", is the old Goals pane.
+- **The loop picture** (`Views/WFGoalPictureView.swift`; words and rounds in `WFGoalPicture`, `WorkforceGoals.swift`, tested):
+  plays an example, or follows the open goal's loop. The clear box under the drawing is what is measured, because a drawing of
+  fixed size widens the page and never turns narrow. Look with `-debugSidebar goals -debugGoalOpen YES`.
 - **The loop** (`PlannerApp/Workforce/WorkforceGoals.swift`, pure and tested; `WorkforceEngine.goal`): the CEO sets the
   goal, the agent evaluates it and recommends a plan, the CEO approves or asks for changes, the agent acts and reports,
   the CEO comments and the agent goes on, until the CEO says the goal is reached or stops it. Each agent turn is one run
@@ -729,9 +784,9 @@ Spec section 29. Checks: `scripts/test-workforce.swift` (565).
 - **Terminate** (`Views/WFMembersView.swift`): deleting an agent asks first and offers "Stop it instead".
 - **Agent onboarding** (`WFOnboarding` in `WorkforceLive.swift`, `WorkforceEngine.onboard`): one run with the origin
   `onboarding` whose task holds every ontology page; the answer must start with `CONFIRMED`. The member then gets
-  `onboardedAt` and `onboardingNote`. States: Not onboarded, Onboarding, Confirmed, Pages changed (a page is newer
+  `onboardedAt` and `onboardingNote`. States: Not onboarded, Onboarding, Onboarded, Pages changed (a page is newer
   than `onboardedAt`). It is the first row of Agentic workflows (`WFOnboardingView`; `-debugWorkflow onboarding`).
-  An onboarding run is not a CEO Update. **Not run against a real model yet.**
+  An onboarding run is not a CEO Update. Run with real models on 31 Dec 2026.
 - **About the CEO**: "What your agents know about you" moved from Company Profile to the first row of Company Ontology.
 - **Notion** is a ready-made program under Connectors (Add program ▸ Notion). **Not tried against Notion yet.**
 - The sidebar has a **Workflows** part after Schedules; it holds Agentic workflows (the list of scheduled workflows; each

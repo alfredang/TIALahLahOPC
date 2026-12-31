@@ -732,14 +732,17 @@ struct WorkforceTests {
         member.use(.claudeCode)
         equal(member.model.model, "claude-haiku-5-5", "4.6: a Claude model stays on the Claude subscription")
         member.use(.codex)
-        equal([member.model.provider, member.model.model], ["openai", ""], "4.6: the ChatGPT subscription starts on its own default model")
+        equal([member.model.provider, member.model.model], ["openai", ""], "4.6: the OpenAI subscription starts on its own default model")
         member.use(.api, apiDefault: store.settings.newAgentModel)
         check(!member.model.model.isEmpty, "4.6: back on an API key there is a model again")
 
         store.settings.defaultRunner = .codex
         equal(store.add(WFRoleTemplate.all[0]).runnerKind, .codex, "4.6: a new agent starts on the chosen subscription")
         let changing = store.doc.members.filter { $0.isAgent && $0.runnerKind != .codex }.count
-        equal(store.useRunnerForAllAgents(.codex), changing, "4.6: all agents move")
+        let onCodex = store.settings.newAgentModel
+        equal(store.useForAllAgents(onCodex, runner: .codex), changing, "4.6: all agents move")
+        equal(store.useForAllAgents(onCodex, runner: .codex), 0, "50: a second time there is nothing to move")
+        choosingTheAI()
         check(store.doc.members.allSatisfy { $0.runnerKind == ($0.isAgent ? .codex : .api) }, "4.6: and people do not")
 
         let http = FakeHTTP(), engine = WorkforceEngine(store: store, http: http)
@@ -753,6 +756,31 @@ struct WorkforceTests {
         equal([claude.ran, codex.ran], [["Quill"], ["Nova"]], "4.6: each on its own runner")
         check(codex.offered.contains("remember"), "4.6: a subscription agent can remember")
         equal(http.requests.count, 0, "4.6: and no API key is used")
+    }
+
+    /// Spec section 50: the ways to power the agents and what each one still needs.
+    @MainActor
+    static func choosingTheAI() {
+        let claude = WFAIChoice.named("claude-code"), openai = WFAIChoice.named("openai"), haiku = WFModelRef()
+        equal(WFAIChoice.all.map(\.title), ["Claude subscription", "Claude API key", "OpenAI subscription", "OpenAI API key", "DeepSeek API key", "Kimi API key", "GLM API key", "OpenRouter API key"], "50: eight choices")
+        equal(WFAIChoice.all.map(\.id), ["claude-code", "anthropic", "codex", "openai", "deepseek", "kimi", "glm", "openrouter"], "50: their ids")
+        equal(WFAIChoice.named("gone").id, "claude-code", "50: an unknown id is the first")
+        let none = WFAISetup(), plan = WFAISetup(signedIn: [.claudeCode])
+        let deepseek = WFModelRef.newAgent(provider: "deepseek", model: "deepseek-v4-pro")
+        equal([none.inUse.id, WFAISetup(runner: .codex).inUse.id, WFAISetup(model: .newAgent(provider: "glm", model: "glm-5")).inUse.id], ["anthropic", "codex", "glm"], "50: the choice in use")
+        equal([none.toOpen.id, plan.toOpen.id, WFAISetup(keys: [.deepseek, .openai]).toOpen.id, WFAISetup(model: deepseek, keys: [.anthropic, .deepseek]).toOpen.id],
+              ["anthropic", "claude-code", "openai", "deepseek"], "50: the page opens on what works")
+        equal([none.modelOnConnect(claude)?.model, none.modelOnConnect(openai)?.model], ["claude-haiku-5-5", "gpt-6.2-sol"], "50: connecting the first one puts it in use")
+        check(WFAISetup(keys: [.anthropic]).modelOnConnect(openai) == nil, "50: not when another one works")
+        check(WFAISetup(model: .newAgent(provider: "anthropic", model: "claude-opus-5-6")).modelOnConnect(.named("anthropic")) == nil, "50: the one in use keeps its model")
+        check(none.modelOnConnect(.named("openrouter")) == nil, "50: no built-in models, so the CEO picks one")
+        equal([WFAISetup(runner: .claudeCode, model: haiku).label, WFAISetup(runner: .codex, model: haiku).label, none.label],
+              ["Claude subscription · Claude Haiku 5.5", "OpenAI subscription", "Claude · Claude Haiku 5.5"], "50: what new agents run on")
+        let loaded = ["gpt-6.2-sol", "gpt-6-nano", "o5-mini", "gpt-6-nano"]
+        equal(WFProvider.openai.models(loaded: loaded, typed: "").more, ["gpt-6-nano", "o5-mini"], "50: the loaded models that are not built in")
+        let nano = WFProvider.openai.models(loaded: loaded, typed: "NANO")
+        equal(nano.more + [nano.own], ["gpt-6-nano", "NANO"], "50: searched")
+        equal([WFProvider.openai.models(loaded: loaded, typed: " gpt-6-nano ").own, WFProvider.openrouter.models(loaded: [], typed: "qwen/qwen4").own], ["", "qwen/qwen4"], "50: or typed")
     }
 
     /// 4.8: the CEO is a person, what every agent knows about them, and learning from finished work.
@@ -963,6 +991,22 @@ struct WorkforceTests {
             check(WFGoalLoop.boxes(step(review, .reached)) == Array(repeating: .done, count: 5) && WFGoalLoop.boxes(nil) == Array(repeating: .idle, count: 5), "36: reached is all done, no loop is none")
             equal(WFGoalLoop.words(review), "Report waits for your review", "36: the state in words")
 
+            let picture = { (loop: WFGoalLoop?) in WFGoalPicture.live(loop).map { "\($0.stop) \($0.round) \($0.mark!)" } }
+            var bare = started
+            check(picture(nil) == nil && picture(step(started, .stop)) == nil, "36: the loop picture plays the example with no loop, or a stopped one")
+            equal(picture(started), "1 1 working", "36: the picture while evaluating")
+            equal(picture(plan), "2 1 waiting", "36: the picture while the plan waits")
+            (bare.state, bare.phase, bare.steps) = (.problem, .act, [])
+            equal(picture(bare), "3 1 failed", "36: the picture marks the stop of the phase that failed")
+            (bare.state, bare.steps) = (.review, [WFGoalStep(.report, "Did it")])
+            equal(picture(bare), "4 1 waiting", "36: the picture while the report waits")
+            bare.state = .acting
+            equal(picture(bare), "3 2 working", "36: a report starts the next round")
+            (bare.state, bare.steps) = (.reached, [])
+            equal(picture(bare), "5 1 reached", "36: the picture of a reached goal")
+            let beats = WFGoalPicture.example
+            check(beats.count == 10 && zip(beats, beats.dropFirst()).allSatisfy { WFGoalPicture.lines.contains(.init(from: $0.stop, to: $1.stop)) }, "36: the example has ten beats, each along a line of the picture")
+
             var team = WorkforceDoc()
             var second = plan; second.goal = "g2"
             var third = acting; third.goal = "g3"
@@ -1021,12 +1065,18 @@ struct WorkforceTests {
             equal(team.ontologyPage("customer")?.title, "Customers", "26: a page is found by part of its title")
             check(team.ontologyPage("nothing") == nil, "26: an unknown title finds nothing")
             check(WFOntology.files([]).isEmpty, "26: no pages give no files")
+            equal(WFOntology.defaultsLeft([]).map(\.title), ["Business", "Customers", "Suppliers", "Products and Services", "Processes", "Rules", "Policies", "Systems", "People and Roles", "Glossary"], "26: ten default pages")
+            equal(WFOntology.defaultsLeft([WFKnowledge(title: "customers"), WFKnowledge(title: "Refund policy")]).count, 9, "26: a page that is there is no default any more")
+            equal(WFOntology.defaults.last?.text, "The words and short forms used here.\n\nWORDS WE USE\n\nSHORT FORMS\n\n", "26: the text of a default")
+            equal(WorkforceDoc.ontologyLine(WFKnowledge(title: "Glossary", text: WFOntology.defaults.last!.text)), "- Glossary: The words and short forms used here.", "26: the line of a default")
+            equal(WorkforceDoc.ontologyLine(WFKnowledge(title: "Rules", text: "1. ALWAYS\n\nAsk first.")), "- Rules: Ask first.", "26: a line in capitals is a heading")
+            equal(WorkforceDoc.ontologyLine(WFKnowledge(title: "Rules", text: "- WSQ")), "- Rules: - WSQ", "26: a list line is no heading")
             let asFiles = WFOntology.files(team.ontology + [WFKnowledge(title: "HR / Processes", text: "Leave first.")])
-            equal(asFiles.map(\.name), ["INDEX.md", "Customers.md", "HR-Processes.md"], "26: the index and one file a page")
-            check(asFiles[0].text.hasPrefix("# Company ontology\n\nThe company in pages. Open the file of a page when the task touches it.\n\n"), "26: the index starts with its heading")
-            check(asFiles[0].text.hasSuffix("- [Customers](Customers.md): Cafes and offices in the east.\n- [HR / Processes](HR-Processes.md): Leave first.\n"), "26: the index links each page with its summary")
+            equal(asFiles.map(\.name), ["INDEX.txt", "Customers.txt", "HR-Processes.txt"], "26: the index and one file a page")
+            check(asFiles[0].text.hasPrefix("COMPANY ONTOLOGY\n\nThe company in pages. Open the file of a page when the task touches it.\n\n"), "26: the index starts with its heading")
+            check(asFiles[0].text.hasSuffix("- Customers (Customers.txt): Cafes and offices in the east.\n- HR / Processes (HR-Processes.txt): Leave first.\n"), "26: the index names the file of each page with its summary")
             equal(asFiles[2].text, "Leave first.\n", "26: a page's file is its text and a newline")
-            equal(WFOntology.files([WFKnowledge(title: "A&B"), WFKnowledge(title: "a b"), WFKnowledge(title: "!!")]).map(\.name), ["INDEX.md", "A-B.md", "a-b-2.md", "page.md"], "26: file names from titles")
+            equal(WFOntology.files([WFKnowledge(title: "A&B"), WFKnowledge(title: "a b"), WFKnowledge(title: "!!")]).map(\.name), ["INDEX.txt", "A-B.txt", "a-b-2.txt", "page.txt"], "26: file names from titles")
             equal((try? WorkforceDoc(json: team.json))?.ontology.first?.title, "Customers", "26: pages are read back")
 
             // Section 29: onboarding, and an agent that is stopped.
@@ -1038,10 +1088,22 @@ struct WorkforceTests {
             check(WFOnboarding.confirmation("I have read everything.") == nil && WFOnboarding.confirmation("") == nil, "29: an answer without the word confirms nothing")
             let task = WFOnboarding.input(for: agent, doc: team)
             check(task.contains("## Customers\n# Customers") && task.contains("the word CONFIRMED alone"), "29: the task holds every page and asks for the word")
+            var wide = team
+            wide.ontology = (0..<2).map { WFKnowledge(title: "Page \($0)", text: String(repeating: "z", count: 20_000)) }
+            let whole = WFOnboarding.input(for: agent, doc: wide)
+            check(whole.components(separatedBy: String(repeating: "z", count: 20_000)).count == 3, "29: pages of 20 000 characters are given whole")
+            wide.ontology = (0..<30).map { WFKnowledge(title: "Page \($0)", text: String(repeating: "z", count: 20_000)) }
+            let shared = WFOnboarding.input(for: agent, doc: wide).split(whereSeparator: { $0 != "z" }).map(\.count).filter { $0 > 9 }
+            equal(shared, Array(repeating: 13_333, count: 30), "29: too many long pages are each cut to an equal share")
             equal(WFOnboarding.steps(team).map(\.title), ["Company Profile", "Company Ontology", "What the CEO told all agents", "Role and team", "Confirmation"], "29: the five boxes")
             var joined = agent
             joined.onboardedAt = team.ontology[0].updatedAt.addingTimeInterval(60); joined.onboardingNote = "I will ask first."
             equal(WFOnboarding.state(joined, doc: team), .confirmed, "29: confirmed after the pages were last changed")
+            equal(WFOnboarding.label(.confirmed), "Onboarded", "29: the badge")
+            var crew = team; crew.members = [joined]
+            equal(WFOnboarding.line(crew), "1 of 1 active agent onboarded", "29: how many are onboarded")
+            crew.members = []
+            equal(WFOnboarding.line(crew), "No active agent yet", "29: the built-in workflow without an agent")
             equal(WFOnboarding.state(joined, doc: team, running: true), .running, "29: running wins")
             joined.onboardedAt = team.ontology[0].updatedAt.addingTimeInterval(-60)
             equal(WFOnboarding.state(joined, doc: team), .stale, "29: a page changed since then")
@@ -1102,6 +1164,24 @@ struct WorkforceTests {
                                   ("Mon 5 Jan 2014", "Mon 5 Jan 2014"), ("They wrote \"Mon 5 Jan\".", "They wrote \"Mon 5 Jan\"."), ("\"Yes\", \u{201C}no\u{201D}: Mon 5 Jan and Thu 22 Jan", "\"Yes\", \u{201C}no\u{201D}: Tue 5 Jan and Fri 22 Jan"),
                                   ("Tue 29 Dec, Wed 30 Dec 2026, Fri 1 Jan", "Tue 29 Dec, Wed 30 Dec 2026, Fri 1 Jan"), ("Sun 2\u{2013}3 Jan, Mon Jan 2027", "Sun 2\u{2013}3 Jan, Mon Jan 2027")] {
                 equal(WFWeekday.corrected(said, at: reportDay), right, "39: weekday, \(said)")
+            }
+            do { // spec section 49
+                let now = clockStart.addingTimeInterval(7_200)
+                func told(_ id: String, _ hoursAgo: Double, _ title: String, _ topics: [WFTopic]) -> WFUpdate {
+                    WFUpdate(id: id, runId: id, at: now.addingTimeInterval(-hoursAgo * 3_600), name: "Atlas", title: title, source: "Alerts", text: "**\(title)** </script> & more", topics: topics)
+                }
+                let lines = WFCEOPage.lines([told("a", 30, "An old lead.", [.opportunity]), told("b", 1, "A new lead.", [.opportunity]), told("c", 2, "Money is late.", [.risk, .schedule]),
+                                             told("d", 80, "Four days old.", [.risk]), told("e", 1, "An answer to a task.", [])], now: now)
+                equal(lines.map(\.id), ["b", "c", "a"], "49: with a topic, of the last three days, the newest first")
+                let back = WFCEOPage.read(WFCEOPage.html(lines))
+                equal(back.map(\.title), lines.map(\.title), "49: the phone reads the lines the Mac wrote")
+                equal(back.first?.text, "**A new lead.** </script> & more", "49: also with a tag in the text")
+                check(back.allSatisfy { $0.runId.isEmpty }, "49: the Mac's runs are not on the phone")
+                equal(WFCEOPage.section(.opportunity, of: back, now: now).map(\.id), ["b", "a"], "49: Opportunities")
+                equal(WFCEOPage.section(.risk, of: back + back, now: now).map(\.id), ["c"], "49: Alerts, each once")
+                equal(WFCEOPage.section(.schedule, of: back, now: now).map(\.id), [], "49: a risk is an alert only")
+                equal(WFCEOPage.section(.opportunity, of: back, now: now.addingTimeInterval(2.5 * 86_400)).map(\.id), ["b"], "49: a line leaves after three days, also when the page is not written again")
+                equal(WFCEOPage.read("<html>A report</html>"), [], "49: another page has none")
             }
             equal(WFTopic.read("CEO: risk: Send the list by Mon 5 Jan.\nDue Mon 5 Jan.", at: reportDay).points?.first?.text, "Send the list by Tue 5 Jan.", "39: the line has the right weekday")
             var utc = Calendar(identifier: .gregorian); utc.timeZone = TimeZone(identifier: "UTC")!
@@ -2487,5 +2567,27 @@ struct WorkforceTests {
         check(doc.assignee(of: gone) == .none && doc.members(of: gone).count == 4, "project: a deleted team reads as no assignee")
         equal(WorkforceDoc.outsideProject(launch), "This task belongs to the project Launch. Give it to one of the project's members.", "project: the refusal")
         check(WFProject(name: "Plain").json.objectValue?["teamId"] == nil, "project: no assignee is left out of the file")
+
+        // Names in Chinese, and the names an agent had before (spec section 51).
+        var renamed = atlas
+        renamed.name = "承宇 Chengyu"
+        renamed.keepFormerName("Atlas")
+        equal(renamed.formerly, ["Atlas"], "names: the old name is kept")
+        renamed.keepFormerName("承宇 Chengyu")
+        equal(renamed.formerly, ["Atlas"], "names: its own name is never a former one")
+        equal(renamed.callNames, ["承宇 Chengyu", "承宇", "Chengyu", "Atlas"], "names: what it answers to")
+        equal(renamed.initials, "承", "names: a Chinese name shows its first character")
+        equal(muse.initials, "M", "names: other names keep their letters")
+        equal(WFMember(json: renamed.json).formerly, ["Atlas"], "names: saved in the team file")
+        check(atlas.json.objectValue?["formerly"] == nil, "names: no former name is left out of the file")
+        doc.members[doc.members.firstIndex { $0.id == atlas.id }!] = renamed
+        for text in ["承宇 Chengyu", "承宇", "chengyu", "ATLAS"] {
+            equal(doc.resolve(text, among: doc.members)?.id, atlas.id, "names: \(text) finds the agent")
+        }
+        equal(doc.shownName("Atlas"), "承宇 Chengyu", "names: an old name is shown as the new one")
+        equal(doc.shownName("Nobody"), "Nobody", "names: an unknown name stays")
+        var taker = WFMember(); taker.kind = .agent; taker.name = "Atlas"
+        doc.members.append(taker)
+        equal(doc.resolve("Atlas", among: doc.members)?.id, taker.id, "names: a name in use wins over a former one")
     }
 }

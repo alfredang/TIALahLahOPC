@@ -49,6 +49,7 @@ struct WFGoalsList: View {
                     Text("A goal's loop starts after you agree to what agents send to your model provider (Settings ▸ AI data notice).")
                         .font(.ll(size: 13)).foregroundStyle(LL.danger)
                 }
+                WFGoalPictureView(goal: goals.first { $0.id == open })
                 if goals.isEmpty {
                     Text("No goals yet. Write what the company should reach, with a number and a date if you can.")
                         .font(.ll(size: 14)).foregroundStyle(LL.muted).padding(.top, 20)
@@ -60,7 +61,7 @@ struct WFGoalsList: View {
                 }
             }
             .padding(20)
-            .frame(maxWidth: 980, alignment: .leading)
+            .frame(maxWidth: .infinity, alignment: .leading)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .onAppear {

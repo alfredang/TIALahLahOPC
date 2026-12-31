@@ -165,6 +165,7 @@ private struct ProjectBoardWebView: NSViewRepresentable {
 
 // MARK: - Rendering
 
+@MainActor
 enum ProjectBoardHTML {
     struct Input {
         var name: String
@@ -315,7 +316,7 @@ enum ProjectBoardHTML {
                 .map { "<p>\(esc($0))</p>" }.joined()
         } else {
             summary += "<p>\(tasks.count) open task\(tasks.count == 1 ? "" : "s"), \(appointments.count) appointment\(appointments.count == 1 ? "" : "s") and \(pages.count) page\(pages.count == 1 ? "" : "s") in this folder.</p>"
-            summary += "<p class=\"muted\">Helm adds the summary, stages, timeline and important emails when it next updates this project.</p>"
+            summary += "<p class=\"muted\">\(Workforce.shared.store.doc.shownName("Helm")) adds the summary, stages, timeline and important emails when it next updates this project.</p>"
         }
         if let nextText {
             summary += "<div class=\"next\"><span>➜ Next</span>\(esc(nextText))\(nextDate.map { " <em>\(esc(day($0, input.now)))</em>" } ?? "")</div>"
@@ -366,7 +367,7 @@ enum ProjectBoardHTML {
             """
         }
         if mail.isEmpty {
-            mail = "<p class=\"muted\">No emails logged yet. Helm adds the important client emails here when it reads the mailbox.</p>"
+            mail = "<p class=\"muted\">No emails logged yet. \(Workforce.shared.store.doc.shownName("Helm")) adds the important client emails here when it reads the mailbox.</p>"
         }
         if let note = data?.emailNote, !note.isEmpty { mail += "<div class=\"note\">⚠️ \(esc(note))</div>" }
         html += "<section class=\"card anim\" style=\"--i:8\"><h2><span>✉️</span>Important emails<em>\(emails.count)</em></h2><div class=\"mails\">\(mail)</div></section>"
@@ -375,7 +376,7 @@ enum ProjectBoardHTML {
         if let file = input.loaded.file {
             foot += " Board file: projects/\(esc(file))" + (data?.updatedBy.map { ", kept by \(esc($0))." } ?? ".")
         } else {
-            foot += " Built from this folder's items; ask Helm to add the timeline and emails."
+            foot += " Built from this folder's items; ask \(Workforce.shared.store.doc.shownName("Helm")) to add the timeline and emails."
         }
         if let sources = data?.sources, !sources.isEmpty { foot = "Sources: \(esc(sources))<br>" + foot }
         html += "<footer>\(foot)</footer></main>\(script)</body></html>"
@@ -409,7 +410,7 @@ enum ProjectBoardHTML {
         guard !all.isEmpty else {
             return """
             <section class="card anim" style="--i:6"><h2><span>📊</span>Timeline</h2>
-            <p class="muted">Nothing dated yet. Give a task a date or add an appointment, or ask Helm to add the plan.</p></section>
+            <p class="muted">Nothing dated yet. Give a task a date or add an appointment, or ask \(Workforce.shared.store.doc.shownName("Helm")) to add the plan.</p></section>
             """
         }
         rows.sort { $0.start < $1.start }

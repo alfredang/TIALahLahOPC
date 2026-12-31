@@ -44,102 +44,138 @@ struct MacSettingsPane: View {
     @State private var pendingBackup: (backup: PlannerBackup, adds: PlannerBackup.Restored)?
     @State private var backupNote = ""
 
+    /// The tabs of Settings (spec section 50). The one last opened stays open until the app is closed.
+    enum Tab: String, CaseIterable {
+        case ai = "AI models", agents = "Agents", general = "General", data = "Data", about = "About"
+        #if DEBUG
+        /// `-debugSettingsTab General` for pictures.
+        static var last = UserDefaults.standard.string(forKey: "debugSettingsTab").flatMap(Tab.init) ?? .ai
+        #else
+        static var last = Tab.ai
+        #endif
+    }
+    @State private var tab = Tab.last
+
     var body: some View {
-        Form {
-            // LahLah OPC's settings in its order, then what only this Mac has.
-            MacSubscriptionSection()
-
-            WFModelSections()
-
-            Section("Appearance") {
-                LLRow("Theme") { LLSegmented(options: AppearanceMode.allCases.map { ($0.rawValue, $0.title) }, selection: $appearanceModeRaw) }
-                .onChange(of: appearanceModeRaw) { AppearanceController.shared.defaultDidChange() }
-                LLRow("Week starts on") {
-                    Picker("Week starts on", selection: $weekStartRaw) {
-                        ForEach(WeekStart.allCases) { Text($0.title).tag($0.rawValue) }
-                    }
+        VStack(spacing: 0) {
+            tabs
+            Group {
+                switch tab {
+                case .ai: MacAIModels()
+                case .agents: Form { agentsSection; safetySection; webhookSection; CompanySystemsSection(); terminalSection }
+                case .general: Form { appearanceSection; meSection; alertSection; whatsAppSection; startupSection }
+                case .data: Form { WFTeamFileSection(); backupSection; CalendarSyncSection(); maintenanceSection; morePagesSection }
+                case .about: Form { UpdatesSection(); aboutSection }
                 }
-                note("LahLah OPC starts in this theme; System follows the Mac's appearance. View ▸ Toggle Light / Dark Mode (⇧⌘D) switches until you quit.")
             }
-
-            agentsSection
-
-            webhookSection
-
-            WFTeamFileSection()
-
-            alertSection
-
-            whatsAppSection
-
-            backupSection
-
-            CalendarSyncSection()
-
-            startupSection
-
-            Section("Me") {
-                LLField("My name") { TextField("My name", text: $ownerName, prompt: Text("Your name")) }
-                Text("Used by the smart views (All tasks, Pinned tasks, Today): they show only your own work — items assigned to this name, plus anything unassigned. Items assigned to someone else appear in their list instead.")
-                    .font(.ll(.caption))
-                    .foregroundStyle(Theme.secondaryText)
-            }
-
-            Section("Maintenance") {
-                // Fetch straight from the context rather than trusting @Query: this pane is
-                // presented from two different scenes and a missing container would silently
-                // yield an empty list (and a permanently disabled button).
-                Button("Fix Assignees from Lists") {
-                    let items = (try? context.fetch(
-                        FetchDescriptor<PlannerItem>(
-                            predicate: #Predicate { !$0.isArchived }))) ?? []
-                    backfilled = AssigneeBackfill.apply(to: items)
-                }
-                Text(backfilled.map { "Assigned \($0) item\($0 == 1 ? "" : "s") to their list owners." }
-                     ?? "Items captured inside someone's list before the assistant filled in “Assign to” have no assignee, so they never show up in that person's queue. This fills the blank ones from the list they're in; names you typed yourself are never overwritten.")
-                    .font(.ll(.caption))
-                    .foregroundStyle(backfilled != nil ? .green : Theme.secondaryText)
-            }
-
-            CompanySystemsSection()
-
-            Section("Agent safety") {
-                Toggle("Allow agent to delete", isOn: $allowsAgentDeletion)
-                Text(allowsAgentDeletion
-                     ? "The agent can permanently delete items and lists. Deleting a list orphans the items inside it."
-                     : "The agent cannot delete anything. “Delete” archives the item instead (restore it from Archive), and deleting a list is refused. Recommended.")
-                    .font(.ll(.caption))
-                    .foregroundStyle(allowsAgentDeletion ? .orange : Theme.secondaryText)
-            }
-
-            Section("Agent terminal panel") {
-                Toggle("Keep the AI assistant open (off collapses it to a rail at the edge)", isOn: $hermesVisible)
-                LLRow("Agent in front at launch") {
-                    Picker("Agent in front at launch", selection: $terminalAgentRaw) {
-                        ForEach(TerminalAgent.allCases) { agent in
-                            Text(agent.title).tag(agent.rawValue)
-                        }
-                    }
-                }
-                // A choice saved when the panel also offered other agents becomes Claude Code.
-                .onAppear { terminalAgentRaw = TerminalAgent.saved(terminalAgentRaw).rawValue }
-                Text("The agent CLI must be on your PATH (e.g. ~/.local/bin). Only one agent runs at a time: the one in front starts at launch, and selecting another tab stops it and resumes the chosen agent. Each tab has New Session and History buttons. Claude Code runs the latest Sonnet, Codex the latest Terra. Pages open in their own window. Shortcut: ⌥⌘T toggles the panel; drag its divider to resize.")
-                    .font(.ll(.caption))
-                    .foregroundStyle(Theme.secondaryText)
-            }
-
-            Section("More pages") {
-                pageLink(.pages, "Every document in the planner: trainer profiles, client project pages, staff and agents")
-                pageLink(.logs, "Reports the agents write while they work: checks, scans and monitors")
-                pageLink(.feedback, "Tell us what to improve")
-                pageLink(.about, "The version, and who made this app")
-            }
-
-            aboutSection
+            .formStyle(.llWide)
         }
-        .formStyle(.ll)
         .llPage("Settings")
         .task { power = await PowerSettings.status() }
+        .task { await MacSubscriptions.shared.check() }
+    }
+
+    /// A tab with something to do has a dot: no AI that works yet, or a new version.
+    private var tabs: some View {
+        HStack(spacing: 4) {
+            ForEach(Tab.allCases, id: \.self) { item in
+                let on = item == tab, setup = WFAISetup(workforce.store)
+                let update = item == .about && SelfUpdate.shared.hasNew
+                let todo = update || (item == .ai && !MacSubscriptions.shared.states.isEmpty && !setup.isReady(setup.inUse))
+                Button { tab = item; Tab.last = item } label: {
+                    HStack(spacing: 6) {
+                        Text(item.rawValue).font(.ll(size: 13.5, weight: .semibold)).foregroundStyle(on ? LL.ink : LL.muted)
+                        if todo { Circle().fill(LL.ember).frame(width: 7, height: 7).accessibilityLabel(update ? "a new version is available" : "not connected yet") }
+                    }
+                    .padding(.horizontal, 12).padding(.top, 6).padding(.bottom, 9)
+                    .overlay(alignment: .bottom) { if on { Capsule().fill(LL.ember).frame(height: 2.5).padding(.horizontal, 10) } }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(on ? .isSelected : [])
+                .accessibilityIdentifier("settings.tab.\(item.rawValue)")
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 20)
+        .overlay(alignment: .bottom) { Rectangle().fill(LL.hairline).frame(height: 1) }
+        .padding(.bottom, 14)
+    }
+
+    private var appearanceSection: some View {
+        Section("Appearance") {
+            LLRow("Theme") { LLSegmented(options: AppearanceMode.allCases.map { ($0.rawValue, $0.title) }, selection: $appearanceModeRaw) }
+            .onChange(of: appearanceModeRaw) { AppearanceController.shared.defaultDidChange() }
+            LLRow("Week starts on") {
+                Picker("Week starts on", selection: $weekStartRaw) {
+                    ForEach(WeekStart.allCases) { Text($0.title).tag($0.rawValue) }
+                }
+            }
+            note("LahLah OPC starts in this theme; System follows the Mac's appearance. View ▸ Toggle Light / Dark Mode (⇧⌘D) switches until you quit.")
+        }
+    }
+
+    private var meSection: some View {
+        Section("Me") {
+            LLField("My name") { TextField("My name", text: $ownerName, prompt: Text("Your name")) }
+            Text("Used by the smart views (All tasks, Pinned tasks, Today): they show only your own work — items assigned to this name, plus anything unassigned. Items assigned to someone else appear in their list instead.")
+                .font(.ll(.caption))
+                .foregroundStyle(Theme.secondaryText)
+        }
+    }
+
+    private var maintenanceSection: some View {
+        Section("Maintenance") {
+            // Fetch straight from the context rather than trusting @Query: this pane is
+            // presented from two different scenes and a missing container would silently
+            // yield an empty list (and a permanently disabled button).
+            Button("Fix Assignees from Lists") {
+                let items = (try? context.fetch(
+                    FetchDescriptor<PlannerItem>(
+                        predicate: #Predicate { !$0.isArchived }))) ?? []
+                backfilled = AssigneeBackfill.apply(to: items)
+            }
+            Text(backfilled.map { "Assigned \($0) item\($0 == 1 ? "" : "s") to their list owners." }
+                 ?? "Items captured inside someone's list before the assistant filled in “Assign to” have no assignee, so they never show up in that person's queue. This fills the blank ones from the list they're in; names you typed yourself are never overwritten.")
+                .font(.ll(.caption))
+                .foregroundStyle(backfilled != nil ? .green : Theme.secondaryText)
+        }
+    }
+
+    private var safetySection: some View {
+        Section("Agent safety") {
+            Toggle("Allow agent to delete", isOn: $allowsAgentDeletion)
+            Text(allowsAgentDeletion
+                 ? "The agent can permanently delete items and lists. Deleting a list orphans the items inside it."
+                 : "The agent cannot delete anything. “Delete” archives the item instead (restore it from Archive), and deleting a list is refused. Recommended.")
+                .font(.ll(.caption))
+                .foregroundStyle(allowsAgentDeletion ? .orange : Theme.secondaryText)
+        }
+    }
+
+    private var terminalSection: some View {
+        Section("Agent terminal panel") {
+            Toggle("Keep the AI assistant open (off collapses it to a rail at the edge)", isOn: $hermesVisible)
+            LLRow("Agent in front at launch") {
+                Picker("Agent in front at launch", selection: $terminalAgentRaw) {
+                    ForEach(TerminalAgent.allCases) { agent in
+                        Text(agent.title).tag(agent.rawValue)
+                    }
+                }
+            }
+            // A choice saved when the panel also offered other agents becomes Claude Code.
+            .onAppear { terminalAgentRaw = TerminalAgent.saved(terminalAgentRaw).rawValue }
+            Text("The agent CLI must be on your PATH (e.g. ~/.local/bin). Only one agent runs at a time: the one in front starts at launch, and selecting another tab stops it and resumes the chosen agent. Each tab has New Session and History buttons. Claude Code runs the latest Sonnet, Codex the latest Terra. Pages open in their own window. Shortcut: ⌥⌘T toggles the panel; drag its divider to resize.")
+                .font(.ll(.caption))
+                .foregroundStyle(Theme.secondaryText)
+        }
+    }
+
+    private var morePagesSection: some View {
+        Section("More pages") {
+            pageLink(.pages, "Every document in the planner: trainer profiles, client project pages, staff and agents")
+            pageLink(.logs, "Reports the agents write while they work: checks, scans and monitors")
+        }
     }
 
     private func pageLink(_ page: SidebarItem, _ about: String) -> some View {
@@ -163,6 +199,8 @@ struct MacSettingsPane: View {
         Section("About") {
             Text("TIA LahLah OPC. \(MacRootView.versionLabel). Tertiary Infotech Academy's own edition of LahLah OPC, for this Mac.")
             note("AI answers can be wrong: check anything important.")
+            pageLink(.about, "The version, and who made this app")
+            pageLink(.feedback, "Tell us what to improve")
         }
     }
 

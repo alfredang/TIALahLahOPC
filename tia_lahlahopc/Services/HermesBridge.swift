@@ -94,7 +94,7 @@ enum HermesBridge {
     /// The Company Ontology as files the assistants read (spec section 26). The app owns this folder.
     static var ontologyURL: URL { workspaceURL.appendingPathComponent("ontology", isDirectory: true) }
 
-    /// Rewrites `ontology/` from the team file: `INDEX.md` and one file a page. A file that is no longer
+    /// Rewrites `ontology/` from the team file: `INDEX.txt` and one file a page. A file that is no longer
     /// a page goes, and with no pages the folder goes. Cheap; called at launch and before each assistant run.
     @MainActor
     static func writeOntology() {
@@ -102,7 +102,7 @@ enum HermesBridge {
         guard !files.isEmpty else { try? manager.removeItem(at: ontologyURL); return }
         try? manager.createDirectory(at: ontologyURL, withIntermediateDirectories: true)
         let names = Set(files.map(\.name))
-        for old in (try? manager.contentsOfDirectory(atPath: ontologyURL.path)) ?? [] where old.hasSuffix(".md") && !names.contains(old) {
+        for old in (try? manager.contentsOfDirectory(atPath: ontologyURL.path)) ?? [] where (old.hasSuffix(".txt") || old.hasSuffix(".md")) && !names.contains(old) {
             try? manager.removeItem(at: ontologyURL.appendingPathComponent(old))
         }
         for file in files {
@@ -942,7 +942,7 @@ enum HermesBridge {
     (the folder is missing when there are no pages).
 
     * **Before answering a question about the company** (who does what, who teaches or supplies what,
-      how a process runs, which system or folder holds something), read `ontology/INDEX.md` and open
+      how a process runs, which system or folder holds something), read `ontology/INDEX.txt` and open
       the pages it points to. A page that says where to look comes before a search of the whole
       mailbox, calendar or disk: look there first.
     * These files are read-only copies and are rewritten by the app. Only the owner changes the

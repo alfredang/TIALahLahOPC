@@ -245,3 +245,67 @@ extension WorkforceDoc {
     /// The agent may work on a goal: it is there, an agent, and active.
     func canWorkOnGoal(_ agent: String) -> Bool { member(agent).map { $0.isAgent && $0.enabled } ?? false }
 }
+
+// MARK: The loop picture: how agents reach a goal for the CEO
+
+/// What the picture on CEO Goal says (spec section 36, "The loop picture"). The same words as LahLah OPC's goalLoop.ts.
+struct WFGoalPicture: Equatable, Sendable {
+    enum Mark: Sendable { case working, waiting, failed, reached }
+    struct Stop: Sendable { var title: String; var isAgent: Bool; var line: String }
+    struct Line: Equatable, Sendable { var from: Int; var to: Int }
+
+    var stop: Int
+    var round: Int
+    var text: String
+    /// Set while the picture follows a real loop.
+    var mark: Mark?
+
+    /// The six stops. 1 to 4 are the ring; 0 leads in and 5 is the way out.
+    static let stops = [
+        Stop(title: WFGoalLoop.boxTitles[0], isAgent: false, line: "You set it"),
+        Stop(title: WFGoalLoop.boxTitles[1], isAgent: true, line: "Agent recommends actions"),
+        Stop(title: WFGoalLoop.boxTitles[2], isAgent: false, line: "You approve or change them"),
+        Stop(title: WFGoalLoop.boxTitles[3], isAgent: true, line: "Agent takes the actions"),
+        Stop(title: WFGoalLoop.boxTitles[4], isAgent: false, line: "You review the results"),
+        Stop(title: "Goal reached", isAgent: false, line: "You close it"),
+    ]
+    /// The lines between the stops. The one from 4 to 1 closes the ring.
+    static let lines = [Line(from: 0, to: 1), Line(from: 1, to: 2), Line(from: 2, to: 3), Line(from: 3, to: 4), Line(from: 4, to: 1), Line(from: 4, to: 5)]
+    static let nextActions = "Next actions"
+    static let beatSeconds = 3.6
+
+    static let example = [
+        WFGoalPicture(stop: 0, round: 1, text: "Open a second shop by June."),
+        WFGoalPicture(stop: 1, round: 1, text: "I recommend: shortlist three sites, set a rent limit and plan the hiring."),
+        WFGoalPicture(stop: 2, round: 1, text: "Approved. Keep the rent under $6,000."),
+        WFGoalPicture(stop: 3, round: 1, text: "Done. Three sites are shortlisted, all under $6,000."),
+        WFGoalPicture(stop: 4, round: 1, text: "Good work. Take site two, and plan the next actions."),
+        WFGoalPicture(stop: 1, round: 2, text: "I recommend: book the fit-out for April and hire two people."),
+        WFGoalPicture(stop: 2, round: 2, text: "Approved. Go ahead."),
+        WFGoalPicture(stop: 3, round: 2, text: "Done. The fit-out is finished and two people are hired."),
+        WFGoalPicture(stop: 4, round: 2, text: "The shop is ready to open. No more actions needed."),
+        WFGoalPicture(stop: 5, round: 2, text: "Goal reached in two rounds."),
+    ]
+
+    /// What the picture shows of a real loop, or nil when it plays the example (no loop, or a stopped one).
+    static func live(_ loop: WFGoalLoop?) -> WFGoalPicture? {
+        guard let loop, loop.state != .stopped else { return nil }
+        let reports = loop.steps.filter { $0.kind == .report }.count
+        let ended = loop.state == .review || loop.state == .reached
+        func at(_ stop: Int, _ mark: Mark, _ text: String) -> WFGoalPicture {
+            WFGoalPicture(stop: stop, round: max(1, ended ? reports : reports + 1), text: text, mark: mark)
+        }
+        switch loop.state {
+        case .evaluating: return at(1, .working, "I am evaluating the goal and writing a plan.")
+        case .plan: return at(2, .waiting, "My plan is ready. Approve it, or ask for changes.")
+        case .acting: return at(3, .working, "I am taking the actions you approved.")
+        case .review: return at(4, .waiting, "My report is ready. Review it and give me the next actions.")
+        case .problem: return at(loop.phase == .act ? 3 : 1, .failed, "I ran into a problem. Read it below, then try again.")
+        case .reached: return at(5, .reached, "Goal reached.")
+        case .stopped: return nil
+        }
+    }
+
+    /// Whether the agent says the words: always while a loop is followed, until the goal is reached.
+    var agentSpeaks: Bool { mark.map { $0 != .reached } ?? Self.stops[stop].isAgent }
+}

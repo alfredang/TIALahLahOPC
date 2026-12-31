@@ -103,7 +103,9 @@ enum WFProvider: String, CaseIterable, Identifiable, Sendable {
         case .anthropic: return URL(string: "https://platform.claude.com/settings/keys")
         case .openai: return URL(string: "https://platform.openai.com/api-keys")
         case .deepseek: return URL(string: "https://platform.deepseek.com/api_keys")
-        case .glm, .kimi, .openrouter: return nil
+        case .glm: return URL(string: "https://z.ai/manage-apikey/apikey-list")
+        case .kimi: return URL(string: "https://platform.moonshot.ai/console/api-keys")
+        case .openrouter: return URL(string: "https://openrouter.ai/settings/keys")
         }
     }
 
@@ -131,6 +133,75 @@ extension WFModelRef {
     var label: String {
         guard let known = WFProvider(rawValue: provider) else { return model }
         return known.builtInModels.contains(model) ? known.modelLabel(model) : "\(known.title) \(model)"
+    }
+}
+
+/// One way to power the agents (spec section 50): a subscription, or an API key of one provider.
+struct WFAIChoice: Identifiable, Hashable, Sendable {
+    /// The runner of a subscription, or the provider of an API key.
+    var id: String
+    var title: String
+    var about: String
+    var runner: WFRunnerKind
+    var provider: WFProvider
+    /// The letter on its card.
+    var mark: String
+
+    private static func plan(_ runner: WFRunnerKind, _ provider: WFProvider, _ about: String, _ mark: String) -> WFAIChoice {
+        WFAIChoice(id: runner.rawValue, title: runner.title, about: about, runner: runner, provider: provider, mark: mark)
+    }
+    private static func key(_ provider: WFProvider, _ mark: String) -> WFAIChoice {
+        WFAIChoice(id: provider.rawValue, title: "\(provider.title) API key", about: "Pay for what you use", runner: .api, provider: provider, mark: mark)
+    }
+
+    /// In the order they are shown: each company's subscription beside its API key, then the other API keys.
+    static let all = [
+        plan(.claudeCode, .anthropic, "Your Claude plan, through Claude Code", "C"), key(.anthropic, "C"),
+        plan(.codex, .openai, "Your ChatGPT plan, through Codex", "O"), key(.openai, "O"),
+        key(.deepseek, "D"), key(.kimi, "K"), key(.glm, "G"), key(.openrouter, "R"),
+    ]
+    static func named(_ id: String) -> WFAIChoice { all.first { $0.id == id } ?? all[0] }
+}
+
+/// What this device has for its agents: the choice of new agents, the keys that are set and the subscriptions that are signed in.
+struct WFAISetup: Equatable, Sendable {
+    var runner = WFRunnerKind.api
+    /// What new agents start on. A subscription of another provider starts on its app's own default model.
+    var model = WFModelRef()
+    var keys: Set<WFProvider> = []
+    var signedIn: Set<WFRunnerKind> = []
+
+    var inUse: WFAIChoice { .named(runner == .api ? model.provider : runner.rawValue) }
+    /// The model of the choice in use; empty when its app decides.
+    var modelInUse: String { inUse.provider.rawValue == model.provider ? model.model : "" }
+    func isReady(_ choice: WFAIChoice) -> Bool { choice.runner == .api ? keys.contains(choice.provider) : signedIn.contains(choice.runner) }
+
+    /// The choice that is open when the page opens: the one in use when it works, else the first one that works, else the one in use.
+    var toOpen: WFAIChoice { isReady(inUse) ? inUse : WFAIChoice.all.first(where: isReady) ?? inUse }
+
+    /// The model stored when `choice` is connected while the one in use does not work, so that the agents can start.
+    /// Nil when it is the one in use already (its model stays), when the one in use works, or when it has no built-in models.
+    func modelOnConnect(_ choice: WFAIChoice) -> WFModelRef? {
+        guard let first = choice.provider.builtInModels.first, choice != inUse, !isReady(inUse) else { return nil }
+        return .newAgent(provider: choice.provider.rawValue, model: first)
+    }
+
+    /// "Claude subscription · Claude Haiku 5.5", "OpenAI subscription", "OpenAI · GPT-6.2 Sol".
+    var label: String {
+        let name = runner == .api ? inUse.provider.title : inUse.title
+        return modelInUse.isEmpty ? name : "\(name) · \(inUse.provider.modelLabel(modelInUse))"
+    }
+}
+
+extension WFProvider {
+    /// The models to offer beside the built-in ones: the loaded ones that hold what is typed, and what is typed itself
+    /// when no model has that name.
+    func models(loaded: [String], typed: String) -> (more: [String], own: String) {
+        let query = typed.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        var seen = Set(builtInModels)
+        let more = loaded.filter { seen.insert($0).inserted && (query.isEmpty || $0.lowercased().contains(query)) }
+        let known = (builtInModels + loaded).contains { $0.lowercased() == query }
+        return (more, query.isEmpty || known ? "" : String(typed.trimmingCharacters(in: .whitespacesAndNewlines).prefix(200)))
     }
 }
 

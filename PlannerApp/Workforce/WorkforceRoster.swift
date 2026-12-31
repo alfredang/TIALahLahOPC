@@ -52,6 +52,29 @@ extension WFMember {
         set { extra["claudeAgent"] = newValue.map(JSONValue.string) }
     }
 
+    /// The names this agent had before, newest first. Older texts (agent files, knowledge pages, reports)
+    /// still use them, so they keep finding the agent. Team file: `member.formerly`.
+    var formerly: [String] {
+        get { extra["formerly"]?.arrayValue?.compactMap(\.stringValue) ?? [] }
+        set { extra["formerly"] = newValue.isEmpty ? nil : .strings(newValue) }
+    }
+
+    /// Every name the agent answers to: its name, each word of a name in Chinese characters and pinyin
+    /// ("承宇 Chengyu"), its former names and its agent file's name. A person has only their own name.
+    var callNames: [String] {
+        guard isAgent else { return [displayName] }
+        let words = displayName.contains(where: \.isHan) ? displayName.split(separator: " ").map(String.init) : []
+        var seen = Set<String>()
+        return ([displayName] + words + formerly + [claudeAgent ?? ""]).filter { !$0.isEmpty && seen.insert($0.lowercased()).inserted }
+    }
+
+    /// Keeps the name an agent had when it gets a new one: at most five, never its own name.
+    mutating func keepFormerName(_ old: String) {
+        guard isAgent, !old.isEmpty, old.lowercased() != name.lowercased() else { return }
+        formerly = Array(([old] + formerly.filter { $0.lowercased() != old.lowercased() })
+            .filter { $0.lowercased() != name.lowercased() }.prefix(5))
+    }
+
     var claudeProfile: WFClaudeProfile? {
         get { extra["claudeProfile"].flatMap(WFClaudeProfile.init(json:)) }
         set { extra["claudeProfile"] = newValue?.json }
@@ -83,6 +106,19 @@ extension WFMember {
         let name = model.shortName
         if runnerKind != .api { return name.isEmpty ? runnerKind.app : "\(name) · \(runnerKind.app)" }
         return name.isEmpty ? "No model" : name
+    }
+}
+
+extension Character {
+    /// A Chinese character (the CJK ideograph blocks).
+    var isHan: Bool { unicodeScalars.first.map { (0x3400...0x4DBF).contains($0.value) || (0x4E00...0x9FFF).contains($0.value) || (0x20000...0x323AF).contains($0.value) } ?? false }
+}
+
+extension WorkforceDoc {
+    /// The name an agent has now, for a text that may use an older one ("Oracle" on a report).
+    /// A text that names no agent comes back as it is.
+    func shownName(_ text: String) -> String {
+        resolve(text, among: members.filter(\.isAgent))?.displayName ?? text
     }
 }
 

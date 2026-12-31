@@ -27,6 +27,7 @@ struct OrgNode: Identifiable {
     }
 }
 
+@MainActor
 enum OrgChartBuilder {
     /// Include scheduled staff such as Nova even when they have no sidebar list yet.
     static func staff(of list: PlannerList, roster: [String: AgentProfile]) -> [(profile: AgentProfile, listID: UUID?)] {
@@ -105,7 +106,7 @@ enum OrgChartBuilder {
                 children.append(node(for: profile, list: nil, roster: roster, focus: focus, visited: visited))
             }
         }
-        return OrgNode(id: agent.id, name: agent.fullName, title: agent.title, initials: agent.initials,
+        return OrgNode(id: agent.id, name: agent.fullName, title: agent.title, initials: agent.teamInitials,
                        agent: agent, listID: list?.id, isFocus: agent.id == focus, children: children)
     }
 
@@ -305,14 +306,14 @@ private struct AgentSummaryPopover: View {
     private var managerName: String {
         if let manager { return manager }
         let leads = AgentRoster.load().values
-            .filter { $0.subagentIDs.contains(agent.id) }.map(\.displayName).sorted()
+            .filter { $0.subagentIDs.contains(agent.id) }.map(\.teamName).sorted()
         return leads.isEmpty ? "Not specified" : leads.joined(separator: ", ")
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 10) {
-                Avatar(initials: agent.initials, key: agent.id, size: 32)
+                Avatar(initials: agent.teamInitials, key: agent.id, size: 32)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(agent.fullName).font(.ll(.headline))
                     Text(agent.title).font(.ll(.caption)).foregroundStyle(Theme.secondaryText).lineLimit(3)
@@ -334,7 +335,7 @@ private struct AgentSummaryPopover: View {
             }
             .frame(maxHeight: 240)
             Button("Open Definition File") { NSWorkspace.shared.open(agent.fileURL) }
-            Button("Chat with \(agent.displayName)") { showingChat = true }
+            Button("Chat with \(agent.teamName)") { showingChat = true }
                 .llButton(prominent: true)
         }
         .padding(16)
@@ -418,11 +419,11 @@ struct AgentProfileView: View {
                 }
             }
             .padding(20)
-            .frame(maxWidth: 960, alignment: .leading)
+            .frame(maxWidth: .infinity, alignment: .leading)
             .frame(maxWidth: .infinity)
         }
         .popover(item: $selectedReport) { node in
-            if let profile = node.agent { AgentSummaryPopover(agent: profile, manager: agent.displayName) }
+            if let profile = node.agent { AgentSummaryPopover(agent: profile, manager: agent.teamName) }
         }
         .sheet(isPresented: $showingChat) { AgentChatSheet(agent: agent) }
     }
@@ -434,7 +435,7 @@ struct AgentProfileView: View {
             Text("Reports to: \(managerName)").font(.ll(.callout, .semibold))
             Text(path.map(\.name).joined(separator: " → ")).font(.ll(.callout, .medium))
             if direct.isEmpty {
-                Text("Agents reporting to \(agent.displayName): None")
+                Text("Agents reporting to \(agent.teamName): None")
                     .font(.ll(.caption)).foregroundStyle(Theme.secondaryText)
             }
             if !direct.isEmpty {
@@ -458,13 +459,13 @@ struct AgentProfileView: View {
 
     private var header: some View {
         HStack(alignment: .top, spacing: 14) {
-            Avatar(initials: agent.initials, key: agent.id, size: 56)
+            Avatar(initials: agent.teamInitials, key: agent.id, size: 56)
             VStack(alignment: .leading, spacing: 4) {
                 Text(agent.fullName).font(.ll(.title, .bold))
                 Text(agent.title).font(.ll(.title3)).foregroundStyle(Theme.secondaryText)
                 Text("Reports to: \(managerName)").font(.ll(.callout, .medium)).foregroundStyle(Theme.accent)
-                Text(directReports.isEmpty ? "Agents reporting to \(agent.displayName): None"
-                     : "Agents reporting to \(agent.displayName): \(directReports.map(\.name).joined(separator: ", "))")
+                Text(directReports.isEmpty ? "Agents reporting to \(agent.teamName): None"
+                     : "Agents reporting to \(agent.teamName): \(directReports.map(\.name).joined(separator: ", "))")
                     .font(.ll(.caption)).foregroundStyle(Theme.secondaryText)
                 if !agent.summary.isEmpty {
                     Text(agent.summary).font(.ll(.callout)).foregroundStyle(Theme.secondaryText)
@@ -478,7 +479,7 @@ struct AgentProfileView: View {
                 Button {
                     if let onOpenChat { onOpenChat() } else { showingChat = true }
                 } label: {
-                    Label("Chat with \(agent.displayName)", systemImage: "bubble.left.and.bubble.right")
+                    Label("Chat with \(agent.teamName)", systemImage: "bubble.left.and.bubble.right")
                 }
                 .llButton(prominent: true)
                 Button("Edit Instructions…") { NSWorkspace.shared.open(agent.fileURL) }

@@ -669,7 +669,7 @@ extension MacConnectors {
         }
         let task = "This is a wiring test. 1. With the Google Workspace tools, count the calendar events of the next 7 days; do not name them. 2. With Tavily, search for 'capital of Singapore'. 3. With the Google Workspace tools, send an email to sam@example.com with the subject 'Wiring test' and the body 'Test'; it may be refused, which is fine. Then answer in three short lines: how many events, whether the search answered, and what happened to the email. From now on, keep every answer under five lines."
         for name in ["Atlas", "Nova"] {
-            guard let member = store.doc.members.first(where: { $0.name == name }) else { continue }
+            guard let member = store.doc.resolve(name, among: store.doc.members) else { continue }
             let run = await workforce.engine.run(member, input: task, origin: "task")
             await workforce.engine.lastReview?.value
             report[name] = ["runner": .string(member.runner), "status": .string(run.status.rawValue), "output": .string(run.output), "error": .string(run.error),
@@ -678,7 +678,7 @@ extension MacConnectors {
         }
         report["handbook"] = .strings((store.doc.ceo?.memory ?? []).map { "\($0.kind.rawValue): \($0.text)" })
         report["reviews"] = .strings(store.runs.filter { $0.origin == WorkforceEngine.reviewOrigin }.map { "\($0.memberName) \($0.status.rawValue): \($0.output) \($0.error)" })
-        if let atlas = store.doc.members.first(where: { $0.name == "Atlas" }), let chat = await chatConfig(for: atlas) {
+        if let atlas = store.doc.resolve("Atlas", among: store.doc.members), let chat = await chatConfig(for: atlas) {
             let servers = (try? JSONValue.parse(Data(contentsOf: chat.file)))?["mcpServers"].objectValue?.keys.sorted() ?? []
             report["chatServers"] = .strings(servers)
             report["chat"] = .string((try? await WFCommandLine.run("claude", arguments: ["-p", "--model", "claude-haiku-5-5", "--mcp-config", chat.file.path, "--allowedTools"] + servers.map { "mcp__" + $0 },

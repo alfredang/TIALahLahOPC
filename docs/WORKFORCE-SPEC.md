@@ -377,11 +377,8 @@ On mobile the first Workforce area is **Home**, and it replaces the separate Org
 1. **Three numbers**: AI agents (enabled agent members), Projects, Pending tasks (to-dos that are not done
    and not archived). Tapping one opens Team, the Projects tab or the Tasks tab.
 2. **Organisation chart**: the same tree and tap-to-edit as the Org chart area.
-3. **Key reminders**: at most five lines, built on the device with no model call: overdue items
-   ("3 overdue: A, B and 1 more"), today's appointments with their times, critical and high-priority
-   to-dos where the app has priorities ("Top priority: A (due tomorrow), B"), then the next dated items in the coming seven days. Empty text: "Nothing urgent. You are up to
-   date."
-4. **Key opportunities**: the answer of the latest successful top-level run whose task starts with
+3. **Opportunities**, **Reminders** and **Alerts**: section 49.
+4. **The opportunity scan**, in Opportunities: the answer of the latest successful top-level run whose task starts with
    `Opportunity scan:` (its first six lines, its date, and a link to the run). A button, "Ask <coordinator>
    to scan" ("Scan again" once there is an answer), starts a run on the coordinator through the normal run
    path (same consent, same missing-key error) with exactly this task:
@@ -562,6 +559,7 @@ that already has an item the planner is left exactly as it was.
 Nothing in the team file changes. A 4.1 app reads a 4.2 team exactly as before.
 
 ### Settings ▸ AI models (replaces "model providers" in section 8)
+The desktop apps show this page as section 50 says; the phone keeps the layout below.
 - **Three featured providers, shown open, in this order: Claude (`anthropic`), OpenAI (`openai`),
   DeepSeek (`deepseek`).** Each shows a status tag ("Key set" / "No key"), the API key field with Save and
   Remove, a **Get a key** link opened in the system browser, and a **Test key** button. Test key is the
@@ -722,8 +720,8 @@ subscription) or `codex` (the Codex app on that computer, with the owner's ChatG
 `api`. The last two work in the desktop apps, on Windows and on a Mac. A phone keeps the value and runs that agent on its
 `model` with an API key.
 
-**Names.** `claude-code` is shown as **Claude subscription**, `codex` as **ChatGPT subscription**, `api` by its provider.
-A card or a row says what the agent runs on: `Claude subscription · Haiku 5.5`, or `ChatGPT subscription` alone when the
+**Names.** `claude-code` is shown as **Claude subscription**, `codex` as **OpenAI subscription**, `api` by its provider.
+A card or a row says what the agent runs on: `Claude subscription · Haiku 5.5`, or `OpenAI subscription` alone when the
 subscription picks the model.
 
 **A run on a subscription (desktop).**
@@ -748,22 +746,19 @@ subscription picks the model.
 - Stop ends the program and everything it started. A run that is not finished after 30 minutes is ended the same way and
   fails with `<name> did not finish within 30 minutes.`
 - A program that is not there or not signed in fails the run with one sentence:
-  `Claude Code is not installed on this computer. Install it, then press Check again in Settings ▸ AI subscriptions.` and
+  `Claude Code is not installed on this computer. Install it, then press Check again in Settings ▸ AI models.` and
   `Claude Code is not signed in. In a terminal, run: claude auth login` (for Codex: `Codex`, `codex login`).
 
-**Settings (desktop)** starts with **AI subscriptions**, before **AI models**: one row for each subscription, with
-`Through Claude Code on this Mac` (or `this computer`; `Codex` for ChatGPT) and its state, the steps to install it and sign
-in on Windows and on a Mac while it is not ready, and **Check again**. The states are `Not installed`, `Not signed in`,
-`Signed in, <plan> plan` when the program names the plan, `Signed in with ChatGPT` (Codex) or `Signed in` (Claude Code)
-when it does not, and `Signed in, without a subscription` (Claude Code) or `Signed in with an API key, not a subscription`
-(Codex) when the sign-in is not a subscription. The check asks the program itself (`claude auth status`,
+**Settings (desktop)** shows each subscription as a choice in **AI models** (section 50), with its state, the steps to install
+the program and sign in on Windows and on a Mac while it is not ready, and **Check again**. The states are `Not installed`,
+`Not signed in`, `Signed in, <plan> plan` when the program names the plan, `Signed in with ChatGPT` (Codex) or `Signed in`
+(Claude Code) when it does not, and `Signed in, without a subscription` (Claude Code) or `Signed in with an API key, not a
+subscription` (Codex) when the sign-in is not a subscription. The check asks the program itself (`claude auth status`,
 `codex login status`) and keeps only signed in or not, and the plan's name.
 
-**Choosing it.** The agent editor has **Powered by**: API key, Claude subscription, ChatGPT subscription. A subscription
-that is not ready on this computer cannot be picked, and the editor says why. Under the rows, **New agents are powered by**
-sets the device setting `defaultRunner` (absent: `api`), which is what a new agent runs on, and **Use this for all AI
-agents…** sets `runner` on every AI agent after the owner confirms. `defaultRunner` is a device setting, so it is never in
-the team file.
+**Choosing it.** The agent editor has **Powered by**: API key, Claude subscription, OpenAI subscription. A subscription
+that is not ready on this computer cannot be picked, and the editor says why. The device setting `defaultRunner` (absent:
+`api`) is what a new agent runs on; it is set with the model in Settings ▸ AI models (section 50) and is never in the team file.
 
 **Agents on this computer (desktop)** lists, in this order: Run agents on this computer; Keep running when the window is
 closed; Agents on a subscription may use the shell and edit files; Agents learn from their work; Coordinator (the enabled
@@ -780,7 +775,7 @@ send tasks to model providers, with **Withdraw agreement to send data to model p
 - `runner: "codex"` with `model` `anthropic` / `claude-haiku-5-5`: Codex is started without a model. With `openai` /
   `gpt-5.5`: with `-m gpt-5.5`.
 - `runner: "claude-code"`, Claude Code not found: the run fails with `Claude Code is not installed on this computer. Install
-  it, then press Check again in Settings ▸ AI subscriptions.` and no key is asked for.
+  it, then press Check again in Settings ▸ AI models.` and no key is asked for.
 - The shell switch off: Claude Code is started with `--tools "" --allowedTools mcp__team --permission-mode dontAsk` in an
   empty folder, Codex with `-s read-only`. The switch on: `--permission-mode bypassPermissions` and no `--tools`, Codex with
   `-s danger-full-access`, both in the home folder.
@@ -803,6 +798,11 @@ send tasks to model providers, with **Withdraw agreement to send data to model p
 - "AI agents only" (section 11) is no longer offered.
 - No agent can add, remove or move a member, and no tool for it is offered. An app never changes the chart by itself:
   a list of staff or agents found on the device is read only when the owner asks for it.
+- **Edit and delete on an agent's box** (desktop chart builder): every agent's box shows two icons at its top right,
+  a pencil (`Edit <name>`) and a bin (`Delete <name>`), also in a stacked column. A person's box has neither. The pencil
+  opens the member, as a click on the box does. The bin asks first, with the same question as Terminate on the Agent
+  page: what goes with the agent, that it cannot be undone, and Stop it instead for an active one. Reports of a deleted
+  agent move up to its manager (section 10). Neither icon starts a drag.
 
 ## 17. Memory, and agents that improve themselves
 
@@ -1156,12 +1156,36 @@ CEO Notes is the CEO's own notebook: thoughts, ideas and reminders that are not 
 
 The Company Ontology is the company described in pages: who the customers are, who supplies it, how its processes run, what
 its policies say. It is the onboarding of every agent: each one knows which pages there are and opens the ones its task touches.
-- Top-level `ontology`, left out when empty: `[{"id", "title", "text", "updatedAt"}]`. `text` is Markdown. Limits: 40 pages,
+- Top-level `ontology`, left out when empty: `[{"id", "title", "text", "updatedAt"}]`. `text` is plain text. Limits: 40 pages,
   20 000 characters a page, 80 characters a title; titles are unique without regard to case.
-- The page lists the pages by title and opens one to read and edit. **Add page** offers the starters that are not there yet,
-  each with a few headings to fill in, and "Empty page": Customers, Suppliers, Products and Services, Processes, Policies,
-  People and Roles, Glossary. An app with files can bring in Markdown files (the file name without `.md` is the title; a page
-  with that title is replaced after a yes) and save all pages as Markdown files to a folder.
+- **How a page is written.** Plain text, not Markdown: the first line says in one sentence what the page holds; a **heading** is a
+  line in capitals; a list line starts with `- ` or a number; there are no tables. In every rule here a heading is a line that has a
+  letter and no small letter and does not start with `- `, or, in a page from before, a line that starts with `#`. A page in Markdown is still
+  read, and an app that draws Markdown still draws it so (a page with a `#` heading, `**` or a table line `|---`); a plain page is shown as it is
+  written, with its headings in bold.
+- **Default pages.** Every company starts from the same ten, in this order, each with one line that says what it holds and
+  headings to fill in:
+
+  | Page | What it holds | Headings |
+  |---|---|---|
+  | Business | What the company does and how it earns money | What we do; Lines of business; Markets and places; How we earn money |
+  | Customers | Who buys, and what they need | Who they are; What they need from us; How they find us; What they complain about |
+  | Suppliers | Who the company buys from, and on what terms | Who supplies what; Terms and lead times; Who to contact; What we do when one fails |
+  | Products and Services | What is sold, and at what price | What we sell; Prices; What is included; What we do not do |
+  | Processes | How the regular work is done, step by step | From order to delivery; Who does each step; Where it goes wrong; How we check the work |
+  | Rules | What is always done, never done, or asked first | Always; Never; Ask the CEO first; Limits and amounts |
+  | Policies | What the company promises and must follow | Refunds and complaints; Privacy and data; Money and approvals; Laws and licences |
+  | Systems | The software and records, and what each one holds | What we use; What each one holds; Who may use it; Which one is right when two differ |
+  | People and Roles | Who does what, and who decides | Who does what; Who decides what; Who covers for whom |
+  | Glossary | The words and short forms used here | Words we use; Short forms |
+
+  A default's text is what it holds and a full stop, an empty line, then each heading in capitals and an empty line.
+- The page lists the pages by title and opens one to read and edit. After them, under **Default pages, to fill in**, it lists
+  the defaults whose title is not a page yet, each with what it holds; so a new company sees all ten. Opening one shows its
+  headings and **Fill in this page**, which opens the editor. **A default is not in the team file until it is saved**: agents are
+  not told about it, it is not exported, and it does not count towards the 40. A page that is deleted is a default again.
+- **Add page** offers the same defaults that are not there yet, and "Empty page". An app with files can bring in text files (`.txt`, and `.md` as before; the file name
+  without its ending is the title; a page with that title is replaced after a yes) and save all pages as `.txt` files to a folder.
 - **In the prompt**, after the company part and before memory, when there is at least one page:
   `## Company ontology` then `The company in pages. Open one with ontology_read, or look through all of them with
   ontology_search, when the task touches it.` then one line a page: `- <title>: <summary>`, where the summary is the first
@@ -1172,22 +1196,26 @@ its policies say. It is the onboarding of every agent: each one knows which page
 - Only the CEO changes the ontology. An agent that learns a fact for it says so in its answer; it has no tool to write it.
 - **As files**, for an assistant that works in a folder and has no `ontology_read` (a command-line assistant the app starts):
   the app keeps a folder `ontology` in that assistant's working folder, rewritten when the app starts and before each run.
-  It holds `INDEX.md` and one file a page. A page's file name is its title with every run of characters that are not letters
-  or digits turned into one hyphen, none at the ends, then `.md`; a title with no letter or digit is `page.md`; a second
+  It holds `INDEX.txt` and one file a page. A page's file name is its title with every run of characters that are not letters
+  or digits turned into one hyphen, none at the ends, then `.txt`; a title with no letter or digit is `page.txt`; a second
   page with the same file name (without regard to case) gets `-2`, a third `-3`. A page's file is its text, ending in a
-  newline. `INDEX.md` is `# Company ontology`, an empty line, `The company in pages. Open the file of a page when the task
-  touches it.`, an empty line, then one line a page: the prompt's line with the title as a link, `- [<title>](<file>): <summary>`.
-  A file that is no longer a page is removed, and with no pages there is no folder. The assistant's instructions tell it to
-  read `ontology/INDEX.md` before it answers a question about the company. The files are copies: nothing reads them back.
+  newline. `INDEX.txt` is `COMPANY ONTOLOGY`, an empty line, `The company in pages. Open the file of a page when the task
+  touches it.`, an empty line, then one line a page: the prompt's line with the file after the title, `- <title> (<file>): <summary>`.
+  A `.txt` or `.md` file that is no longer a page is removed, and with no pages there is no folder. The assistant's instructions tell it to
+  read `ontology/INDEX.txt` before it answers a question about the company. The files are copies: nothing reads them back.
 
 ### Test vectors
 - A team file without `ontology` is written exactly as before, and its agents have neither tool.
+- No pages: ten defaults, from Business to Glossary. With pages "customers" and "Refund policy": nine, without Customers.
+- The default Glossary is `The words and short forms used here.\n\nWORDS WE USE\n\nSHORT FORMS\n\n`, and its line is
+  `- Glossary: The words and short forms used here.`
+- A page "Rules" with text `1. ALWAYS\n\nAsk first.` is listed as `- Rules: Ask first.`; with text `- WSQ` as `- Rules: - WSQ`.
 - A page "Customers" with text `# Customers\n\nCafes and offices in the east.\n` is listed as `- Customers: Cafes and offices in the east.`
 - `ontology_read {"title": "customer"}` returns that page; `{"title": "nothing"}` answers with the titles.
-- As files, the pages "Customers" (above) and "HR / Processes" (text `Leave first.`) give `INDEX.md`, `Customers.md` and
-  `HR-Processes.md`; the index ends `- [Customers](Customers.md): Cafes and offices in the east.` then
-  `- [HR / Processes](HR-Processes.md): Leave first.`; `HR-Processes.md` is `Leave first.` and a newline.
-- Titles "A&B" and "a b" give `A-B.md` and `a-b-2.md`; a title "!!" gives `page.md`; no pages give no files.
+- As files, the pages "Customers" (above) and "HR / Processes" (text `Leave first.`) give `INDEX.txt`, `Customers.txt` and
+  `HR-Processes.txt`; the index ends `- Customers (Customers.txt): Cafes and offices in the east.` then
+  `- HR / Processes (HR-Processes.txt): Leave first.`; `HR-Processes.txt` is `Leave first.` and a newline.
+- Titles "A&B" and "a b" give `A-B.txt` and `a-b-2.txt`; a title "!!" gives `page.txt`; no pages give no files.
 
 ## 27. Agentic workflows: a scheduled job as a flow, and its executions
 
@@ -1290,15 +1318,19 @@ terminate it.
 - **Onboarding** is one run with the origin `onboarding`. Its task tells the agent to read, in this order, the company profile
   and goals, every page of the Company Ontology, what the CEO told all agents, and its own role and teams; the profile, the
   CEO's instructions and the role are already in the prompt, and every ontology page follows the task as `## <title>` and its
-  text, cut to 6 000 characters a page. The agent is told to answer with the word `CONFIRMED` alone on the first line, then at
+  whole
+  text. Only when all pages together are longer than 400 000 characters, each is cut to 400 000 divided by the number of pages. The agent is told to answer with the word `CONFIRMED` alone on the first line, then at
   most five short points on what it will do and never do, and one line that starts with `Question:` when something is missing.
 - **Confirmed.** When the run succeeds and the first line of the answer that is not empty starts with `CONFIRMED` (letters
   only, any case), the member gets `onboardedAt` (the time) and `onboardingNote` (what follows the word, cut to 600
   characters). Both are left out of the file until then; a copy of an agent starts without them. Any other answer confirms
   nothing, and the run is there to read.
-- **Where it stands**, shown beside the status: `Not onboarded`; `Onboarding…` while its run goes; `Confirmed`; `Pages changed`
-  when a page of the ontology was changed after `onboardedAt`. Onboarding again replaces the time and the note.
-- **In Agentic workflows** the first row is **Agent onboarding**, with how many active agents are confirmed. It opens on the
+- **Where it stands**, shown as a badge beside the status, on the Agent page too: `Not onboarded`; `Onboarding…` while its run
+  goes; `Onboarded`, in green with a tick, once it confirmed; `Pages changed` when a page of the ontology was changed after `onboardedAt`. Onboarding again replaces the time and the note.
+- **In Agentic workflows** the first row is **Agent onboarding**, tagged `Built in`: every company has it, also before it has an
+  agent or a job, and it cannot be deleted. It says how many active agents are onboarded (`1 of 4 active agents onboarded`, or
+  `No active agent yet`) and shows the status and the last executions of section 47, made from the onboarding runs; pressing them
+  opens its Execution tab. Its runs are in the list Execution of all workflows as `Agent onboarding`. It opens on the
   five boxes (Company Profile, Company Ontology, What the CEO told all agents, Role and team, Confirmation), the agents with
   their status, an **Onboard** button for each and one for all that are owed, and an Execution tab with the onboarding runs.
 - An onboarding run is not a CEO Update, does not start a look back, and gives no standing instruction.
@@ -1309,7 +1341,9 @@ terminate it.
 - `CONFIRMED\n- I keep reports to one page.` confirms with the note `- I keep reports to one page.`
 - `**Confirmed.**\nI will ask first.` and `CONFIRMED: I will ask first.` both confirm with the note `I will ask first.`
 - `I have read everything.` confirms nothing.
-- An agent confirmed one minute before a page was changed stands at `Pages changed`; one minute after, at `Confirmed`.
+- Two pages of 20 000 characters are given whole. Of 30 pages of 20 000 characters, each is cut to 13 333.
+- An agent confirmed one minute before a page was changed stands at `Pages changed`; one minute after, at `Onboarded`.
+- Onboarding runs, newest first: succeeded, failed. The row says `Completed`, with the marks Failed, Completed. No run: `Not run yet`.
 - A member that was never onboarded is written without `onboardedAt` and `onboardingNote`.
 
 ## 30. A sample company fills every section
@@ -1564,6 +1598,45 @@ its loop's state in words: "Not started", "Agent is evaluating", "Plan waits for
   **Continue with my comment**, **Ask for a new plan** and **Goal reached**; **Try again**; **Stop the goal** in every
   state that is not ended; **Start again** when it is.
 - A run with the origin `goal` is an entry of CEO Update like any task, titled `Goal: <name>`.
+
+**The loop picture.** Under the box that adds a goal, a moving picture shows how agents reach a goal for the CEO. It has six
+stops. Each shows a face (the CEO's or the agent's), a title and one line:
+
+| Stop | Title | Who | Line |
+|---|---|---|---|
+| 0 | Goal | CEO | You set it |
+| 1 | Evaluate and plan | agent | Agent recommends actions |
+| 2 | Approve | CEO | You approve or change them |
+| 3 | Act | agent | Agent takes the actions |
+| 4 | Review | CEO | You review the results |
+| 5 | Goal reached | CEO | You close it |
+
+- Stops 1 to 4 are a ring: 1 → 2 → 3 → 4, and 4 → 1 with the words **Next actions** on it. 0 leads in to 1, and 4 leads out to 5.
+  The middle of the ring says who speaks, the round and their words.
+- **Example.** With no loop to follow, the picture plays an example (marked "Example") and starts again at its end. One beat takes
+  3.6 seconds: a dot runs along the line to the stop, the stop lights up and its words appear. The ten beats, as stop, round and words:
+  - 0, 1: `Open a second shop by June.`
+  - 1, 1: `I recommend: shortlist three sites, set a rent limit and plan the hiring.`
+  - 2, 1: `Approved. Keep the rent under $6,000.`
+  - 3, 1: `Done. Three sites are shortlisted, all under $6,000.`
+  - 4, 1: `Good work. Take site two, and plan the next actions.`
+  - 1, 2: `I recommend: book the fit-out for April and hire two people.`
+  - 2, 2: `Approved. Go ahead.`
+  - 3, 2: `Done. The fit-out is finished and two people are hired.`
+  - 4, 2: `The shop is ready to open. No more actions needed.`
+  - 5, 2: `Goal reached in two rounds.`
+- **Following a goal.** While a goal is open whose loop is not `stopped`, the picture shows that loop instead, with the goal's name,
+  and does not play the example. The stop is `evaluating` 1, `plan` 2, `acting` 3, `review` 4, `reached` 5, and `problem` the stop
+  of its `phase` (1 or 3), in red. The round is the number of `report` steps, plus one unless the state is `review` or `reached`;
+  never less than 1. A working stop has the dot running into it; a stop that waits for the CEO pulses. The words:
+  `evaluating` "I am evaluating the goal and writing a plan."; `plan` "My plan is ready. Approve it, or ask for changes.";
+  `acting` "I am taking the actions you approved."; `review` "My report is ready. Review it and give me the next actions.";
+  `problem` "I ran into a problem. Read it below, then try again."; `reached` "Goal reached."
+- **Pause** stops all movement and **Play** goes on. With the system's reduced motion setting the picture starts paused and nothing
+  slides or pulses. **Hide** folds the picture to one line with **Show**; the choice is kept on this device.
+- On a page that leaves it less than 760 wide, the way in is above the ring and the way out below it, so the words stay readable.
+- The picture only explains and shows. It starts no run and saves nothing in the team file.
+
 - The sidebar's CEO Goal row shows how many goals wait for the CEO (`plan`, `review` or `problem`).
 
 ### Test vectors
@@ -1582,6 +1655,9 @@ its loop's state in words: "Not started", "Agent is evaluating", "Plan waits for
 - With 15 steps the task has `(3 earlier steps left out)` and 12 blocks.
 - The boxes: `plan` marks the third; `problem` with phase `act` marks the fourth as failed; `reached` marks none as
   present and all five as done.
+- The loop picture: no loop and `stopped` give the example; `problem` with phase `act` gives stop 3, failed; `review` with one
+  report gives stop 4, round 1; `acting` with one report gives stop 3, round 2; `reached` with no report gives stop 5, round 1.
+  The example has ten beats, and each beat's stop follows the one before it on a line of the picture.
 - Two goals in `plan` and `review` and one in `acting` give the sidebar count 2.
 - Lists "Shop" (two tasks, one already in the project "Launch", and one appointment) and "shop" with no project named
   so: one project "Shop" is made, the task without a project gets it, the other keeps "Launch", the appointment has no
@@ -1700,7 +1776,7 @@ assistant keeps that app's own chat (its model menu, access and terminal view), 
 - A run that failed is a risk. The answer to a task has no topic and shows under All and Tasks.
 - An app that lists report pages shows on CEO Update only the briefs with a topic; its other pages are under Logs.
 - **Execution of all workflows.** Agentic workflows has a view **Execution** beside the list of workflows: the runs of every
-  job, by an agent or a program, the newest first, with Status, Workflow (its agent, and the start of the result under it), Started and Duration. It opens on the runs
+  job, by an agent or a program, and the onboarding runs, the newest first, with Status, Workflow (its agent, and the start of the result under it), Started and Duration. It opens on the runs
   with a result, that failed or that are running; All adds the runs with nothing to report. A row opens to the whole text.
 
 ### Test vectors
@@ -1847,8 +1923,19 @@ Two companies share nothing.
 - **Remove.** Not the open company (`This company is open. Open another company first, then remove it.`) and not the
   first one (`The first company cannot be removed.`). The folder is not deleted: it moves to `removed companies/` in
   the data folder, so a mistake can be undone by hand.
-- **Where.** The open company's name is a button under the wordmark of the sidebar; it opens the window **Companies**
-  (the list with Open and Remove, and the form to add one). Company Profile has the same window behind **Companies…**.
+- **Where.** The open company's name is a button under the wordmark of the sidebar. It drops down a menu: **Your companies**,
+  **Sample companies**, and **Add or manage companies…**, which opens the window **Companies** (the list with Open and Remove,
+  and the form to add one). The open company has a tick. Choosing another one opens it. Company Profile shows the
+  same choices as cards (section 50). Escape or a press outside closes the menu; the arrow keys move in it.
+- **A sample from the menu.** Every sample company (section 14) is always listed under Sample companies. Choosing one opens it as
+  a company of its own, already filled as section 37 says: nothing is asked and nothing of the open company is replaced. The
+  first time it is added, with the AI model keys and default model of the open company; after that the same one is opened again,
+  as it was left. Removed in the window Companies, it is new the next time. The rules of Open (an agent is working) and the
+  limit of 20 count; the rule that a name is used once does not.
+- **The mark.** An entry of the list has `sample`, the sample's id, while that company holds a sample; it is renewed with the name
+  from the team file's own `sample` (section 37), so a sample loaded in place of a team counts too. When the sample was
+  cleared, the mark goes, and with a blank profile name the listed name goes as well. The menu lists a marked company under
+  Sample companies only; a second one with the same mark is under Your companies.
 - An app that holds one company by design (the phone, and the company's own Mac edition, whose planner is one iCloud
   store) has no list. It reads and writes the profile file of section 43, which is how a profile moves between them.
 
@@ -1867,6 +1954,11 @@ Two companies share nothing.
 
 A profile moves between two installations of LahLah OPC, on any platform, as one JSON file.
 
+- `main` open and named `Kopi Kaki Co.` by hand (no sample): choosing the sample Kopi Kaki Co. adds a second company with
+  `sample: "kopi-kakis"` and opens it with 19 members; `main` is unchanged. Choosing it again adds nothing.
+- `main` with the sample `kopi-kakis` loaded in place: the menu has no company under Your companies, and a tick at Kopi Kaki Co.
+- That sample cleared: the entry is `main` without `sample` and without a name, listed as `My company`.
+- An unknown sample: `That sample company is not known.`
 ```json
 {
   "schema": "lahlah.company/1",
@@ -1920,12 +2012,16 @@ assistant's panel (section 38); this section adds who it can be with, the ways t
   coordinator. With a team chosen the empty chat says "Ask the <team name> team. <lead> answers and can hand parts to
   the team." and the box's hint is "Ask the <team name> team."
 - **Speaking.** Every chat box (the panel, and any other chat with an agent the app has) has a microphone button; a
-  press puts the keyboard in the box. In the native Mac app it is LahLah Voice: the press starts dictation, a second
-  press ends it and the words are typed into the box; without LahLah Voice installed the press opens its page. In
-  LahLah OPC the press shows, under the box, how to speak: on a Mac "Hold Fn and speak with LahLah Voice. Your words
-  are typed here.", on Windows "Hold Alt+1 and speak with LahLah Voice, or press Windows + H for Windows voice typing.
-  Your words are typed here.", each followed by the link **Get LahLah Voice**; a second press hides it. Nothing is
-  sent by speaking: the CEO still presses Send.
+  press puts the keyboard in the box. On a Mac it is LahLah Voice: the press starts dictation, a second press ends it and
+  the words are typed into the box. LahLah Voice is opened in the background when it is closed; without it installed
+  TIA LahLah OPC opens its page, and LahLah OPC says so under the box with the link **Get LahLah Voice**. The button shows
+  when LahLah Voice listens. It is reached with the notification `com.tertiaryinfotech.lahlahvoice.toggleDictation`, and
+  answers with `com.tertiaryinfotech.lahlahvoice.state` (`listening`, `working` or `idle`); it takes the first only from
+  the app in front, and only from an app it knows (LahLah OPC from LahLah Voice 1.2.0). No answer in 2.5 seconds:
+  "LahLah Voice did not answer. Update it and check that it has the Microphone and Accessibility permissions, or hold Fn
+  and speak." On Windows the press shows, under the box, "Hold Alt+1 and speak with LahLah Voice, or press Windows + H for
+  Windows voice typing. Your words are typed here." with the same link; a second press hides it. Nothing is sent by
+  speaking: the CEO still presses Send.
 - Everyone's team id is empty, so the whole team is remembered as `team:`.
 
 ### Test vectors
@@ -1954,28 +2050,41 @@ tells them when a newer one exists.
   - The app asks the latest release of its download repository for its version 10 seconds after it starts and every
     4 hours, and when the button is pressed. Nothing about the person or the company is sent.
   - With the switch on, a newer version is downloaded in the background and checked against the release's checksum.
-    When it is ready the state is "Version <new> is ready." with the button **Restart to update**, and the same
-    button is at the foot of the side bar. The app also installs it when it is quit. A restart stops runs that are
+    When it is ready the state is "New version <new> is available. Restart to update." with the button **Restart to update**.
+    The foot of the side bar says "New version <new> is available." over the same button. The app also installs it when it is quit. A restart stops runs that are
     still going, so the app never restarts by itself.
-  - With the switch off, nothing is downloaded: the state is "Version <new> is available." with the button
+  - With the switch off, nothing is downloaded: the state is "New version <new> is available." with the button
     **Download and install**.
-  - The states in words: "Checking for updates…", "LahLah OPC is up to date.", "Version <new> is available.",
-    "Downloading version <new>: <n>%", "Version <new> is ready.", and when it fails "The update could not be
+  - The states in words: "Checking for updates…", "LahLah OPC is up to date.", "New version <new> is available.",
+    "Downloading version <new>: <n>%", "New version <new> is available. Restart to update.", and when it fails "The update could not be
     fetched: <reason>" with the button **Open the download page**. A copy that was not installed (run from source)
     says "Updates come with the installed app."
 - **Phone.** The store installs updates. Once a day, when it opens, the app asks the store which version it serves;
-  when that one is newer, Settings and About show "Version <new> is available." with the button **Update**, which
+  when that one is newer, Settings and About show "New version <new> is available." with the button **Update**, which
   opens the app's store page. Only the app's own id is sent.
-- **Native Mac app.** It is not published, so it has no update check: it shows its version only.
+- **Native Mac app.** It is not published, so it takes its updates from a folder on the same Mac, where the build
+  script puts each finished build. Settings has the section **Updates** with the version, the switch **Update TIA
+  LahLah OPC automatically**, the state in words and **Check for updates**.
+  - It looks 10 seconds after it starts, every 10 minutes, and when the button is pressed. A build counts when its
+    version is newer, or when the version is the same and the build number is higher; then the words name both,
+    "4.31 (115)".
+  - A build that is not whole, or is not signed by the same developer for the same app, is never used: "The update
+    could not be used: it is not signed like this app".
+  - With the switch on, the state is "New version <new> is available. Restart to update." with **Restart to update**. The foot of
+    the side bar says "New version <new> is available." over the same button, and the app installs it when it is quit. With the switch off, the state is "New version <new> is
+    available." and only the button installs it. The app never restarts by itself, and the button asks first when a
+    workflow is running.
 
 ### Test vectors
 - Newer: `4.21.0` than `4.20.0`; `4.10.0` than `4.9.9`; `v4.21.0` than `4.20.9`; `5` than `4.99`.
 - Not newer: `4.4` than `4.4.0` (equal); `4.21.0-beta` than `4.21.0`; `4.20.0` than `4.21.0`; `abc` than `1.0`;
   `1.0` than `abc`; the empty version than anything.
 - Desktop words, for the app at 4.20.0: checking → "Checking for updates…"; current → "LahLah OPC is up to date.";
-  available 4.21.0 → "Version 4.21.0 is available."; downloading 4.21.0 at 41.6 → "Downloading version 4.21.0: 42%";
-  ready 4.21.0 → "Version 4.21.0 is ready."; error "net::ERR_INTERNET_DISCONNECTED" → "The update could not be
+  available 4.21.0 → "New version 4.21.0 is available."; downloading 4.21.0 at 41.6 → "Downloading version 4.21.0: 42%";
+  ready 4.21.0 → "New version 4.21.0 is available. Restart to update."; error "net::ERR_INTERNET_DISCONNECTED" → "The update could not be
   fetched: net::ERR_INTERNET_DISCONNECTED"; not installed → "Updates come with the installed app."
+- Native Mac app at 4.30 (113): a build 4.31 (114) → "4.31"; 4.30 (114) → "4.30 (114)"; 4.30 (113), 4.30 (112) and
+  4.29 (200) → nothing.
 
 ## 46. The phone app can be locked with Face ID
 
@@ -2015,7 +2124,7 @@ a workflow will run again; the status here says how its newest execution went.
 - **Opening.** The status and the marks are one button: it opens the workflow on its **Execution** tab. The name still opens the
   tab Workflow.
 - **All together**, above the list: `10 workflows: 1 running, 8 completed, 1 failed`, in the order running, completed, failed,
-  stopped, not run yet, ran earlier. A count of 0 is left out. Agent onboarding is not counted.
+  stopped, not run yet, ran earlier. A count of 0 is left out. Agent onboarding shows its own status but is not counted.
 - Cards and List both have it. The page Scheduled jobs (section 36), where jobs are made, does not.
 - **Its times in words**, as in the Trigger box (section 27): `Every day at 9:00`, not `Cron 0 9 * * *`. A list of hours is said
   too: `Every day at 9:00, 12:00 and 15:00`.
@@ -2039,3 +2148,123 @@ a workflow will run again; the status here says how its newest execution went.
 - No run and no time of a last run: `Not run yet`, no marks. No run, but a last run at 9:00: `Ran earlier`.
 - Statuses completed, failed, completed, running, not run yet: `5 workflows: 1 running, 2 completed, 1 failed, 1 not run yet`.
   One completed: `1 workflow: 1 completed`. None: the line is not there.
+
+## 49. CEO Update on the phone: Opportunities, Reminders, Alerts
+
+The CEO opens the phone to see the few things that matter. After the three numbers the page has three sections, always in this
+order: **Opportunities**, **Reminders**, **Alerts**.
+
+- **The agents' lines.** An entry of CEO Update with a topic (section 39) is a line of one section: `risk` in Alerts, `opportunity`
+  in Opportunities, `schedule` in Reminders. With several topics it is in the first of these three. A section shows the five newest
+  lines, each sentence once, with the workflow and the time under it. A line opens to its whole report.
+- **Old news leaves.** A line is shown for three days, and so is the newest report page about opportunities.
+- **From the Mac to the phone.** Runs stay on the computer that made them. The native Mac app that runs the agents therefore keeps
+  one page in iCloud, `ceo-update.html`: the lines of the last three days, 20 at most, as a list to read and as data in the
+  page. It is written again only when a line changes. The phone adds the lines of its own runs. An app without iCloud has no such page.
+- **Reminders** has the agents' schedule lines first, then at most five lines built on the device with no model call: today's
+  appointments that are not over, with their times, to-dos due today, critical and high-priority to-dos ("Top priority: A (due tomorrow), B"), then
+  the appointments of the coming seven days. Appointments with the same title are one line, the first, with "(+3 more)".
+- **Nothing overdue.** A date that has passed is no reminder: no count of overdue items, and an appointment that is over is never
+  asked about here. An open critical or high-priority to-do stays under Top priority, without its past date. A to-do of ordinary
+  priority shows on its day only.
+- **Answers to your tasks**, at the end, has the three newest answers to tasks given on the phone. Without one it is not there.
+- Empty texts: "No opportunities yet. Ask your team to scan for them.", "Nothing coming up that needs you.", "No alerts."
+
+### Test vectors
+- Entries 1 hour old (opportunity), 2 hours (risk and schedule), 30 hours (opportunity), 80 hours (risk) and an answer without a topic:
+  the page has the first three, in this order. Opportunities has two lines, Alerts one, Reminders none.
+- A line whose text has `</script>` in it is read back unchanged.
+- A page that was not written again shows no line older than three days.
+
+## 50. Settings in tabs, choosing the AI, and pages as wide as the window
+
+For the desktop apps (LahLah OPC and TIA LahLah OPC). The phone keeps its Settings list (section 12).
+
+**Tabs.** Settings has five tabs: **AI models**, **Agents**, **General**, **Data**, **About**. It opens on AI models, and on the
+tab last opened until the app is closed. A tab with something to do has a dot: AI models when the choice in use does not work,
+About when a new version is there. The parts stand two beside each other when there is room.
+
+| Tab | Holds |
+|---|---|
+| AI models | what new agents run on, and the eight choices |
+| Agents | agents on this computer; in TIA LahLah OPC also agent safety, webhooks, company systems and the terminal panel |
+| General | theme, week start, reminders; in TIA LahLah OPC also the owner's name, WhatsApp reminders, startup and power |
+| Data | team file, planner backup; in TIA LahLah OPC also calendar sync, maintenance and more pages |
+| About | version and updates (section 45), who made it, privacy, terms, feedback |
+
+**The eight choices**, as cards in this order. The id is the runner of a subscription or the provider of a key.
+
+| Id | Title | Under it |
+|---|---|---|
+| `claude-code` | Claude subscription | Your Claude plan, through Claude Code |
+| `anthropic` | Claude API key | Pay for what you use |
+| `codex` | OpenAI subscription | Your ChatGPT plan, through Codex |
+| `openai` | OpenAI API key | Pay for what you use |
+| `deepseek` | DeepSeek API key | Pay for what you use |
+| `kimi` | Kimi API key | Pay for what you use |
+| `glm` | GLM API key | Pay for what you use |
+| `openrouter` | OpenRouter API key | Pay for what you use |
+
+- **The choice in use** is `defaultRunner` when that is a subscription, else the provider of the default model (section 12).
+  Above the cards: "New agents run on", its name with the model (`Claude subscription · Claude Haiku 5.5`), and "Ready to work."
+  or "Not connected yet. Choose one below and connect it."
+- **Ready** means: the subscription's program is there and signed in, or the key is set. A card says **In use** (in use and ready),
+  the state of the subscription (section 15), **Key set** or **No key**.
+- **One card is open**, and under the cards are its two steps. The page opens on the choice in use when it is ready, else on the
+  first one that is ready, else on the choice in use. Opening a card changes nothing.
+- **Step 1, Connect.** A subscription: its state, the lines to run and **Check again**. A key: one box and **Connect**, which saves the
+  key and tries it (the "Load models" call of section 2) in one go, then says "It works: N models available." or the error. A key that is
+  set has **Test key**, **Change key** and **Remove key**. **Get a key** opens the provider's page; the address of the API is under
+  **Advanced**.
+- **Step 2, Choose a model.** The models are shown at once: the built-in ones as cards, then **Another model**, a search in the models
+  the provider lists, where an id can also be typed. They cannot be pressed until step 1 is done. **Pressing a model puts the choice
+  and the model in use** (`defaultRunner`, `defaultProvider`, `defaultModel`) and says "New agents now run on ….". A key that is
+  set brings its list of models by itself, once while the page is open; this is a list only, no model is called.
+- **The first connection works at once.** When a choice becomes ready while the one in use is not, it is put in use with its first
+  built-in model. Not when it is the one in use already (its model stays), and not without built-in models (Kimi, GLM, OpenRouter).
+- **Use for all N AI agents…** is there when the choice in use is ready and an agent is on something else. After the owner confirms,
+  every AI agent gets the runner and the model, with the default effort. People are never changed.
+
+| Provider | Get a key |
+|---|---|
+| Kimi | `https://platform.moonshot.ai/console/api-keys` |
+| GLM | `https://z.ai/manage-apikey/apikey-list` |
+| OpenRouter | `https://openrouter.ai/settings/keys` |
+
+**Pages are as wide as the window lets them be.** Closing the AI assistant's panel gives its room to the page. A line of running text
+stays readable (about 92 characters); boxes, cards and lists take the width.
+
+**Company Profile** (LahLah OPC, which holds several companies): under the profile, **Your companies** as cards with **New company**,
+then **Sample companies** as cards that say what is in them. **Open <name>** opens the sample as a company of its own (section 42)
+and **Replace this company…** loads it over the open one after a warning. Export and import of the profile are at the top.
+
+### Test vectors
+- The titles in order: Claude subscription, Claude API key, OpenAI subscription, OpenAI API key, DeepSeek API key, Kimi API key,
+  GLM API key, OpenRouter API key. An unknown id is the first one.
+- Nothing set: in use `anthropic`, open `anthropic`. Claude Code signed in: open `claude-code`. Keys of DeepSeek and OpenAI: open
+  `openai`. Keys of Claude and DeepSeek with the default model `deepseek-v4-pro`: open `deepseek`.
+- Nothing ready, Claude Code gets signed in: in use `claude-code` with `claude-haiku-5-5`. An OpenAI key: `openai` with `gpt-6.2-sol`.
+  An OpenAI key while a Claude key is set: nothing changes. A Claude key with the default model `claude-opus-5-6`: the model stays. An
+  OpenRouter key: nothing changes, the owner picks a model.
+- `claude-code` with `anthropic` / `claude-haiku-5-5`: `Claude subscription · Claude Haiku 5.5`. `codex` with the same model:
+  `OpenAI subscription`.
+- OpenAI lists `gpt-6.2-sol`, `gpt-6-nano`, `o5-mini`, `gpt-6-nano`: Another model has `gpt-6-nano` and `o5-mini`. Typed `NANO`: `gpt-6-nano`, and
+  `NANO` can be used as an id. Typed ` gpt-6-nano `: nothing to use as an id.
+
+## 51. An agent's former names, and names in Chinese
+
+An agent can be renamed at any time. Agent files, knowledge pages, reports and people keep using the old name for a
+while, so the old name keeps finding the agent.
+
+- `member.formerly`: the names an agent had before, newest first, at most five. Left out when empty. Only agents have it.
+  Saving an agent under a new name puts the old one first; its present name is never in the list. Compared without case.
+- An agent answers to, in this order: its name; when the name has a Chinese character, each word of it ("承宇 Chengyu"
+  answers to 承宇 and to Chengyu); its former names; its `claudeAgent`. This holds for `delegate_task`, `send_message`,
+  the board's assignee and a chat message that starts with a name. A name an agent has now wins over another's former name.
+- System prompt: "You are 承宇 Chengyu, Chief of Staff at Kopi Studio. You were called Atlas before; where a text uses that
+  name, it means you." In the lists of colleagues: "启明 Qiming (Chief Growth Officer; formerly Nova)".
+- Where a page shows the agent of a report by an old name, it shows the name the agent has now.
+- Initials: a name that starts with a Chinese character shows that character alone (承).
+
+Test vectors: name "承宇 Chengyu", formerly ["Atlas"] → answers to "承宇 Chengyu", "承宇", "Chengyu", "Atlas"; initials "承".
+Renaming "Atlas" to "承宇 Chengyu" gives formerly ["Atlas"]; saving it again without a new name changes nothing.

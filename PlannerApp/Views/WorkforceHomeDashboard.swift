@@ -1,9 +1,9 @@
 import SwiftUI
 import SwiftData
 
-/// One line of the Home page's "Key reminders" card.
+/// One line of the Reminders section of CEO Update.
 struct KeyReminder: Identifiable {
-    enum Tone { case overdue, today, priority, upcoming }
+    enum Tone { case today, priority, upcoming }
     let id: Int
     var tone: Tone
     var text: String
@@ -12,6 +12,7 @@ struct KeyReminder: Identifiable {
 }
 
 /// Builds the reminders on the device from the planner's own items. No model is asked.
+/// Only what is ahead (spec section 49): a date that has passed is not a reminder any more, so nothing here counts what is overdue.
 enum KeyReminders {
     static func build(from items: [PlannerItem], owner: String, now: Date = Date(),
                       calendar: Calendar = .current, limit: Int = 5) -> [KeyReminder] {
@@ -27,18 +28,12 @@ enum KeyReminders {
         }
         func byDate(_ a: PlannerItem, _ b: PlannerItem) -> Bool { (a.date ?? .distantFuture) < (b.date ?? .distantFuture) }
 
-        let overdue = mine.filter { isOverdue($0, now: now, calendar: calendar) }.sorted { byDate($1, $0) }
-        if !overdue.isEmpty {
-            add(.overdue, "\(overdue.count) overdue: \(names(overdue.map(\.title)))",
-                overdue.contains { $0.kind == .task } ? .tasks : .schedule)
-            used.formUnion(overdue.map(\.id))
-        }
-
         let today = mine.filter { item in
             guard !used.contains(item.id), let date = item.date else { return false }
             return calendar.isDate(date, inSameDayAs: now)
         }.sorted(by: byDate)
-        let appointments = today.filter(\.isAppointment)
+        // One that is over is no reminder any more.
+        let appointments = today.filter { $0.isAppointment && !$0.isMissed }
         if let next = appointments.first {
             add(.today, "Today\(time(next.date, calendar: calendar)): \(next.title)", .schedule)
             if appointments.count > 1 {
@@ -55,35 +50,30 @@ enum KeyReminders {
             return byDate(a, b)
         }
         if !top.isEmpty {
-            // Critical first, then high; a due date is said in the line.
+            // Critical first, then high; a due date that is still ahead is said in the line.
             let titles: [String] = top.map { item in
-                guard let date = item.date else { return item.title }
+                guard let date = item.date, date > now else { return item.title }
                 return "\(item.title) (due \(day(date, now: now, calendar: calendar).lowercasedFirst))"
             }
             add(.priority, "Top priority: \(names(titles))", .tasks)
             used.formUnion(top.map(\.id))
         }
 
-        // What is coming in the next seven days.
+        // The appointments of the next seven days. A to-do of ordinary priority waits on the Tasks page until its day.
         let horizon = calendar.date(byAdding: .day, value: 8, to: calendar.startOfDay(for: now)) ?? now
         let upcoming = mine.filter { item in
-            guard !used.contains(item.id), let date = item.date else { return false }
+            guard item.isAppointment, !used.contains(item.id), let date = item.date else { return false }
             return date > now && date < horizon
         }.sorted(by: byDate)
-        for item in upcoming {
+        // The evenings of one course are one line, with the first of them.
+        var series: [String] = []
+        for item in upcoming where !series.contains(item.title.lowercased()) {
             guard let date = item.date else { continue }
-            add(.upcoming, "\(day(date, now: now, calendar: calendar))\(time(date, calendar: calendar)): \(item.title)",
-                item.isAppointment ? .schedule : .tasks)
+            series.append(item.title.lowercased())
+            let more = upcoming.filter { $0.title.lowercased() == item.title.lowercased() }.count - 1
+            add(.upcoming, "\(day(date, now: now, calendar: calendar))\(time(date, calendar: calendar)): \(item.title)\(more > 0 ? " (+\(more) more)" : "")", .schedule)
         }
         return lines
-    }
-
-    /// A task past its date, or an appointment that is over and was never ticked.
-    private static func isOverdue(_ item: PlannerItem, now: Date, calendar: Calendar) -> Bool {
-        if item.isAppointment { return item.isMissed }
-        guard let date = item.date else { return false }
-        // A date with no time is due by the end of that day.
-        return isDateOnly(date, calendar: calendar) ? calendar.startOfDay(for: date) < calendar.startOfDay(for: now) : date < now
     }
 
     private static func isDateOnly(_ date: Date, calendar: Calendar) -> Bool {
@@ -115,8 +105,7 @@ private extension String {
     var lowercasedFirst: String { self == "Tomorrow" ? "tomorrow" : self }
 }
 
-/// The app's home page on the iPhone and iPad: the company in numbers, the org chart, what needs
-/// attention now and where the next business is.
+/// CEO Update on the iPhone and iPad (spec section 49): the company in numbers, then Opportunities, Reminders and Alerts.
 struct WFHomeView: View {
     var showTeam: () -> Void
 
@@ -126,9 +115,20 @@ struct WFHomeView: View {
     @Query(filter: #Predicate<PlannerItem> { !$0.isArchived }) private var items: [PlannerItem]
     @Query(sort: \PlannerList.createdAt) private var lists: [PlannerList]
     @Query(WFHomeView.opportunityReports) private var reports: [AgentReport]
+    @Query(WFHomeView.ceoPage) private var ceoPages: [AgentReport]
     @AppStorage("ownerName") private var ownerName = "Alfred"
     @State private var showingConsent = false
     @State private var openRun: WFRunLink?
+    @State private var openLine: WFCEOPage.Line?
+
+    /// What the agents on the Mac told the CEO.
+    private static var ceoPage: FetchDescriptor<AgentReport> {
+        let file = WFCEOPage.file
+        var descriptor = FetchDescriptor<AgentReport>(predicate: #Predicate { $0.file == file },
+                                                      sortBy: [SortDescriptor(\.modifiedAt, order: .reverse)])
+        descriptor.fetchLimit = 1
+        return descriptor
+    }
 
     /// The newest report page whose title names opportunities (the Mac's agents publish one).
     private static var opportunityReports: FetchDescriptor<AgentReport> {
@@ -152,10 +152,15 @@ struct WFHomeView: View {
             .max { $0.startedAt < $1.startedAt }
     }
 
-    /// A report older than two weeks is no longer news.
+    /// The Mac's lines and those of this device's own runs.
+    private var lines: [WFCEOPage.Line] {
+        (ceoPages.first.map { WFCEOPage.read($0.html) } ?? []) + WFCEOPage.lines(WFUpdate.all(workforce.store.runs))
+    }
+
+    /// A report older than three days is no longer news.
     private var opportunityReport: AgentReport? {
         guard let report = reports.first,
-              let cutoff = Calendar.current.date(byAdding: .day, value: -14, to: Date()),
+              let cutoff = Calendar.current.date(byAdding: .day, value: -3, to: Date()),
               report.dateKey >= ReportPresentation.dayKey(cutoff) else { return nil }
         return report
     }
@@ -164,35 +169,39 @@ struct WFHomeView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 kpis
-                if doc.members.isEmpty { chart } else { agentUpdates }
+                if doc.members.isEmpty { chart }
+                let lines = lines
+                opportunitiesCard(WFCEOPage.section(.opportunity, of: lines))
                 if sizeClass == .regular {
                     HStack(alignment: .top, spacing: 18) {
-                        remindersCard
-                        opportunitiesCard
+                        remindersCard(WFCEOPage.section(.schedule, of: lines))
+                        alertsCard(WFCEOPage.section(.risk, of: lines))
                     }
                 } else {
-                    remindersCard
-                    opportunitiesCard
+                    remindersCard(WFCEOPage.section(.schedule, of: lines))
+                    alertsCard(WFCEOPage.section(.risk, of: lines))
                 }
+                taskAnswers
             }
             .padding(18)
         }
         .sheet(isPresented: $showingConsent) { WFConsentSheet(onAgree: scan) }
         .navigationDestination(item: $openRun) { WFRunDetailView(runID: $0.id) }
+        .sheet(item: $openLine) { WFCEOLineView(line: $0) }
     }
 
-    // MARK: From the agents (spec section 23)
+    // MARK: Answers to tasks (spec section 23)
 
-    @ViewBuilder private var agentUpdates: some View {
-        let updates = Array(WFUpdate.all(workforce.store.runs).prefix(12))
+    /// The latest answers to tasks given on this device. They have no topic, so they are in none of the sections; without one there is nothing here.
+    @ViewBuilder private var taskAnswers: some View {
+        let updates = Array(WFUpdate.all(workforce.store.runs).filter { $0.topics.isEmpty }.prefix(3))
+        if !updates.isEmpty { answers(updates) }
+    }
+
+    private func answers(_ updates: [WFUpdate]) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            WFHeader("From your agents")
+            WFHeader("Answers to your tasks")
             VStack(alignment: .leading, spacing: 0) {
-                if updates.isEmpty {
-                    Text("Nothing yet. An agent's answer appears here when it finishes a task or a scheduled report.")
-                        .font(.ll(.callout)).foregroundStyle(Theme.secondaryText)
-                        .frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 10)
-                }
                 ForEach(updates) { update in
                     Button { openRun = WFRunLink(id: update.runId) } label: {
                         VStack(alignment: .leading, spacing: 3) {
@@ -265,32 +274,76 @@ struct WFHomeView: View {
         }
     }
 
-    // MARK: Key reminders
+    // MARK: Reminders and alerts
 
-    private var remindersCard: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            WFHeader("Key reminders")
-            VStack(alignment: .leading, spacing: 0) {
-                let lines = reminders
-                if lines.isEmpty {
-                    Text("Nothing urgent. You are up to date.")
-                        .font(.ll(.callout))
-                        .foregroundStyle(Theme.secondaryText)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.vertical, 10)
-                } else {
-                    ForEach(lines) { line in
-                        Button { navigator?.tab = line.target } label: { reminderRow(line) }
-                            .buttonStyle(.plain)
-                        if line.id != lines.last?.id { Divider() }
-                    }
-                }
+    /// What the agents say about the schedule, then the planner's own reminders.
+    private func remindersCard(_ told: [WFCEOPage.Line]) -> some View {
+        section("Reminders", id: "home.reminders") {
+            let own = Array(reminders.prefix(WFCEOPage.most))
+            if own.isEmpty, told.isEmpty { emptyText("Nothing coming up that needs you.") }
+            ForEach(told) { line in
+                lineRow(line, symbol: "calendar.badge.exclamationmark", tint: Theme.accent)
+                if line.id != told.last?.id || !own.isEmpty { Divider() }
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 4)
-            .background(Theme.card, in: Theme.cardShape)
+            ForEach(own) { line in
+                Button { navigator?.tab = line.target } label: { reminderRow(line) }
+                    .buttonStyle(.plain)
+                if line.id != own.last?.id { Divider() }
+            }
+        }
+    }
+
+    private func alertsCard(_ told: [WFCEOPage.Line]) -> some View {
+        section("Alerts", id: "home.alerts") {
+            if told.isEmpty { emptyText("No alerts.") }
+            ForEach(told) { line in
+                lineRow(line, symbol: "exclamationmark.triangle.fill", tint: Theme.calendarMissed)
+                if line.id != told.last?.id { Divider() }
+            }
+        }
+    }
+
+    private func section<Content: View>(_ title: String, id: String, @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            WFHeader(title).accessibilityIdentifier(id)
+            VStack(alignment: .leading, spacing: 0, content: content)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 4)
+                .background(Theme.card, in: Theme.cardShape)
         }
         .frame(maxWidth: .infinity, alignment: .topLeading)
+    }
+
+    private func emptyText(_ text: String) -> some View {
+        Text(text)
+            .font(.ll(.callout))
+            .foregroundStyle(Theme.secondaryText)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.vertical, 10)
+    }
+
+    /// One thing an agent told the CEO. It opens to the whole report.
+    private func lineRow(_ line: WFCEOPage.Line, symbol: String, tint: Color) -> some View {
+        Button { if line.runId.isEmpty { openLine = line } else { openRun = WFRunLink(id: line.runId) } } label: {
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                Image(systemName: symbol)
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(tint)
+                    .frame(width: 22)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(line.title).font(.ll(.callout)).multilineTextAlignment(.leading).lineLimit(4)
+                    Text("\(line.source) · \(line.at.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated).hour().minute()))")
+                        .font(.ll(.caption)).foregroundStyle(Theme.faintText).lineLimit(1)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(Theme.faintText)
+            }
+            .padding(.vertical, 11)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 
     private func reminderRow(_ line: KeyReminder) -> some View {
@@ -314,7 +367,6 @@ struct WFHomeView: View {
 
     private func symbol(_ tone: KeyReminder.Tone) -> String {
         switch tone {
-        case .overdue: return "exclamationmark.circle.fill"
         case .today: return "clock.fill"
         case .priority: return "flag.fill"
         case .upcoming: return "calendar"
@@ -323,19 +375,26 @@ struct WFHomeView: View {
 
     private func tint(_ tone: KeyReminder.Tone) -> Color {
         switch tone {
-        case .overdue: return Theme.calendarMissed
         case .today: return Theme.accent
         case .priority: return .orange
         case .upcoming: return Theme.secondaryText
         }
     }
 
-    // MARK: Key opportunities
+    // MARK: Opportunities
 
-    private var opportunitiesCard: some View {
+    private func opportunitiesCard(_ told: [WFCEOPage.Line]) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            WFHeader("Key opportunities")
+            WFHeader("Opportunities").accessibilityIdentifier("home.opportunities")
             VStack(alignment: .leading, spacing: 14) {
+                if !told.isEmpty {
+                    VStack(alignment: .leading, spacing: 0) {
+                        ForEach(told) { line in
+                            lineRow(line, symbol: "lightbulb.fill", tint: .orange)
+                            Divider()
+                        }
+                    }
+                }
                 let scan = latestScan
                 let report = opportunityReport
                 if let report {
@@ -344,7 +403,7 @@ struct WFHomeView: View {
                 }
                 if report != nil, scan != nil { Divider() }
                 if let scan { scanBlock(scan) }
-                if scan == nil, report == nil {
+                if told.isEmpty, scan == nil, report == nil {
                     Text("No opportunities yet. Ask your team to scan for them.")
                         .font(.ll(.callout))
                         .foregroundStyle(Theme.secondaryText)
@@ -455,5 +514,39 @@ struct WFHomeView: View {
             return
         }
         openRun = WFRunLink(id: workforce.engine.start(coordinator, input: WFOpportunityScan.task, origin: "task"))
+    }
+}
+
+/// The whole report behind one line of CEO Update that came from the Mac.
+struct WFCEOLineView: View {
+    var line: WFCEOPage.Line
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    Text(line.title).font(.ll(.title3, .semibold))
+                    Text(line.at.formatted(date: .abbreviated, time: .shortened)).font(.ll(.caption)).foregroundStyle(Theme.faintText)
+                    if line.text != line.title {
+                        // Line by line, so that the lists of the report stay lists.
+                        ForEach(Array(line.text.components(separatedBy: .newlines).enumerated()), id: \.offset) { _, row in
+                            if !row.trimmingCharacters(in: .whitespaces).isEmpty {
+                                Text((try? AttributedString(markdown: row, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(row))
+                                    .font(.ll(.callout))
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                        }
+                    }
+                }
+                .textSelection(.enabled)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(18)
+            }
+            .background(Theme.bg)
+            .navigationTitle(line.source)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+        }
     }
 }

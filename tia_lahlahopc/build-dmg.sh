@@ -120,6 +120,21 @@ if [ "${NOTARIZE}" = "1" ]; then
   spctl -a -vv -t install "${DMG}" 2>&1 | sed 's/^/    /'
 fi
 
+# The app on this Mac takes its updates from here (Services/SelfUpdate.swift): it installs this build when it is quit.
+# Skipped without the Developer ID signature, because the app refuses a build that is signed differently.
+if [ "${NOTARIZE}" = "1" ]; then
+  UPDATES="${HOME:?}/Library/Application Support/TIA LahLah OPC Updates"
+  mkdir -p "${UPDATES}"
+  NEXT=$(mktemp -d "${UPDATES}/next.XXXXXX")
+  ditto "${APP}" "${NEXT}/${APP_NAME}.app"
+  xcrun stapler staple "${NEXT}/${APP_NAME}.app"
+  # The build that was waiting moves into the temporary folder, which is then removed.
+  if [ -d "${UPDATES}/${APP_NAME}.app" ]; then mv "${UPDATES}/${APP_NAME}.app" "${NEXT}/previous.app"; fi
+  mv "${NEXT}/${APP_NAME}.app" "${UPDATES}/"
+  rm -rf "${NEXT:?}"
+  echo "==> Ready as an update for the app on this Mac"
+fi
+
 echo "==> Done: ${DMG}"
 du -h "${DMG}" | awk '{print "    size:", $1}'
-echo "    Install: open the DMG and drag ${APP_NAME}.app onto Applications."
+echo "    Install: Restart to update in the app, or quit it. By hand: open the DMG and drag ${APP_NAME}.app onto Applications."

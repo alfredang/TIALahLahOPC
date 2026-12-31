@@ -84,7 +84,7 @@ private struct WFTeamJobs: View {
         TimelineView(.periodic(from: .now, by: 30)) { timeline in
             let jobs = entries(now: timeline.date)
             if opened == WFOnboarding.origin {
-                WFOnboardingView(close: { opened = nil })
+                WFOnboardingView(opensOn: onRuns ? "execution" : UserDefaults.standard.string(forKey: "debugWorkflowTab") ?? "workflow", close: { opened = nil })
             } else if let open = jobs.first(where: { $0.id == opened }) {
                 WFWorkflowView(name: open.name.isEmpty ? "Untitled job" : open.name, parts: flows(open), close: { opened = nil }, opensOn: onRuns ? "execution" : nil)
             } else {
@@ -287,27 +287,32 @@ private struct WFTeamJobs: View {
 
     /// The one workflow every company has: what each agent goes through before it works.
     private var onboardingRow: some View {
-        let active = agents.filter(\.enabled), through = active.filter { workforce.onboarding($0) == .confirmed }.count
-        return Button { opened = WFOnboarding.origin } label: {
+        let active = agents.filter(\.enabled), all = !active.isEmpty && active.allSatisfy { workforce.onboarding($0) == .confirmed }
+        let status = WFWorkflowStatus(runs: store.topLevelRuns.filter { $0.origin == WFOnboarding.origin })
+        return VStack(alignment: .leading, spacing: 0) {
+        Button { onRuns = false; opened = WFOnboarding.origin } label: {
             HStack(spacing: 10) {
                 LLDisc(icon: "book-open")
                 VStack(alignment: .leading, spacing: 1) {
                     HStack(spacing: 7) {
                         Text("Agent onboarding").font(.ll(size: 14, weight: .semibold)).foregroundStyle(LL.ink)
-                        LLTag("Every agent")
+                        LLTag("Built in")
                     }
                     Text("Profile, Company Ontology, what you told all agents, role and team, then a confirmation").font(.ll(size: 12.5)).foregroundStyle(LL.muted).lineLimit(1)
                 }
                 Spacer(minLength: 0)
-                WFStatusPill(text: "\(through) of \(active.count) confirmed", color: !active.isEmpty && through == active.count ? LL.ok : LL.muted)
+                WFStatusPill(text: WFOnboarding.line(store.doc), color: all ? LL.ok : LL.muted, icon: all ? "checkmark" : nil)
                 LLIcon("chevron-right", size: 14).foregroundStyle(LL.muted)
             }
             .padding(.leading, 12).padding(.trailing, 10).padding(.vertical, 8)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .llRows()
         .accessibilityIdentifier("workforce.job.onboarding")
+        // Under the name, past the round icon.
+        statusLine(status, id: WFOnboarding.origin, name: "Agent onboarding").padding(.leading, 54).padding(.trailing, 10).padding(.bottom, 10)
+        }
+        .llRows()
     }
 
     private func row(_ job: Job, _ parts: [(WFFlowJob, WFWorkflowStatus)]) -> some View {

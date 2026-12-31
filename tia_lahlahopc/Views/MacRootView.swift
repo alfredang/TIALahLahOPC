@@ -688,7 +688,7 @@ struct MacRootView: View {
                     Text(agent.fullName).padding(.leading, Self.childGutter)
                 }
                 .tag(tag)
-                .accessibilityLabel("Chat with \(agent.displayName)")
+                .accessibilityLabel("Chat with \(agent.teamName)")
             }
         }
     }
@@ -709,6 +709,11 @@ struct MacRootView: View {
     /// The version and the iCloud state, always in view under the list. Settings is a row of Company.
     private var sidebarFooter: some View {
         VStack(alignment: .leading, spacing: 4) {
+            if case .ready(let version) = SelfUpdate.shared.state {
+                Text("New version \(version) is available.").font(.ll(size: 12, weight: .semibold)).foregroundStyle(LL.ink)
+                    .fixedSize(horizontal: false, vertical: true).padding(.horizontal, 9).accessibilityIdentifier("updates.new")
+                RestartToUpdateButton().padding(.horizontal, 9).padding(.bottom, 4)
+            }
             HStack(spacing: 6) {
                 Text(Self.versionLabel)
                 Spacer(minLength: 0)

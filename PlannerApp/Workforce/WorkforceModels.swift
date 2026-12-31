@@ -397,7 +397,7 @@ enum WFRunnerKind: String, CaseIterable, Identifiable, Sendable {
     var title: String {
         switch self {
         case .claudeCode: return "Claude subscription"
-        case .codex: return "ChatGPT subscription"
+        case .codex: return "OpenAI subscription"
         case .api: return "API key"
         }
     }
@@ -649,6 +649,14 @@ struct WFMember: Hashable, Sendable, Identifiable {
         return copy
     }
 
+    /// This agent on the device's choice of AI. A subscription of another provider starts on its app's own model.
+    func moved(to ref: WFModelRef, runner: WFRunnerKind) -> WFMember {
+        var next = switched(to: ref)
+        next.runner = runner.rawValue
+        if let provider = runner.provider, provider != ref.provider { next.model = WFModelRef(); next.model.provider = provider; next.model.model = "" }
+        return next
+    }
+
     /// Moves the agent to another runner, with a model that runner can use. An empty model is the
     /// subscription app's own default.
     mutating func use(_ runner: WFRunnerKind, apiDefault: WFModelRef = WFModelRef()) {
@@ -667,8 +675,10 @@ struct WFMember: Hashable, Sendable, Identifiable {
     var displayName: String { name.isEmpty ? "Unnamed" : name }
     /// "Atlas (Coordinator)" for prompts and pickers.
     var nameAndRole: String { role.isEmpty ? displayName : "\(displayName) (\(role))" }
+    /// "SC" for Sam Chen; a name that starts with a Chinese character shows that character alone.
     var initials: String {
         let words = displayName.split(separator: " ")
+        if let first = displayName.first, first.isHan { return String(first) }
         return words.count > 1 ? words.prefix(2).compactMap(\.first).map(String.init).joined().uppercased()
             : String(displayName.prefix(1)).uppercased()
     }
@@ -1015,7 +1025,7 @@ extension WorkforceDoc {
 
     /// `- Customers: Cafes and offices in the east.`
     static func ontologyLine(_ page: WFKnowledge) -> String {
-        let summary = page.text.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }.first { !$0.isEmpty && !$0.hasPrefix("#") } ?? ""
+        let summary = page.text.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }.first { !$0.isEmpty && !WFOntology.isHeading($0) } ?? ""
         return summary.isEmpty ? "- \(page.title)" : "- \(page.title): \(summary.prefix(120))"
     }
 
@@ -1029,9 +1039,15 @@ extension WorkforceDoc {
 /// The Company Ontology (spec section 26): the pages a new company can start from.
 enum WFOntology {
     static let limit = 40, titleLimit = 80
-    static let indexName = "INDEX.md"
+    static let indexName = "INDEX.txt"
 
-    /// A page's file name without `.md`: letters and digits stay, everything else is one hyphen. "page" when nothing is left.
+    /// A line in capitals, or a Markdown heading in a page from before.
+    static func isHeading(_ line: String) -> Bool {
+        let line = line.trimmingCharacters(in: .whitespaces)
+        return line.hasPrefix("#") || (!line.hasPrefix("- ") && line != line.lowercased() && line == line.uppercased())
+    }
+
+    /// A page's file name without `.txt`: letters and digits stay, everything else is one hyphen. "page" when nothing is left.
     static func fileName(_ title: String) -> String {
         let parts = title.split(whereSeparator: { !($0.isLetter || $0.isNumber) })
         return parts.isEmpty ? "page" : parts.joined(separator: "-")
@@ -1047,21 +1063,38 @@ enum WFOntology {
             var name = base, number = 2
             while !taken.insert(name.lowercased()).inserted { (name, number) = ("\(base)-\(number)", number + 1) }
             let line = WorkforceDoc.ontologyLine(page)
-            lines.append("- [\(page.title)](\(name).md)" + line.dropFirst(2 + page.title.count))
-            files.append(("\(name).md", page.text.hasSuffix("\n") ? page.text : page.text + "\n"))
+            lines.append("- \(page.title) (\(name).txt)" + line.dropFirst(2 + page.title.count))
+            files.append(("\(name).txt", page.text.hasSuffix("\n") ? page.text : page.text + "\n"))
         }
-        let index = "# Company ontology\n\nThe company in pages. Open the file of a page when the task touches it.\n\n" + lines.joined(separator: "\n") + "\n"
+        let index = "COMPANY ONTOLOGY\n\nThe company in pages. Open the file of a page when the task touches it.\n\n" + lines.joined(separator: "\n") + "\n"
         return [(indexName, index)] + files
     }
-    static let starters: [(title: String, text: String)] = [
-        ("Customers", "# Customers\n\nWho buys from us, in one line.\n\n## Who they are\n\n## What they need\n\n## How they find us\n\n## How we talk to them\n"),
-        ("Suppliers", "# Suppliers\n\nWho we buy from, in one line.\n\n## Who they are\n\n## What each supplies\n\n## Terms and contacts\n"),
-        ("Products and Services", "# Products and Services\n\nWhat we sell, in one line.\n\n## The list\n\n## Prices\n\n## What makes them different\n"),
-        ("Processes", "# Processes\n\nHow the regular work is done, in one line.\n\n## From enquiry to sale\n\n## Delivery\n\n## Invoicing and payment\n\n## When something goes wrong\n"),
-        ("Policies", "# Policies\n\nThe rules everyone follows, in one line.\n\n## Money and approvals\n\n## Data and privacy\n\n## What is never done\n"),
-        ("People and Roles", "# People and Roles\n\nWho does what, in one line.\n\n## People\n\n## Agents\n\n## Who decides what\n"),
-        ("Glossary", "# Glossary\n\nThe words we use and what they mean here.\n\n- Term: meaning\n"),
+
+    /// A default page of every company. It is not in the team file until it is saved.
+    struct Default: Identifiable {
+        var title: String
+        /// What the page holds, in one line.
+        var about: String
+        var heads: [String]
+        var id: String { title }
+        var text: String { "\(about).\n\n" + heads.map { "\($0.uppercased())\n\n" }.joined() }
+    }
+    static let defaults = [
+        Default(title: "Business", about: "What the company does and how it earns money", heads: ["What we do", "Lines of business", "Markets and places", "How we earn money"]),
+        Default(title: "Customers", about: "Who buys, and what they need", heads: ["Who they are", "What they need from us", "How they find us", "What they complain about"]),
+        Default(title: "Suppliers", about: "Who the company buys from, and on what terms", heads: ["Who supplies what", "Terms and lead times", "Who to contact", "What we do when one fails"]),
+        Default(title: "Products and Services", about: "What is sold, and at what price", heads: ["What we sell", "Prices", "What is included", "What we do not do"]),
+        Default(title: "Processes", about: "How the regular work is done, step by step", heads: ["From order to delivery", "Who does each step", "Where it goes wrong", "How we check the work"]),
+        Default(title: "Rules", about: "What is always done, never done, or asked first", heads: ["Always", "Never", "Ask the CEO first", "Limits and amounts"]),
+        Default(title: "Policies", about: "What the company promises and must follow", heads: ["Refunds and complaints", "Privacy and data", "Money and approvals", "Laws and licences"]),
+        Default(title: "Systems", about: "The software and records, and what each one holds", heads: ["What we use", "What each one holds", "Who may use it", "Which one is right when two differ"]),
+        Default(title: "People and Roles", about: "Who does what, and who decides", heads: ["Who does what", "Who decides what", "Who covers for whom"]),
+        Default(title: "Glossary", about: "The words and short forms used here", heads: ["Words we use", "Short forms"]),
     ]
+    /// The defaults whose title is not a page yet.
+    static func defaultsLeft(_ pages: [WFKnowledge]) -> [Default] {
+        defaults.filter { one in !pages.contains { $0.title.lowercased() == one.title.lowercased() } }
+    }
 }
 
 /// The face a member is drawn with (spec section 21).
@@ -1481,6 +1514,7 @@ struct WorkforceDoc: Hashable, Sendable {
         guard !needle.isEmpty else { return nil }
         return candidates.first { $0.id == needle }
             ?? candidates.first { $0.name.lowercased() == needle }
+            ?? candidates.first { $0.callNames.contains { $0.lowercased() == needle } }
             ?? candidates.first { $0.id.hasPrefix(needle) && needle.count >= 8 }
     }
 
@@ -1505,6 +1539,11 @@ struct WorkforceDoc: Hashable, Sendable {
     /// provider and model with the default effort. People are never among them.
     func agents(notOn ref: WFModelRef) -> [WFMember] {
         members.filter { $0.isAgent && $0.model != $0.switched(to: ref).model }
+    }
+
+    /// The AI agents "Use for all AI agents" would change: those not on this runner, provider and model with the default effort.
+    func agents(notOn ref: WFModelRef, runner: WFRunnerKind) -> [WFMember] {
+        members.filter { $0.isAgent && ($0.runnerKind != runner || $0.model != $0.moved(to: ref, runner: runner).model) }
     }
 
     /// The team a new company starts with: you, the CEO, then Atlas, who runs Oracle, Nova, Forge and

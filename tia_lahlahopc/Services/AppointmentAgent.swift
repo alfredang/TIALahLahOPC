@@ -14,7 +14,7 @@ import Observation
 final class AppointmentAgent {
     static let shared = AppointmentAgent()
 
-    static let agentName = "Atlas"
+    static var agentName: String { Workforce.shared.store.doc.shownName("Atlas") }
 
     /// Appointments whose comment Atlas is working on.
     private(set) var pending: Set<UUID> = []

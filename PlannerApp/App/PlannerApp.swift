@@ -214,6 +214,17 @@ struct PlannerApp: App {
             review.summary = "Review the corporate training pipeline and prepare next week's course plan."
             review.html = "<html><body><h1>Weekly Strategy Review</h1><p>\(review.summary)</p></body></html>"
             ctx.insert(review)
+            if CommandLine.arguments.contains("-workforceDemo") {
+                let said = AgentReport(file: WFCEOPage.file)
+                said.title = WFCEOPage.title
+                said.dateKey = ReportPresentation.dayKey()
+                said.html = WFCEOPage.html([
+                    .init(id: "s1", at: Date().addingTimeInterval(-3_600), topics: ["opportunity"], title: "An office wants a weekly delivery for 40 people; send a price by Friday.", source: "Email and calendar", text: "**New lead**\n- An office asked for a weekly delivery."),
+                    .init(id: "s2", at: Date().addingTimeInterval(-7_200), topics: ["schedule"], title: "The tasting is on Saturday and is not in the calendar; add it.", source: "Email and calendar", text: "The tasting is on Saturday."),
+                    .init(id: "s3", at: Date().addingTimeInterval(-9_000), topics: ["risk"], title: "The hall is not confirmed; call the venue today.", source: "Email and calendar", text: "**Hall**\n- Asked twice."),
+                ])
+                ctx.insert(said)
+            }
             try? ctx.save()
         }
         let existing = (try? ctx.fetch(FetchDescriptor<PlannerItem>())) ?? []
