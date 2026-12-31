@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// The dialog Skills from skills.sh (spec section 59): one field, Find skills, and the skills found with Add. Only the
-/// SKILL.md text of each skill is read; nothing in the repository is run or kept.
+/// The dialog Skills from skills.sh (spec section 59): one field, Find skills, and the skills found with Add. Only text is
+/// read: each skill's SKILL.md and the text files in its folder. Nothing in the repository is run.
 struct WFSkillShopSheet: View {
     @Environment(Workforce.self) private var workforce
     @Environment(\.dismiss) private var dismiss
@@ -45,6 +45,9 @@ struct WFSkillShopSheet: View {
                                         Text(skill.name).font(.ll(.body, .semibold)).foregroundStyle(.primary)
                                         if !skill.description.isEmpty {
                                             Text(skill.description).font(.ll(.footnote)).foregroundStyle(Theme.secondaryText).lineLimit(4).fixedSize(horizontal: false, vertical: true)
+                                        }
+                                        if !skill.files.isEmpty {
+                                            Text("With \(skill.files.count) text file\(skill.files.count == 1 ? "" : "s"), to read").font(.ll(.caption)).foregroundStyle(Theme.faintText)
                                         }
                                     }
                                     Spacer(minLength: 8)

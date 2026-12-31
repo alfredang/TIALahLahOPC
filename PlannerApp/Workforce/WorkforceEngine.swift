@@ -116,6 +116,10 @@ final class WorkforceEngine {
     /// Asks the CEO before a skill is added: the agent, the skill, where it comes from, and the run that waits. Without
     /// both there is no skill_install.
     var skillAsk: ((_ agent: String, _ skill: WFSkillShop.SkillText, _ from: String, _ run: String) async -> WFReplaceAnswer)?
+    /// Asks the CEO before a page on the web is opened (spec section 58): the agent, the address, its host, the run that
+    /// waits. And opens it in the browser; false when it could not. Without both there is no page_open.
+    var pageAsk: ((_ agent: String, _ url: String, _ host: String, _ run: String) async -> WFReplaceAnswer)?
+    var openLink: ((String) async -> Bool)?
     /// Told about every finished task that no other agent handed out.
     var onFinished: ((WFRun, WFMember) -> Void)?
     var deviceName = "This device"
@@ -571,8 +575,9 @@ final class WorkforceEngine {
             schema: WFToolSpec.object(["level": ["type": "string", "enum": ["me", "team", "project", "everyone"], "description": "me: your own. team: this task's team. project: this task's project. everyone: the company's."]], required: ["level"])),
         WFToolSpec(
             name: "skill_read",
-            description: "Open one of your skills, given or learned, and get its steps.",
-            schema: WFToolSpec.object(["name": WFToolSpec.string("The skill's name.")], required: ["name"])),
+            description: "Open one of your skills, given or learned, and get its steps. A skill from skills.sh may have files: name one as `file` to read it.",
+            schema: WFToolSpec.object(["name": WFToolSpec.string("The skill's name."),
+                                       "file": WFToolSpec.string("One of the skill's files, as its instructions list them, such as references/guide.md.")], required: ["name"])),
         WFToolSpec(
             name: "skill_save",
             description: "Keep a way of working that proved itself, or improve one you learned: give its name and the whole new text. For a kind of task that will come back, not for one task.",
@@ -743,6 +748,8 @@ final class WorkforceEngine {
             if reports { tools.append(WFWorkflow.tool(steps: run.flow?.count ?? 0)) }
             tools += WFFiles.tools(attached) + more
             if installs { tools.append(WFSkillShop.tool) }
+            // Only the agent the CEO wrote to opens a page on the web, and the CEO says yes to each one (spec section 58).
+            if depth == 0, context.fromOwner, !reviewing, pageAsk != nil, openLink != nil { tools.append(WFOutputs.pageTool) }
             let connectorIds = reviewing ? [] : member.connectorIds
 
             func callBuiltin(_ call: WFToolCall) async -> WFToolResult {
@@ -1095,6 +1102,20 @@ final class WorkforceEngine {
                 }
             } catch { return fail(WorkforceEngine.text(of: error)) }
 
+        case WFOutputs.pageTool.name:
+            guard depth == 0, context.fromOwner, !WorkforceEngine.isReviewing, let pageAsk, let openLink else { return fail("Only the agent the CEO wrote to can open a page.") }
+            guard let link = WFOutputs.readLink(argument("url")) else { return fail(WFOutputs.linkHelp) }
+            step(.note, "Waits for your yes: open \(String(link.url.prefix(120)))", "")
+            switch await pageAsk(member.displayName, link.url, link.host, run.id) {
+            case .yes: break
+            case .no: return fail(WorkforceEngine.saidNo)
+            case .late: return fail(WorkforceEngine.noAnswer)
+            case .stopped: return fail("The task was stopped. Nothing was done.")
+            }
+            guard await openLink(link.url) else { return fail("The browser could not be opened.") }
+            step(.note, "Opened \(String(link.host.prefix(120)))", link.url)
+            return ok(WFOutputs.pageOpened(link.url))
+
         case WFSkillShop.tool.name:
             guard depth == 0, context.fromOwner, !WorkforceEngine.isReviewing, let skillFinder, let skillAsk else { return fail("Only the agent the CEO wrote to can add a skill.") }
             guard var source = WFSkillShop.readSource(argument("source")) else { return fail(WFSkillShop.sourceHelp) }
@@ -1245,11 +1266,15 @@ final class WorkforceEngine {
             }
 
         case "skill_read":
-            let mine = member.skillIds.compactMap { id in doc.skills.first { $0.id == id } }
-            guard let skill = mine.first(where: { $0.name.lowercased() == argument("name").lowercased() }) else {
+            // As the team is now: a skill added in this very task can be opened in it (spec section 59).
+            let now = store.doc, mine = (now.member(member.id) ?? member).skillIds.compactMap { id in now.skills.first { $0.id == id } }
+            guard let skill = mine.first(where: { $0.name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == argument("name").lowercased() }) else {
                 return fail(mine.isEmpty ? "You have no skills yet." : "No skill with that name. You have: \(mine.map(\.name).joined(separator: ", ")).")
             }
-            return ok(skill.instructions)
+            switch WFSkillShop.read(skill, file: argument("file")) {
+            case .success(let text): return ok(text)
+            case .failure(let problem): return fail(problem.text)
+            }
 
         case "knowledge_read":
             let wanted = argument("title").lowercased()

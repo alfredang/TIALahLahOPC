@@ -35,8 +35,18 @@ enum WFOutputs {
         var theme = Theme.ember
     }
     struct Page: Equatable, Sendable { var html: String, width: Int, height: Int }
-    struct Scene: Equatable, Sendable { var html: String, seconds: Double }
-    struct Film: Equatable, Sendable { var scenes: [Scene], width: Int, height: Int }
+    struct Scene: Equatable, Sendable {
+        var html: String, seconds: Double
+        /// The words said while it shows; "" when none.
+        var voice = ""
+    }
+    struct Film: Equatable, Sendable {
+        var scenes: [Scene]
+        var music = WFSound.Music.calm
+        var width: Int, height: Int
+        /// A film has sound when a scene has words, or when it has music.
+        var hasSound: Bool { music != .none || scenes.contains { !$0.voice.isEmpty } }
+    }
 
     enum Kind: String, CaseIterable, Sendable {
         case slides, picture, video
@@ -86,12 +96,15 @@ enum WFOutputs {
 
     static let videoTool = WFToolSpec(
         name: "video_write",
-        description: "Make a short video (.mp4, no sound) and save it in an attached folder. Each scene is a still page shown with a slow zoom, and one scene fades into the next. At most \(scenesMax) scenes and \(Int(videoMax)) seconds. Replacing a file you did not make asks the CEO first.",
+        description: "Make a short video (.mp4) with sound and save it in an attached folder. Each scene is a still page shown with a slow zoom, and one scene fades into the next. Give each scene the words to say as voice: the computer says them over the music. At most \(scenesMax) scenes and \(Int(videoMax)) seconds. Replacing a file you did not make asks the CEO first.",
         schema: WFToolSpec.object([
             "path": WFToolSpec.string("Where to save it, such as outputs/video/launch.mp4."),
             "scenes": ["type": "array", "description": "The scenes, in order.",
                        "items": WFToolSpec.object(["html": WFToolSpec.string(html),
-                                                   "seconds": ["type": "number", "description": .string("How long it shows, \(Int(sceneMin)) to \(Int(sceneMax)).")]], required: ["html", "seconds"])],
+                                                   "seconds": ["type": "number", "description": .string("How long it shows, \(Int(sceneMin)) to \(Int(sceneMax)).")],
+                                                   "voice": WFToolSpec.string("The words said while the scene shows, at most \(WFSound.voiceMax) characters. A voice says about 2 words a second: 5 seconds take about 10 words.")],
+                                                  required: ["html", "seconds"])],
+            "music": ["type": "string", "enum": .strings(WFSound.Music.allCases.map(\.rawValue)), "description": "The music under the words. calm (default), upbeat, or none."],
             "width": side("Width", 1080), "height": side("Height", 1920),
         ], required: ["path", "scenes"]))
 
@@ -99,6 +112,36 @@ enum WFOutputs {
         name: "file_open",
         description: "Open a file that is attached, or in an attached folder, on the CEO's screen with its own app: a page in the browser, a deck in PowerPoint, a picture or a video. Use it when the CEO asks to see or open a file.",
         schema: WFToolSpec.object(["path": WFToolSpec.string("The file's name, such as outputs/website/index.html.")], required: ["path"]))
+
+    /// Opens a web page in the CEO's browser (spec section 58): only an https address, and the CEO is asked each time.
+    static let pageTool = WFToolSpec(
+        name: "page_open",
+        description: "Open a web page in the CEO's browser: a site, a social network, a page you were given. Only an https address. The CEO is asked first. Use it when the CEO asks to see or open a page on the web; a file you made is opened with file_open.",
+        schema: WFToolSpec.object(["url": WFToolSpec.string("The page's address, such as https://www.linkedin.com/feed/.")], required: ["url"]))
+    static let linkHelp = "Give the page as an https address, such as https://www.linkedin.com/."
+    static let openPage = "Open page", pageNo = "No", pageDetail = "The page"
+    static func pageQuestion(_ agent: String, _ host: String) -> String { "\(agent) wants to open \(host)" }
+    static let pageAskText = "The page opens in your browser. Nothing is sent to it but its address. Nothing happens until you say yes; after 10 minutes the answer is no."
+    static func pageOpened(_ url: String) -> String { "Opened \(url) in the browser." }
+
+    /// The address as the browser will get it, and its host; nil when it is not a plain https page. A bare name such as
+    /// linkedin.com gets https:// in front. A name and password, a name without a dot and a number address are refused.
+    static func readLink(_ raw: String) -> (url: String, host: String)? {
+        let given = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !given.isEmpty, given.utf16.count <= 2_000, !given.contains(where: { $0.isWhitespace || $0 == "\\" }), given.unicodeScalars.allSatisfy({ $0.value > 0x20 && $0.value != 0x7F }) else { return nil }
+        let whole = given.range(of: "^[A-Za-z][A-Za-z0-9+.-]*:", options: .regularExpression) != nil ? given : "https://" + given
+        guard whole.lowercased().hasPrefix("https://"), let parts = URLComponents(string: whole), parts.scheme?.lowercased() == "https", parts.user == nil, parts.password == nil,
+              let host = parts.percentEncodedHost?.lowercased(), !host.isEmpty, host.contains("."), !host.hasPrefix("."), !host.hasSuffix("."), !host.contains(".."),
+              host.range(of: "^[a-z0-9.-]+$", options: .regularExpression) != nil,
+              // A last part that is a number makes the whole name a number address, in every way a browser reads one.
+              host.split(separator: ".").last.map({ $0.range(of: "^([0-9]+|0x[0-9a-f]*)$", options: .regularExpression) == nil }) == true else { return nil }
+        var url = "https://" + host
+        if let port = parts.port, port != 443 { url += ":\(port)" }
+        url += parts.percentEncodedPath.isEmpty ? "/" : parts.percentEncodedPath
+        if let query = parts.percentEncodedQuery { url += "?" + query }
+        if let fragment = parts.percentEncodedFragment { url += "#" + fragment }
+        return (url, host)
+    }
 
     static let makerNames = Set(Kind.allCases.map(\.tool.name))
 
@@ -201,13 +244,19 @@ enum WFOutputs {
             let html = try readHtml(one["html"], missing: "Scene \(i + 1) needs its html.")
             let seconds = ((number(one["seconds"]) ?? .nan) * 10 + 0.5).rounded(.down) / 10
             guard seconds.isFinite, seconds >= sceneMin, seconds <= sceneMax else { throw WFFileProblem("Scene \(i + 1): a scene lasts from \(Int(sceneMin)) to \(Int(sceneMax)) seconds.") }
-            scenes.append(Scene(html: html, seconds: seconds))
+            let voice = cleanText(one["voice"], WFSound.voiceMax + 1).split(whereSeparator: \.isWhitespace).joined(separator: " ")
+            guard voice.count <= WFSound.voiceMax else { throw WFFileProblem("Scene \(i + 1): the words are at most \(WFSound.voiceMax) characters.") }
+            let needs = voice.isEmpty ? 0 : WFSound.voiceSeconds(voice)
+            guard needs <= seconds else { throw WFFileProblem("Scene \(i + 1): its words take about \(said(needs)) seconds to say. Give the scene \(said(needs)) seconds or more, or fewer words.") }
+            scenes.append(Scene(html: html, seconds: seconds, voice: voice))
         }
+        let named = str(input["music"]).trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard let music = WFSound.Music(rawValue: named.isEmpty ? "calm" : named) else { throw WFFileProblem("The music is calm, upbeat or none.") }
         let total = filmSeconds(scenes.map(\.seconds))
         guard total <= videoMax else { throw WFFileProblem("A video is at most \(Int(videoMax)) seconds long: these scenes add up to \(said(total)).") }
         // H.264 takes even sides only.
         func even(_ n: Int) -> Int { n - n % 2 }
-        return Film(scenes: scenes, width: even(try readSide(input["width"], 1080)), height: even(try readSide(input["height"], 1920)))
+        return Film(scenes: scenes, music: music, width: even(try readSide(input["width"], 1080)), height: even(try readSide(input["height"], 1920)))
     }
 
     static func filmSeconds(_ seconds: [Double]) -> Double { (seconds.reduce(0, +) * 10).rounded() / 10 }

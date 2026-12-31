@@ -1,7 +1,7 @@
 // Tests for the Workforce engine (docs/WORKFORCE-SPEC.md, section 10): schedules, the org chart,
 // the team file, iCloud merge, the model wire formats, the MCP client and the agent run loop,
 // against a scripted network. Nothing here calls a real provider.
-// Run: xcrun swiftc -D DEBUG -parse-as-library PlannerApp/Workforce/Workforce{JSON,Models,Schedule,Providers,MCP,Store,Engine,Roster,Live,Flow,Samples,Teams,Goals,Assistant,Files,Readable,Outputs,Slides,SkillShop,MemoryFile}.swift scripts/test-workforce.swift -o /tmp/lahlah-workforce-tests && /tmp/lahlah-workforce-tests   (prints "OK: N checks passed")
+// Run: xcrun swiftc -D DEBUG -parse-as-library PlannerApp/Workforce/Workforce{JSON,Models,Schedule,Providers,MCP,Store,Engine,Roster,Live,Flow,Samples,Teams,Goals,Assistant,Files,Readable,Outputs,Slides,SkillShop,MemoryFile,Sound}.swift scripts/test-workforce.swift -o /tmp/lahlah-workforce-tests && /tmp/lahlah-workforce-tests   (prints "OK: N checks passed")
 import Foundation
 
 /// A network that answers from a script and remembers what it was sent.
@@ -1525,6 +1525,8 @@ struct WorkforceTests {
         do { try await testChatFiles() } catch { check(false, "files: \(error)") }
         do { try await testOutputs() } catch { check(false, "outputs: \(error)") }
         do { try await testSkillShop() } catch { check(false, "skills.sh: \(error)") }
+        await testSound()
+        await testSkillFiles()
         testMemoryFile()
         await testGroupChat()
         print(failures == 0 ? "OK: \(checks) checks passed" : "\(failures) of \(checks) checks FAILED")
@@ -3118,5 +3120,186 @@ struct WorkforceTests {
         equal(WFAssistant.workingLine([busy, made("r", "rafi", parent: "t", .running, at: 1)], busy, lead: "Mia") { names[$0] }, "Rafi is working…", "60: the line says who is working")
         equal(WFAssistant.workingLine([busy, made("r", "rafi", parent: "t", .succeeded, "x", at: 1)], busy, lead: "Mia") { names[$0] }, "Asked Rafi", "60: and the lead's last step when no one else is")
         equal(WFAssistant.workingLine([], nil, lead: "Mia") { names[$0] }, "Mia is working…", "60: before the first step")
+    }
+
+    // MARK: The sound of a video, and a page on the web (spec section 58, from 4.27.0)
+
+    @MainActor
+    static func testSound() async {
+        func said(_ work: () throws -> Any) -> String { do { _ = try work(); return "ok" } catch { return WorkforceEngine.text(of: error) } }
+        // The words and the music of a film.
+        let plain = try? WFOutputs.readFilm(["scenes": [["html": "a", "seconds": 2]]])
+        check(plain?.music == .calm && plain?.scenes[0].voice == "" && plain?.hasSound == true, "58: a film has calm music and no words when none are given")
+        let spoken = try? WFOutputs.readFilm(["scenes": [["html": "a", "seconds": 5, "voice": "  Cold brew,\nmeet gula melaka. "]], "music": "Upbeat"])
+        check(spoken?.music == .upbeat && spoken?.scenes[0].voice == "Cold brew, meet gula melaka.", "58: the words on one line, the music without case")
+        check((try? WFOutputs.readFilm(["scenes": [["html": "a", "seconds": 2]], "music": "none"]))?.hasSound == false, "58: no words and no music is no sound")
+        equal(said { try WFOutputs.readFilm(["scenes": [["html": "a", "seconds": 2]], "music": "jazz"]) }, "The music is calm, upbeat or none.", "58: music that is not known")
+        equal(said { try WFOutputs.readFilm(["scenes": [["html": "a", "seconds": 3], ["html": "b", "seconds": 3, "voice": "one two three four five six seven eight nine ten eleven twelve"]]]) },
+              "Scene 2: its words take about 5.9 seconds to say. Give the scene 5.9 seconds or more, or fewer words.", "58: a scene too short for its words")
+        equal(said { try WFOutputs.readFilm(["scenes": [["html": "a", "seconds": 15, "voice": .string(String(repeating: "x", count: 401))]]]) }, "Scene 1: the words are at most 400 characters.", "58: words too long")
+        equal(said { try WFOutputs.readFilm(["scenes": [["html": "a", "seconds": 5, "voice": "one two three four five six seven eight nine ten"]]]) }, "ok", "58: 10 words fit 5 seconds")
+        check(WFOutputs.videoTool.description.contains("with sound") && WFOutputs.videoTool.schema.text().contains("\"voice\"") && WFOutputs.videoTool.schema.text().contains("\"music\""), "58: the tool says so")
+
+        // How long words take.
+        equal(WFSound.wordCount("Cold brew, meet gula melaka."), 5, "58: five words")
+        equal(WFSound.wordCount("冷萃咖啡"), 2, "58: a character of Chinese is half a word")
+        equal(WFSound.voiceSeconds("one two three four five six seven eight nine ten"), 5, "58: 10 words need 5 seconds")
+        equal(WFSound.voiceSeconds("Hi"), 1.1, "58: one word needs 1.1 seconds")
+
+        // A WAV file.
+        func le(_ value: Int, _ size: Int) -> [UInt8] { (0..<size).map { UInt8((value >> (8 * $0)) & 0xFF) } }
+        func wav(bits: Int) -> Data {
+            Data(Array("RIFF".utf8) + le(44, 4) + Array("WAVEfmt ".utf8) + le(16, 4) + le(1, 2) + le(2, 2) + le(8_000, 4) + le(32_000, 4) + le(4, 2) + le(bits, 2) + Array("data".utf8) + le(8, 4)
+                 + [16_384, 0, -32_768, -32_768].flatMap { le($0 & 0xFFFF, 2) })
+        }
+        let read = try? WFSound.readWav(wav(bits: 16))
+        check(read?.rate == 8_000 && read?.samples == [0.25, -1], "58: a WAV of two channels is read as one")
+        equal(said { try WFSound.readWav(Data("not a wav file, but long enough to be looked at twice over".utf8)) }, "Not a WAV file.", "58: what is no WAV file")
+        equal(said { try WFSound.readWav(wav(bits: 8)) }, "This kind of WAV file is not read.", "58: an 8-bit WAV")
+
+        // The rate, and the silence at the ends.
+        equal(WFSound.toRate([0, 1], from: 24_000).count, 4, "58: twice the samples at twice the rate")
+        equal(Array(WFSound.toRate([0, 1, 0], from: 24_000).prefix(3)), [0, 0.5, 1], "58: with the samples between")
+        let cut = WFSound.trimmed([0, 0, 0.2, -0.45, 0.1, 0, 0])
+        check(cut.count == 3 && abs((cut.map(abs).max() ?? 0) - 0.9) < 1e-6, "58: silence taken off, the loudest brought to 0.9")
+
+        // The music.
+        func peak(_ x: [Float]) -> Float { x.reduce(0) { max($0, abs($1)) } }
+        for kind in [WFSound.Music.calm, .upbeat] {
+            let made = WFSound.music(kind, seconds: 4)
+            check(made.count == 4 * 48_000 && peak(made) > 0.2 && peak(made) < 1.6, "58: \(kind.rawValue) music is heard: \(peak(made))")
+        }
+        check(WFSound.music(.calm, seconds: 2) == WFSound.music(.calm, seconds: 2) && peak(WFSound.music(.none, seconds: 1)) == 0, "58: the same each time, and none when none is asked for")
+        // The first notes, as LahLah OPC for Windows and Mac works them out: a C major seventh, swelling in, and a plucked C.
+        let first = WFSound.music(.calm, seconds: 0.01), t = 100.0 / 48_000, tau = 2 * Double.pi
+        let notes = [48, 52, 55, 59].map { 440 * pow(2, Double($0 - 69) / 12) }
+        let pad = notes.reduce(0.0) { $0 + sin(tau * $1 * t) + 0.3 * sin(tau * 2 * $1 * t) } / 4 * 0.5 * (t / 0.5)
+        let high = 440 * pow(2, Double(60 - 69) / 12), pluck = exp(-t * 5) * (sin(tau * high * t) + 0.4 * sin(tau * 2 * high * t)) * 0.32
+        check(abs(Double(first[100]) - (pad + pluck)) < 1e-6 && first[0] == 0, "58: the notes and levels of the calm tune")
+
+        // Where the words start, and the mix.
+        func tone(_ seconds: Double) -> [Float] { (0..<Int((seconds * 48_000).rounded())).map { Float(0.5 * sin(Double($0) / 9)) } }
+        equal(WFSound.voiceStarts([4, 4], [.init(scene: 0, samples: tone(2)), .init(scene: 1, samples: tone(1))]), [0.3, 4.3], "58: the words start a breath after the scene")
+        let late = WFSound.voiceStarts([2, 4], [.init(scene: 0, samples: tone(3)), .init(scene: 1, samples: tone(1))])
+        check(abs(late[1] - 3.45) < 1e-6, "58: and never over the words before")
+        func rms(_ x: [Float], _ from: Double, _ to: Double) -> Double {
+            let part = x[Int(from * 48_000)..<Int(to * 48_000)]
+            return (part.reduce(0.0) { $0 + Double($1) * Double($1) } / Double(part.count)).squareRoot()
+        }
+        let alone = WFSound.mix([6], .calm, []), both = WFSound.mix([6], .calm, [.init(scene: 0, samples: tone(2))]), silent = WFSound.mix([3], .none, [])
+        equal(alone.count, 6 * 48_000, "58: the sound is as long as the film")
+        check(rms(both, 1, 2) > 2 * rms(alone, 1, 2), "58: the words are over the music")
+        check(abs(rms(both, 3.5, 4.5) - rms(alone, 3.5, 4.5)) < 0.005, "58: the music is back after the words")
+        check(rms(both, 0.4, 2.2) - rms(tone(1.8), 0, 1.8) < 0.02, "58: the music is quieter while somebody speaks")
+        check(abs(alone[alone.count - 1]) < 0.001 && peak(both) <= 1 && peak(silent) == 0, "58: it fades out, never clips, and none is none")
+        equal(WFSound.pcm16([0, 1, -1, 0.5]), [0, 0, 32_767, 32_767, -32_767, -32_767, 16_384, 16_384], "58: one channel as 16-bit samples for two")
+        equal(WFSound.notSaid, "This computer could not say the words, so the video has music only.", "58: no voice")
+        equal(WFSound.notSaidSilent, "This computer could not say the words, so the video has no sound.", "58: no voice and no music")
+        equal(WFSound.noSound, "This computer cannot put sound in a video, so it has none.", "58: no sound in a video")
+
+        // A page on the web.
+        equal(WFOutputs.readLink("https://www.linkedin.com/feed/")?.url, "https://www.linkedin.com/feed/", "58: an https address")
+        check(WFOutputs.readLink(" linkedin.com ")?.url == "https://linkedin.com/" && WFOutputs.readLink("LinkedIn.com/feed")?.host == "linkedin.com", "58: a bare name gets https:// in front")
+        equal(WFOutputs.readLink("www.facebook.com/kopikaki?ref=1")?.url, "https://www.facebook.com/kopikaki?ref=1", "58: with what is asked of the page")
+        for bad in ["", "http://example.com", "file:///etc/passwd", "javascript:alert(1)", "https://user:pw@example.com", "https://localhost", "https://192.168.1.1/", "https://[::1]/", "two words.com",
+                    String(repeating: "x", count: 2_001), "https://0x7f.1/", "https://example.com.", "https://2130706433/", "ftp://example.com", "https://ex ample.com", "https://user@example.com", "//example.com"] {
+            check(WFOutputs.readLink(bad) == nil, "58: \"\(bad.prefix(40))\" is refused")
+        }
+        check(WFOutputs.pageTool.name == "page_open" && WFOutputs.linkHelp == "Give the page as an https address, such as https://www.linkedin.com/.", "58: the tool and its help")
+
+        // Only the agent the CEO wrote to has it, and the CEO says yes to each page.
+        let store = makeStore(), http = FakeHTTP(), engine = WorkforceEngine(store: store, http: http)
+        let lead = store.doc.assistants[0]
+        func call(_ id: String, _ name: String, _ input: JSONValue) -> JSONValue { ["id": .string(id), "type": "function", "function": ["name": .string(name), "arguments": .string(input.text())]] }
+        func says(_ message: JSONValue) -> FakeHTTP.Answer { FakeHTTP.Answer(body: (["choices": [["message": message]]] as JSONValue).text()) }
+        func finished(_ id: String) async -> WFRun { while engine.isActive(id) { try? await Task.sleep(for: .milliseconds(5)) }; return store.runs.first { $0.id == id }! }
+        func offered() -> [String] { http.body(0)["tools"].arrayValue?.compactMap { $0["function"]["name"].stringValue } ?? [] }
+        func answers(_ index: Int) -> [String] { (http.body(index)["messages"].arrayValue ?? []).filter { $0["role"].stringValue == "tool" }.compactMap { $0["content"].stringValue } }
+        http.handler = { _, _ in says(["role": "assistant", "content": "Hi."]) }
+        _ = await finished(engine.start(lead, input: "Open LinkedIn", origin: WFAssistant.origin))
+        check(!offered().contains("page_open"), "58: a device that cannot ask or open has no page_open")
+        var went: [String] = [], asked: [String] = [], answer = WFReplaceAnswer.yes
+        engine.pageAsk = { agent, url, host, _ in asked.append("\(WFOutputs.pageQuestion(agent, host)) | \(url)"); return answer }
+        engine.openLink = { went.append($0); return true }
+        http.requests = []
+        http.handler = { _, index in
+            index == 0 ? says(["role": "assistant", "content": "", "tool_calls": [call("1", "page_open", ["url": "linkedin.com/feed"]), call("2", "page_open", ["url": "http://example.com"])]]) : says(["role": "assistant", "content": "Done."])
+        }
+        var run = await finished(engine.start(lead, input: "Open LinkedIn", origin: WFAssistant.origin))
+        check(offered().contains("page_open"), "58: the agent the CEO wrote to has page_open")
+        equal(went, ["https://linkedin.com/feed"], "58: the page is opened")
+        equal(asked, ["\(lead.displayName) wants to open linkedin.com | https://linkedin.com/feed"], "58: after the CEO was asked, once, with the host and the address")
+        equal(answers(1), ["Opened https://linkedin.com/feed in the browser.", WFOutputs.linkHelp], "58: what page_open answers")
+        check(run.steps.contains { $0.title == "Waits for your yes: open https://linkedin.com/feed" } && run.steps.contains { $0.title == "Opened linkedin.com" }, "58: the steps say so")
+        (answer, http.requests) = (.no, [])
+        http.handler = { _, index in index == 0 ? says(["role": "assistant", "content": "", "tool_calls": [call("1", "page_open", ["url": "linkedin.com/feed"])]]) : says(["role": "assistant", "content": "Ok."]) }
+        run = await finished(engine.start(lead, input: "Open LinkedIn", origin: WFAssistant.origin))
+        check(went.count == 1 && answers(1).first?.hasPrefix("The owner said no.") == true, "58: no is no, and nothing is opened")
+        http.requests = []
+        http.handler = { _, _ in says(["role": "assistant", "content": "Hi."]) }
+        _ = await finished(engine.start(lead, input: "Open LinkedIn", origin: "schedule"))
+        check(!offered().contains("page_open"), "58: a scheduled job has no page_open")
+    }
+
+    // MARK: The files of a skill (spec section 59, from 4.27.0)
+
+    @MainActor
+    static func testSkillFiles() async {
+        let repo = WFSkillShop.Source(owner: "acme", repo: "repo")
+        func skillFile(_ name: String, _ steps: String) -> String { name.isEmpty ? steps : "---\nname: \(name)\n---\n\(steps)" }
+        func zip(_ files: [(String, String)]) -> Data { var z = WFZipWriter(); files.forEach { z.add($0.0, $0.1) }; return z.data() }
+        let found = (try? WFSkillShop.skillsIn(zip: zip([
+            ("r/skills/web/SKILL.md", skillFile("Web", "x")), ("r/skills/web/references/command.md", "# Rules"), ("r/skills/web/templates/page.html", "<h1>Hi</h1>"), ("r/skills/web/scripts/build.py", "print(1)"),
+            ("r/skills/web/LICENSE.txt", "MIT"), ("r/skills/web/logo.png", "\u{89}PNG"), ("r/skills/web/.env", "KEY=1"), ("r/skills/web/big.md", String(repeating: "y", count: 100_001)), ("r/skills/web/empty.md", "  "),
+            ("r/skills/web/zero.md", "a\u{0}b"), ("r/skills/web/node_modules/x/index.js", "x"),
+            ("r/skills/other/SKILL.md", skillFile("Other", "x")), ("r/skills/other/notes.md", "Not web's"), ("r/README.md", "# Repo"),
+        ]), source: repo)) ?? []
+        equal(found.map(\.name), ["Other", "Web"], "59: two skills")
+        equal(found.last?.files, [WFSkillFile(path: "references/command.md", text: "# Rules"), WFSkillFile(path: "scripts/build.py", text: "print(1)"), WFSkillFile(path: "templates/page.html", text: "<h1>Hi</h1>")],
+              "59: the text files of the skill's folder, without pictures, licences, hidden, empty and large ones")
+        equal(found.first?.files, [WFSkillFile(path: "notes.md", text: "Not web's")], "59: each skill keeps its own")
+        equal((try? WFSkillShop.skillsIn(zip: zip([("r/SKILL.md", skillFile("", "Alone")), ("r/docs/a.md", "A")]), source: repo))?.first?.files, [], "59: the one skill at the top of a repository keeps no files")
+        let lots = [("r/s/SKILL.md", skillFile("S", "x"))] + (0..<45).map { (String(format: "r/s/ref/%02d.md", $0), "t") }
+        equal((try? WFSkillShop.skillsIn(zip: zip(lots), source: repo))?.first?.files.count, 40, "59: at most 40 files")
+        let heavy = [("r/s/SKILL.md", skillFile("S", "x"))] + (0..<8).map { (String(format: "r/s/ref/%02d.md", $0), String(repeating: "z", count: 90_000)) }
+        equal((try? WFSkillShop.skillsIn(zip: zip(heavy), source: repo))?.first?.files.count, 6, "59: at most 600,000 characters in all")
+        let many = (0..<310).map { (String(format: "r/s%03d/SKILL.md", $0), "x") }
+        equal((try? WFSkillShop.skillsIn(zip: zip(many), source: repo))?.count, 300, "59: a repository lists up to 300 skills")
+        equal(WFSkillShop.note, "Only text is read: each skill's SKILL.md and the text files in its folder. Nothing in the repository is run.", "59: what the dialog says")
+
+        // The files are kept with the skill, in the team file as LahLah OPC for Windows and Mac keeps them.
+        let web = WFSkillShop.SkillText(name: "Web design", description: "Lays out a page.", instructions: "Start with the grid.",
+                                        files: [WFSkillFile(path: "references/command.md", text: "# Rules"), WFSkillFile(path: "templates/page.html", text: "<h1>Hi</h1>")])
+        let made = WFSkillShop.skill(from: web, replacing: nil)
+        check(made.json["files"].arrayValue?.first?["path"].stringValue == "references/command.md" && WFSkill(json: made.json).files == web.files, "59: files: [{path, text}] on the skill, and read back")
+        var without = web; without.files = []
+        check(WFSkillShop.skill(from: without, replacing: made).json["files"].arrayValue == nil, "59: a skill added again without files has none")
+        check(WFSkill(json: ["id": "a", "name": "A", "files": [["path": "", "text": "x"], ["path": "a.md"], ["path": "b.md", "text": "B"]]]).files == [WFSkillFile(path: "b.md", text: "B")], "59: a file without a path or a text is left out")
+
+        // skill_install keeps them, and skill_read opens the instructions with their names, then one file.
+        let store = makeStore(), http = FakeHTTP(), engine = WorkforceEngine(store: store, http: http)
+        let lead = store.doc.assistants[0]
+        func call(_ id: String, _ name: String, _ input: JSONValue) -> JSONValue { ["id": .string(id), "type": "function", "function": ["name": .string(name), "arguments": .string(input.text())]] }
+        func says(_ message: JSONValue) -> FakeHTTP.Answer { FakeHTTP.Answer(body: (["choices": [["message": message]]] as JSONValue).text()) }
+        func finished(_ id: String) async -> WFRun { while engine.isActive(id) { try? await Task.sleep(for: .milliseconds(5)) }; return store.runs.first { $0.id == id }! }
+        func answers(_ index: Int) -> [String] { (http.body(index)["messages"].arrayValue ?? []).filter { $0["role"].stringValue == "tool" }.compactMap { $0["content"].stringValue } }
+        engine.skillFinder = { source in WFSkillShop.Found(from: source.label, skills: [web]) }
+        engine.skillAsk = { _, _, _, _ in .yes }
+        http.handler = { _, index in
+            switch index {
+            case 0: return says(["role": "assistant", "content": "", "tool_calls": [call("1", "skill_install", ["source": "acme/repo"])]])
+            case 1: return says(["role": "assistant", "content": "", "tool_calls": [call("2", "skill_read", ["name": "web design"]), call("3", "skill_read", ["name": "Web design", "file": "command.md"]),
+                                                                                    call("4", "skill_read", ["name": "Web design", "file": "./TEMPLATES/page.html"]), call("5", "skill_read", ["name": "Web design", "file": "nope.md"])]])
+            default: return says(["role": "assistant", "content": "Done."])
+            }
+        }
+        _ = await finished(engine.start(lead, input: "Add the web design skill and use it", origin: WFAssistant.origin))
+        equal(store.doc.skills.first { $0.name == "Web design" }?.files, web.files, "59: the added skill keeps its files")
+        equal(Array(answers(2).dropFirst()), [
+            "Start with the grid.\n\nFiles of this skill, as text (open one with skill_read and `file`; a script in them is to read, it is never run): references/command.md, templates/page.html",
+            "# Rules", "<h1>Hi</h1>", "Web design has no file called nope.md. It has: references/command.md, templates/page.html.",
+        ], "59: skill_read answers with the instructions and the names, then one file")
+        var bare = WFSkill(); bare.name = "Plain"; bare.instructions = "Do it."
+        check(WFSkillShop.read(bare, file: "") == .success("Do it.") && WFSkillShop.read(bare, file: "a.md") == .failure(WFShopProblem("Plain has no files: its instructions are all of it.")), "59: a skill without files")
     }
 }

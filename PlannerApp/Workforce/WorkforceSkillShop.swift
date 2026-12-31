@@ -22,23 +22,44 @@ enum WFSkillShop {
     }
     struct SkillText: Equatable, Sendable, Identifiable {
         var name: String, description: String, instructions: String
+        /// The text files of its folder; none for a skill at the top of a repository.
+        var files: [WFSkillFile] = []
         var id: String { name.lowercased() }
     }
     /// What was found: where it is from, in words, and the skills.
     struct Found: Equatable, Sendable { var from: String, skills: [SkillText] }
 
-    static let maxBytes = 30 << 20, seconds = 20, listMax = 50, fileMax = 1_000_000, textMax = 40_000
+    static let maxBytes = 30 << 20, seconds = 20, listMax = 300, fileMax = 1_000_000, textMax = 40_000
     static let sourceHelp = "Give a skill as owner/repo, a skills.sh or GitHub link, or the npx skills add line."
     static let offline = "GitHub could not be reached. Check the internet connection and try again."
     static let slow = "GitHub did not answer in \(seconds) seconds. Try again."
-    static let note = "Only the SKILL.md text of each skill is read. Nothing in the repository is run."
+    static let note = "Only text is read: each skill's SKILL.md and the text files in its folder. Nothing in the repository is run."
+    /// The text files kept with a skill: how many, how long each, and how long together.
+    static let filesMax = 40, fileTextMax = 100_000, filesTextMax = 600_000
+    private static let textFile = #"\.(md|mdx|txt|json|ya?ml|csv|tsv|html?|css|xml|svg|toml|js|mjs|cjs|ts|tsx|jsx|py|sh|rb|go|sql)$"#
+    private static let leftOut = #"(^|/)(SKILL\.md|LICEN[SC]E[^/]*|node_modules/.*|\.[^/]*)$"#
+    static func filesHint(_ paths: [String]) -> String {
+        "Files of this skill, as text (open one with skill_read and `file`; a script in them is to read, it is never run): \(paths.joined(separator: ", "))"
+    }
+    static func noSuchFile(_ skill: String, _ file: String, _ paths: [String]) -> String { "\(skill) has no file called \(file). It has: \(paths.joined(separator: ", "))." }
+    static func noFiles(_ skill: String) -> String { "\(skill) has no files: its instructions are all of it." }
+
+    /// What skill_read answers: the instructions, with the names of the skill's files; or one file, by its path, without
+    /// case, or by its last part alone.
+    static func read(_ skill: WFSkill, file: String) -> Result<String, WFShopProblem> {
+        let files = skill.files, want = file.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: #"^\.?/"#, with: "", options: .regularExpression)
+        if want.isEmpty { return .success(files.isEmpty ? skill.instructions : "\(skill.instructions)\n\n\(filesHint(files.map(\.path)))") }
+        let low = want.lowercased()
+        if let found = files.first(where: { $0.path == want }) ?? files.first(where: { $0.path.lowercased() == low }) ?? files.first(where: { $0.path.lowercased().hasSuffix("/" + low) }) { return .success(found.text) }
+        return .failure(WFShopProblem(files.isEmpty ? noFiles(skill.name) : noSuchFile(skill.name, want, files.map(\.path))))
+    }
     static let installHint = "When the CEO asks you to add a skill from skills.sh or GitHub, use skill_install with what they gave you. It asks them first."
     static let button = "Add from skills.sh…", dialogTitle = "Skills from skills.sh", field = "Skill or repository", find = "Find skills"
     static let add = "Add", addAll = "Add all", added = "Added", addSkill = "Add skill", no = "No"
 
     static let tool = WFToolSpec(
         name: "skill_install",
-        description: "Add a skill from skills.sh or a public GitHub repository to the company's skills and switch it on for you. Only its SKILL.md text is read; nothing in the repository is run. The CEO is asked first.",
+        description: "Add a skill from skills.sh or a public GitHub repository to the company's skills and switch it on for you. Only text is read: its SKILL.md and the text files in its folder. Nothing in the repository is run. The CEO is asked first.",
         schema: WFToolSpec.object(["source": WFToolSpec.string("What the CEO gave: owner/repo, owner/repo@skill, a skills.sh or GitHub link, or the whole npx skills add line."),
                                    "skill": WFToolSpec.string("The skill's name, when the repository has several.")], required: ["source"]))
 
@@ -120,7 +141,7 @@ enum WFSkillShop {
     static func question(_ agent: String, _ skill: String) -> String { "\(agent) wants to add the skill \(skill)" }
     /// Under the question, in the ask box.
     static func askText(_ agent: String) -> String {
-        "Only text is added, to the company's skills and to \(agent): the skill's SKILL.md. Nothing in the repository is run. Nothing happens until you say yes; after 10 minutes the answer is no."
+        "Only text is added, to the company's skills and to \(agent): the skill's SKILL.md and the text files in its folder. Nothing in the repository is run. Nothing happens until you say yes; after 10 minutes the answer is no."
     }
 
     // MARK: A SKILL.md
@@ -153,8 +174,10 @@ enum WFSkillShop {
     }
 
     /// The skills in a repository's zip: every SKILL.md, by its frontmatter, with its folder's name when it has none. In
-    /// the order of their names, at most 50. With a skill named, the one with that name or in that folder.
-    static func skillsIn(names: [String], text: (String) -> String?, source: Source) throws -> [SkillText] {
+    /// the order of their names, at most 300. With a skill named, the one with that name or in that folder. The text
+    /// files of a skill's own folder are kept with it; `size` is how long a file says it is, so a large one is not unpacked.
+    static func skillsIn(names: [String], text: (String) -> String?, size: (String) -> Int? = { _ in nil }, source: Source) throws -> [SkillText] {
+        let sorted = names.sorted()
         var found: [(skill: SkillText, folder: String)] = []
         for name in names.sorted() {
             let parts = name.split(separator: "/", omittingEmptySubsequences: false).map(String.init)
@@ -162,8 +185,23 @@ enum WFSkillShop {
             // The first folder is the zip's own (repo-main): a SKILL.md right in it is the repository's one skill.
             let folder = parts.count > 2 ? parts[parts.count - 2] : source.repo
             // A SKILL.md that cannot be read is left out.
-            guard let text = text(name), text.utf16.count <= fileMax, let skill = try? readSkillFile(text, folder: folder) else { continue }
-            if !found.contains(where: { $0.skill.name.lowercased() == skill.name.lowercased() }) { found.append((skill, folder)) }
+            guard let main = text(name), main.utf16.count <= fileMax, var skill = try? readSkillFile(main, folder: folder) else { continue }
+            if found.contains(where: { $0.skill.name.lowercased() == skill.name.lowercased() }) { continue }
+            // The text files beside it: its references and templates. A SKILL.md at the top of the repository has the whole
+            // repository beside it, so none are kept.
+            let home = parts.dropLast().joined(separator: "/") + "/"
+            var room = filesTextMax
+            for other in parts.count > 2 ? sorted.filter({ $0.hasPrefix(home) }) : [] {
+                let rel = String(other.dropFirst(home.count))
+                guard skill.files.count < filesMax, rel.range(of: textFile, options: [.regularExpression, .caseInsensitive]) != nil,
+                      rel.range(of: leftOut, options: [.regularExpression, .caseInsensitive]) == nil, !rel.split(separator: "/").contains(".."),
+                      (size(other) ?? 0) <= fileTextMax, let body = text(other) else { continue }
+                let length = body.utf16.count
+                guard !body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, length <= fileTextMax, length <= room, !body.unicodeScalars.contains("\u{0}") else { continue }
+                room -= length
+                skill.files.append(WFSkillFile(path: rel, text: body))
+            }
+            found.append((skill, folder))
         }
         guard !found.isEmpty else { throw WFShopProblem(noSkills(source)) }
         let all = found.map(\.skill).sorted { $0.name.compare($1.name, options: [.caseInsensitive, .diacriticInsensitive], locale: Locale(identifier: "en")) == .orderedAscending }
@@ -179,7 +217,7 @@ enum WFSkillShop {
     static func skillsIn(zip data: Data, source: Source) throws -> [SkillText] {
         // What came is not a zip.
         guard let zip = try? WFReadable.Zip(data) else { throw WFShopProblem(noSkills(source)) }
-        return try skillsIn(names: zip.names, text: { name in (try? zip.data(name)).flatMap { $0 }.flatMap { $0.count <= fileMax ? String(data: $0, encoding: .utf8) : nil } }, source: source)
+        return try skillsIn(names: zip.names, text: { name in (try? zip.data(name)).flatMap { $0 }.flatMap { $0.count <= fileMax ? String(data: $0, encoding: .utf8) : nil } }, size: zip.size, source: source)
     }
 
     // MARK: The company's skills
@@ -201,6 +239,7 @@ enum WFSkillShop {
         skill.description = String(found.description.prefix(500))
         skill.instructions = String(found.instructions.prefix(textMax))
         skill.source = "imported"
+        skill.files = found.files
         skill.updatedAt = now
         return skill
     }
