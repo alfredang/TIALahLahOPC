@@ -75,6 +75,10 @@ enum WFSecretKey {
     static func provider(_ provider: WFProvider) -> String { "provider.\(provider.rawValue)" }
     static func connector(_ id: String) -> String { "connector.\(id)" }
     static func webhook(_ id: String) -> String { "webhook.\(id)" }
+    /// The sign-in or key of one agent's own account for one connector (spec section 54).
+    static func account(_ memberId: String, _ connectorId: String) -> String { "account.\(memberId).\(connectorId)" }
+    /// The name that sign-in was made for, where the app itself holds the sign-in (Google).
+    static func accountName(_ memberId: String, _ connectorId: String) -> String { "account.\(memberId).\(connectorId).for" }
 }
 
 /// The shared copy of the team that Apple devices keep in iCloud. Behind a protocol for tests.
@@ -147,6 +151,7 @@ struct WFSyncState: Equatable {
             out.doc.goalLoops = remote.doc.goalLoops
             out.doc.ontology = remote.doc.ontology
             out.doc.teamMemory = remote.doc.teamMemory
+            out.doc.memoryRules = remote.doc.memoryRules
             out.doc.extra = remote.doc.extra
         }
         out.deleted = local.deleted.merging(remote.deleted) { max($0, $1) }
@@ -295,6 +300,7 @@ final class WorkforceStore {
         rememberSchedules()
         cloud?.observe { [weak self] in self?.pull() }
         pull()
+        pruneMemory()
     }
 
     private var stateURL: URL { directory.appendingPathComponent("workforce-state.json") }
@@ -361,12 +367,28 @@ final class WorkforceStore {
         change(&next)
         next.keepPersonOnTop()
         next.trimCards()
+        next.tidyAccounts()
         guard next != doc || meta else { return }
         if meta { metaAt = Date() }
         let before = doc
         doc = next
+        // An account that went takes its sign-in or key on this device with it (spec section 54).
+        for gone in before.ownAccountKeys.subtracting(next.ownAccountKeys) {
+            let ids = gone.split(separator: "|", maxSplits: 1).map(String.init)
+            if ids.count == 2 { forgetAccount(memberId: ids[0], connectorId: ids[1]) }
+        }
         rememberSchedules(after: before)
         persist()
+    }
+
+    /// Hears of every sign-in of an agent's own that was removed, to clear what is kept outside the secrets (a folder).
+    var onAccountForgotten: ((_ memberId: String, _ connectorId: String) -> Void)?
+
+    /// Removes the sign-in or key of an agent's own account from this device. The name in the team file is not touched.
+    func forgetAccount(memberId: String, connectorId: String) {
+        secrets.setSecret("", for: WFSecretKey.account(memberId, connectorId))
+        secrets.setSecret("", for: WFSecretKey.accountName(memberId, connectorId))
+        onAccountForgotten?(memberId, connectorId)
     }
 
     private func persist() {
@@ -403,6 +425,9 @@ final class WorkforceStore {
         doc = merged.doc
         deleted = merged.deleted
         metaAt = merged.metaAt
+        // Every device looks for itself what is too old: an entry another device still had is not taken back.
+        doc.pruneMemory()
+        merged.doc = doc
         rememberSchedules(after: before)
         try? merged.data(budget: .max).write(to: stateURL, options: .atomic)
         // If this device had something the shared copy lacked, send the combined result back.
@@ -446,7 +471,14 @@ final class WorkforceStore {
             member.onboardedAt = stored.onboardedAt
             member.onboardingNote = stored.onboardingNote
         }
-        if let stored = doc.member(member.id) { member.keepFormerName(stored.name) }
+        if let stored = doc.member(member.id) {
+            member.keepFormerName(stored.name)
+            // The rules for its memory are changed where they stand, and a skill it learned meanwhile is on its list.
+            member.memoryRules = stored.memoryRules
+            for id in stored.skillIds where member.place(of: id, in: .skills) == .gone && doc.skills.contains(where: { $0.id == id && $0.learnedBy == member.id }) {
+                member.skillIds.append(id)
+            }
+        }
         member.updatedAt = Date()
         update { doc in
             if let index = doc.members.firstIndex(where: { $0.id == member.id }) { doc.members[index] = member }
@@ -519,13 +551,9 @@ final class WorkforceStore {
     func deleteConnector(_ id: String) {
         deleted[id] = Date()
         secrets.setSecret("", for: WFSecretKey.connector(id))
-        let now = Date()
         update { doc in
             doc.connectors.removeAll { $0.id == id }
-            for index in doc.members.indices where doc.members[index].connectorIds.contains(id) {
-                doc.members[index].connectorIds.removeAll { $0 == id }
-                doc.members[index].updatedAt = now
-            }
+            doc.takeOffLists(id, in: .connectors)
         }
     }
 
@@ -540,13 +568,9 @@ final class WorkforceStore {
 
     func deleteSkill(_ id: String) {
         deleted[id] = Date()
-        let now = Date()
         update { doc in
             doc.skills.removeAll { $0.id == id }
-            for index in doc.members.indices where doc.members[index].skillIds.contains(id) {
-                doc.members[index].skillIds.removeAll { $0 == id }
-                doc.members[index].updatedAt = now
-            }
+            doc.takeOffLists(id, in: .skills)
         }
     }
 
@@ -613,7 +637,7 @@ final class WorkforceStore {
     func saveLearned(_ skill: WFSkill, memberId: String) {
         save(skill)
         update { doc in
-            guard let index = doc.members.firstIndex(where: { $0.id == memberId }), !doc.members[index].skillIds.contains(skill.id) else { return }
+            guard let index = doc.members.firstIndex(where: { $0.id == memberId }), doc.members[index].place(of: skill.id, in: .skills) == .gone else { return }
             doc.members[index].skillIds.append(skill.id)
             doc.members[index].updatedAt = Date()
         }
@@ -629,11 +653,59 @@ final class WorkforceStore {
         return moved
     }
 
-    /// Takes one entry out of a member's memory (the `forget` tool).
+    /// Takes one entry out of a member's memory (the `forget` tool). A kept entry stays (spec section 56).
     func forget(_ note: WFMemoryNote, memberId: String, at date: Date = Date()) {
+        guard !note.keep else { return }
         update(meta: !isMember(memberId)) { doc in
             doc.changeMemory(of: memberId, at: date) { $0.memory.removeAll { $0 == note } }
         }
+    }
+
+    /// Keeps an entry for good, or no longer: only the CEO does. False when it is gone, or 40 notes are kept already.
+    @discardableResult
+    func keep(_ note: WFMemoryNote, _ on: Bool, memberId: String, at date: Date = Date()) -> Bool {
+        var done = false
+        update(meta: !isMember(memberId)) { doc in
+            doc.changeMemory(of: memberId, at: date) { done = $0.keepMemory(note, on) }
+        }
+        return done
+    }
+
+    /// Changes the words of an entry. False when it is gone, or the text is empty or already there.
+    @discardableResult
+    func reword(_ note: WFMemoryNote, _ text: String, why: String, memberId: String, at date: Date = Date()) -> Bool {
+        var done = false
+        update(meta: !isMember(memberId)) { doc in
+            doc.changeMemory(of: memberId, at: date) { done = $0.rewordMemory(note, text, why: why) }
+        }
+        return done
+    }
+
+    /// Takes everything out of a keeper's memory but the kept entries.
+    func clearMemory(of keeper: String) {
+        update(meta: !isMember(keeper)) { doc in doc.changeMemory(of: keeper) { $0.clearMemory() } }
+    }
+
+    /// Changes the company's rules for the memory (`memberId` nil) or an agent's own. What is too old then goes at once.
+    func setMemoryRules(for memberId: String? = nil, now: Date = Date(), _ change: (inout WFMemoryRules) -> Void) {
+        update(meta: memberId == nil) { doc in
+            doc.changeMemoryRules(for: memberId, at: now, change)
+            doc.pruneMemory(now: now)
+        }
+    }
+
+    @ObservationIgnored private var prunedAt = Date.distantPast
+
+    /// Deletes the entries whose time has ended. The change carries no new date: every device does the same by itself,
+    /// and an edit made on another one is never lost to it.
+    func pruneMemory(now: Date = Date()) {
+        prunedAt = now
+        update { $0.pruneMemory(now: now) }
+    }
+
+    /// The same, once an hour.
+    func pruneMemoryHourly(now: Date = Date()) {
+        if abs(now.timeIntervalSince(prunedAt)) >= 3_600 { pruneMemory(now: now) }
     }
 
     /// A team's and a project's memory are team-wide settings; a member's travels with the member.

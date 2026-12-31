@@ -2368,6 +2368,344 @@ while, so the old name keeps finding the agent.
 Test vectors: name "承宇 Chengyu", formerly ["Atlas"] → answers to "承宇 Chengyu", "承宇", "Chengyu", "Atlas"; initials "承".
 Renaming "Atlas" to "承宇 Chengyu" gives formerly ["Atlas"]; saving it again without a new name changes nothing.
 
+## 52. An agent uses the connectors of its own AI account
+
+The owner has already signed in to Gmail, a calendar, Notion and others in Claude or in ChatGPT. An agent that works
+on that subscription (section 15) uses those connectors by itself. Nothing is signed in to again in the app, and the
+app never sees those sign-ins: Claude Code and Codex hold them and make the calls.
+
+**What an account has.** Asked when the subscriptions are checked, and with "Check again" on the Connectors page.
+Only names and ids are kept, in memory.
+
+- Claude: `claude mcp list`, one server per line, `<name>: <address or command> - <state>`. The account's connectors
+  are the lines whose name starts with "claude.ai " and whose state says Connected. A server's key is its name as it
+  stands in a tool's name (`mcp__<key>__<tool>`): every character that is not a letter, a digit, `_` or `-` becomes `_`.
+- ChatGPT: Codex's app server, `app/list`, page by page. The account's connectors are the apps with
+  `isAccessible` true and `isEnabled` not false, without ChatGPT's own (ids that start with `connector_openai_`).
+  The key is the app's id.
+
+**Same connector.** Two names are the same connector when they are equal without "claude.ai ", without case, and
+without anything that is not a letter or a digit ("claude.ai Google Calendar" = "Google Calendar"). A connector of
+the app is looked up by its ready-made name first, then by the name the owner gave it.
+
+**Which way an agent reaches a connector it was given**, in this order:
+
+1. The owner connected it in the app itself (a key, a sign-in, a program, an address they typed, or a ready-made one
+   that needs no key): the app's own connection. This is how the owner chooses **another account**.
+2. The agent works on a subscription and that account has the connector: the account's.
+3. Otherwise the app's own, which then says that a sign-in is needed, as before.
+
+An agent with an API key has no account, so it always takes the app's own way. A connector is still given to each
+agent in the member editor; only the sign-in is automatic.
+
+**A connector that only an account has** (for example Microsoft 365) can be added from the Connectors page. Its
+address is `account:<name>`. It has no sign-in of its own, so there is only way 2; an agent that cannot take it gets
+the step `Connector "<name>" is not available`.
+
+**What may run.** Reading runs; a change waits for the owner's yes, as with every connector (section 14).
+
+- Claude: the run reads the owner's Claude settings (the account's connectors come only with them), with the
+  owner's hooks switched off. Every server the agent was not given is left out (`--disallowedTools`). Tools are looked
+  up when needed (`ToolSearch`). Before any other tool runs, Claude Code asks the app (`--permission-prompt-tool`):
+  a tool whose name reads and does not change runs; one the owner allowed "always" runs; any other waits for their
+  yes, and no answer in 10 minutes is a no. A tool of a server the agent was not given is refused. `Read` opens one
+  thing only: a connector's long answer that Claude Code saved under `<home>/.claude/projects/…/tool-results/`.
+- ChatGPT: only the given apps are switched on (`apps._default.enabled=false`, `apps.<id>.enabled=true`) with
+  `default_tools_approval_mode=writes`. Codex cannot stop to ask, so a tool that changes something is refused, and the
+  run's step says so: "Through your ChatGPT account an agent can only read from <name>…". To let such an agent make
+  changes, the owner connects the connector in the app (way 1).
+- A tool's name reads when it has a reading word (get, list, search, read, find, fetch, query, view, show, describe,
+  check, count, download, export, retrieve, status, suggest, lookup, whoami) and no changing word (create, update,
+  delete, send, write, add, remove, set, move, trash, share, reply, forward, label, apply, run, and the like).
+- With "Agents on a subscription may use the shell and edit files" on, Claude Code is not asked, as in section 15.
+
+**The run's steps.** Each call through the account is a step, read from what the program wrote: `Gmail: list_labels`;
+for a refused change on ChatGPT: `Not done: Gmail, gmail.create_draft`.
+
+**The Connectors page.** With a subscription signed in, a line says that agents use their account's connectors by
+themselves, with "Check again". A ready-made card whose connector an account has shows "In your Claude account"
+(or "your ChatGPT account", or both) with **Add**, which adds it without a sign-in, and **Use another account…**,
+which opens the app's own sign-in. Once added it shows "Through your Claude account". Connectors that only an account
+has are cards of their own, with Add.
+
+**TIA LahLah OPC** follows the same rules, with these differences of its own. It already had "From your Claude
+account" (its 4.11); the ChatGPT account and the automatic choice are new there.
+
+- Its Google Workspace connector (the app's own Google sign-in) stays way 1. Without that sign-in, the account's Gmail,
+  Google Calendar, Google Drive, Docs, Sheets and Contacts stand in for it. Each of them can also be added from the
+  account as a connector of its own, for an agent that should use the account's and not the app's.
+- A connector it read from Claude Code earlier (`mac://claude/<server>`) keeps working, also for a plugin's server or
+  one added in Claude Code by hand. For an agent on ChatGPT it is found by its name.
+- The owner's Claude Code hooks stay on in its runs: the company's guards are hooks. Its agents may read files as
+  before, so a saved answer needs no rule of its own.
+- A ready-made remote connector takes a key there, not a browser sign-in, so "Use another account…" opens the key field.
+- With "may use the shell and edit files" on, Codex keeps the owner's own settings; the given apps are switched on in
+  any case.
+
+Test vectors:
+
+- Claude's list with `claude.ai Gmail … ✔ Connected`, `claude.ai Slack … ! Needs authentication`,
+  `plugin:github:github … ✘ Failed`, `notes: npx … ✔ Connected` → the account has Gmail (key `claude_ai_Gmail`);
+  the servers to leave out for an agent given Gmail are `claude_ai_Slack`, `plugin_github_github`, `notes`.
+- Codex's apps: Gmail (accessible, enabled) → in; Google Calendar (enabled false) → out; ChatGPT Space
+  (`connector_openai_pages`) → out; Notion (not accessible) → out.
+- Gmail, not connected in the app: an agent on Claude → the Claude account's Gmail; an agent on OpenAI → the ChatGPT
+  account's Gmail; an agent with an API key → the app's own (needs a sign-in).
+- Gmail, signed in in the app: every agent → the app's own.
+- `account:Microsoft 365`, an account that has it only in Claude: agent on Claude → account; agent on OpenAI or with
+  an API key → not available.
+- Reads: `list_labels`, `search_threads`, `get_thread`, `list_drafts`. Wait for a yes: `create_draft`,
+  `send_message`, `delete_event`, `label_thread`, `get_and_delete`, `foo`.
+- Saved answer: `/Users/me/.claude/projects/-tmp-run/abc/tool-results/a.json` → may be read;
+  `/Users/me/.claude/settings.json`, `…/tool-results/../../.ssh/id_rsa`, `/etc/passwd` → refused.
+
+## 54. Each agent has its own tools, and its own account
+
+The CEO decides, agent by agent, which tools and skills it may use and which account it works with. A sales agent
+writes from the sales mailbox and a finance agent from the finance one, each with its own sign-in.
+
+**Choosing in the member editor.** Tools and Skills show everything there is to choose, not only what the company
+already added. An agent has the tools and skills that are switched on for it, and no others.
+
+- **Tools:** Planner and Board, then the company's connectors, then **Ready to add**: each ready-made connector the
+  company does not have yet, email first (Gmail, Resend, Microsoft Outlook), the others in their usual order. Switching
+  one on adds it to the company's connectors at once and gives it to this agent. A ready-made program comes with its
+  command, as on the Connectors page. Any other MCP server or program is still added on the Connectors page.
+- **Skills:** the company's skills, then **From the library**: each skill of the library the company does not have
+  yet. Switching one on adds it to the company's skills at once and gives it to this agent.
+
+**An account of its own.** A connector serves the whole company with one account: the one on the Connectors page, or
+the agent's AI account (section 52). An agent can have an account of its own for a connector instead.
+
+- `member.accounts`: for an agent, by connector id, the name of its account there as the CEO typed it: an email
+  address (`sales@kopi.example`) or any name, trimmed, 1 to 120 characters. Left out when empty. Only an agent has
+  it, only for a connector the agent has, and never for a connector of an AI account (`account:`). An entry goes
+  when the connector is taken from the agent or deleted.
+- The sign-in or key of that account is kept on the device, for this agent and this connector only, never in the
+  team file. It goes when the entry goes, and when the agent or the connector is deleted. Another device shows the
+  name and asks for the sign-in there. LahLah OPC keeps them in secure storage under the connector's id and then the
+  agent's: `connector:<connector id>:<member id>` (a key), `signin:<connector id>:<member id>` (a sign-in) and
+  `env:<connector id>:<member id>` (a program's settings).
+- The app does not check that a sign-in is the account that was typed, except where the service lets it: Google is
+  opened on that address (`login_hint`), and a Microsoft sign-in is kept only when the program says that this
+  address is signed in.
+
+**Which account an agent uses.** Before the order of section 52:
+
+- The agent has an account of its own for the connector: that account, and no other. When its sign-in or key is
+  not on this device the agent does not get the connector, and the run has the step
+  `Connector "<name>" needs a sign-in` with "Sign in as <account> for <agent>: open the agent, then Tools ▸ <name>."
+  It never uses the company's account or an AI account's in its place.
+- An agent without one: the order of section 52.
+- In one task every account has its own connection: two agents with accounts of their own never share one.
+- A change still waits for the CEO's yes. The question names the account: `Gmail (sales@kopi.example)`. An
+  "always" holds for the connector, whichever account.
+- System prompt, before the part about the CEO: `## Your accounts`, the line "These accounts are your own. Work
+  from them as yourself: send from this address, and never from a colleague's.", then one line for each:
+  `- <connector name>: <account>`. Only for connectors that are on. Left out when there is none.
+
+**In the member editor**, under a connector that is switched on: **Account**, with **The company's** and **Its own**.
+Its own has the field **Account**, an email address or a name, and what the connector takes:
+
+| The connector takes | Its own has |
+|---|---|
+| a sign-in in the browser | **Sign in**, and a key field where the connector also takes a key |
+| Google | **Sign in**, with the company's Google client. That client is made once, on the Connectors page |
+| a key | the key field |
+| a program that signs in by itself | **Sign in**, which shows the link and the code the program gave and opens the link, and **Check**, which says who is signed in |
+| any other program | its keys and settings as `NAME=value` lines; they go over the company's |
+
+- A new agent is saved first: "Save this agent first. Then sign in here."
+- A sign-in or key is kept as soon as it is made, and the account's name with it. A name that is only typed is saved
+  with the agent. Without a name there is nothing to sign in to: "Type the account's name first: an email address, or
+  any name."
+- The state stands beside it: "Signed in", "Key set", "Settings saved" or "Not signed in on this computer". Once
+  something is kept, **Test** connects with this account and lists its tools.
+- **The company's** takes the account away again when the agent is saved: the entry, and its sign-in or key on this
+  device. While the company has not connected the connector it says "Not connected yet. Connect it under Plugins ▸
+  Connectors, or choose Its own."
+- On the Connectors page a connector's card says how many agents work with their own account there: "1 agent with
+  its own account", "2 agents with their own account".
+
+**Three more ready-made connectors.**
+
+| Name | Address | Takes |
+|---|---|---|
+| Resend | `https://mcp.resend.com/mcp` | a sign-in in the browser, or an API key |
+| Microsoft Outlook | `mac://outlook` | the program `npx -y @softeria/ms-365-mcp-server@0.209.1 --preset outlook` |
+| Microsoft SharePoint | `mac://sharepoint` | the program `npx -y @softeria/ms-365-mcp-server@0.209.1 --org-mode --enabled-tools "sharepoint\|site\|login\|logout"` |
+
+- Resend sends email from a domain the company verified there. An agent's account of its own is its own API key,
+  or its own sign-in, and its name is the address it sends from (`Sales <sales@kopi.example>`).
+- The two Microsoft ones are one open-source program that runs on the computer and needs Node.js 20 or later.
+  Outlook is mail, calendar and contacts. SharePoint is sites, lists and pages, and needs a work or school account.
+  A personal Outlook.com account needs `MS365_MCP_TENANT_ID=consumers` under Keys and settings.
+- **A program that signs in by itself.** The app calls the program's tool `login` and reads the answer: when it is
+  JSON with `success` true, somebody is signed in already. Otherwise the link is the first address in it that starts
+  with `https://`, and the code is the word of 6 to 12 capital letters and digits after the word `code`. The tool
+  `verify-login` says who is signed in: JSON with `success` true and the name in `userData.userPrincipalName`, else
+  `userData.displayName`. `logout` signs out. Agents never get these tools, nor `list-accounts`, `select-account`
+  and `remove-account`.
+- **Sign in** opens the link and shows "Open <link> and type the code <code>. Then press Check." It stands on the
+  connector's card and in its editor for the company's account, and in the member editor for an agent's own.
+- Each connector and each account keeps its sign-in in a folder of its own in the app's data
+  (`MS365_MCP_TOKEN_CACHE_PATH`, `MS365_MCP_SELECTED_ACCOUNT_PATH`), so two agents never share one: LahLah OPC uses
+  `connector-accounts/<connector id>/company` and `connector-accounts/<connector id>/<member id>`. The token is the
+  program's, encrypted by the program in that folder. The app keeps only who is signed in. The app also sets
+  `MS365_MCP_USE_KEYTAR=0`: with the system keychain every copy of the program would share one sign-in. The program is never
+  told which account to expect (`MS365_MCP_EXPECTED_USERNAME`): it would refuse to start before the first sign-in.
+- **Check** keeps the sign-in when somebody is signed in, and says "Signed in as <who>." With nobody: "Nobody is
+  signed in yet. Open the link, type the code there, then press Check again." For an account of its own whose name
+  is an email address it must be that address, whatever the case of its letters; otherwise it says "Signed in as
+  <who>, but this account is <account>. Sign in again as <account>, or change the account's name.", signs the
+  program out and keeps nothing.
+- **Sign out** signs the program out and removes that folder.
+- Until somebody is signed in, an agent does not get the connector: `Connector "Microsoft Outlook" needs a sign-in`,
+  and the connector's card says Finish, not Connected.
+
+### Test vectors
+
+- An agent with the connectors `c1` (Gmail) and `c2` (`account:Microsoft 365`), and accounts
+  `{"c1": "  sales@kopi.example ", "c2": "x", "c9": "y", "c1b": 5}` → `{"c1": "sales@kopi.example"}`. A name of 130
+  characters is cut to 120. The same on a person → no accounts. `{"c1": "  "}` → no accounts, and the field is left out.
+- Taking `c1` from the agent, or deleting the connector `c1`, leaves the agent without accounts.
+- Ming has the account `sales@kopi.example` for Gmail. The key is on the device → its own account. Not on the device,
+  while the company is signed in to Gmail and Ming works on a Claude subscription whose account has Gmail → the step
+  `Connector "Gmail" needs a sign-in`, and no Gmail tool.
+- Ming and Hui each have an account of their own for Gmail and work on one task: two connections. Two agents
+  without one: one connection.
+- The question for Ming's `create_draft`: connector `Gmail (sales@kopi.example)`.
+- Ming's prompt has `## Your accounts`, the line above, and `- Gmail: sales@kopi.example`. With Gmail switched off
+  for Ming, or without accounts, it has no such part.
+- `{"error":"device_code_required","message":"To sign in, use a web browser to open the page https://login.microsoft.com/device and enter the code C3DMCHRKJ to authenticate."}`
+  → link `https://login.microsoft.com/device`, code `C3DMCHRKJ`.
+- `{"success":true,"message":"Login successful","userData":{"displayName":"Sales","userPrincipalName":"sales@kopi.example"}}`
+  → signed in as `sales@kopi.example`. `{"success":false,"message":"Login failed: No valid token found"}` → not signed in.
+- Checked for the account `Sales@Kopi.example`: kept. For `finance@kopi.example`: not kept, with the sentence above.
+  For the account `Sales desk` (no address): kept.
+- A company with Notion only: Ready to add starts with Gmail, Resend, Microsoft Outlook, then Google Calendar.
+- "Go to https://example.com/x. and type the code AB12CD." → link `https://example.com/x`, code `AB12CD`.
+- `Sales <sales@kopi.example>` → the address `sales@kopi.example`; Google is opened with `login_hint=sales@kopi.example`.
+- A key for Ming's own Resend account is refused while Ming has no account there, kept once the name is saved, and
+  gone when Resend is taken from Ming or Ming is terminated. The company's key stays.
+
+**TIA LahLah OPC.** A remote connector takes a key, not a sign-in in the browser, also for an account of an agent's
+own. Gmail is part of Google Workspace (`mac://google`): an agent's own Google sign-in uses the company's Google
+client and is kept for the address it was made for, so a changed name asks for a new sign-in. GitHub, Company
+systems and a connector of Claude Code have no account of an agent's own. Ready to add starts with Resend and
+Microsoft Outlook. From the library is on the Mac only. It keeps a program's folders under
+`Application Support/Planner/Accounts/`.
+
+## 56. Rules for the memory, and an allow list of tools and skills with switches
+
+The CEO decides how long the company remembers, what is kept for good, and what each agent may use.
+
+**Who has which memory** (section 20, unchanged). The company's memory is shared: every agent reads it before every
+task. A project's and a team's is shared by those who work there. Each agent also has its own, and the CEO can open,
+change and clear every one of them on the Company Memory page.
+
+### How long an entry is kept
+
+- `memoryRules`, at the top of the team file: `{ "months": 6, "text": "…" }`. `months` is how long facts,
+  preferences and commitments are kept: a whole number from 1 to 120, or `0` for never deleting by age. Left out it is
+  **6**. Any other value counts as left out. `text` is the CEO's own rules for the memory, trimmed, up to 1000
+  characters, left out when empty. The whole field is left out when both are.
+- `member.memoryRules`, on an agent only: the same two, for that agent's own memory. Without `months` the company's time
+  holds.
+- The company's time holds for the handbook, every project and every team.
+- An entry's time ends the given number of calendar months after its `at`, in UTC, at the same time of day. A day the
+  month does not have becomes that month's last day. An entry whose time has ended is deleted.
+- **Never deleted by age:** an instruction, a kept entry, and an entry whose date cannot be read.
+- Saving the same text again gives the entry a new `at`, so its time starts again. Changing or moving it does not.
+- The app looks when it starts, once an hour while it is open, and when the CEO changes the time. A deleted entry is
+  gone on every device.
+
+### Kept entries
+
+- `keep: true` on an entry, left out otherwise. Only the CEO sets it and takes it away, on any entry of any level.
+- A kept entry is not deleted by age and not dropped to make room. An agent cannot forget it or put another in its
+  place (`forget`, `replaces`), not even in a task of the CEO's. The answer is: "The CEO keeps that entry. Say in your
+  answer what should change." When an agent saves the same text again, the entry stays kept.
+- The CEO can still change its words and move it. It is deleted only after Keep is switched off: "This entry is kept.
+  Switch Keep off first." Clear all memory leaves the kept entries.
+- A memory has at most **40** kept notes; a kept instruction counts with the instructions. The 41st is refused: "There
+  is room for 40 kept entries, and it is full."
+
+### What an agent is told
+
+At the end of `## Using your memory`:
+
+- When both times are the same: "- Facts, preferences and commitments are deleted 6 months after they were saved, unless
+  the CEO keeps them. Save one again when it is still true." With 1 it says "1 month". With 0: "- Nothing is deleted
+  because of its age."
+- When the agent has its own time: "- Your own facts, preferences and commitments are deleted 3 months after they were saved, unless
+  the CEO keeps them. Those of a project, a team and the company are deleted after 6 months. Save one again when it is
+  still true." Where one of the two is 0, its sentence ends "are not deleted because of their age."
+- "- An entry marked kept stays as it is. Do not replace or forget it."
+- With a `text` of the company: "### The CEO's rules for the memory" and the text. With one of the agent: "### The
+  CEO's rules for your own memory" and the text. The agent's own win over the company's: the line "These win over the
+  rules above." stands before them when both are there.
+- `memory_read` names a kept entry: `- 2026-12-31, fact, kept: …`.
+
+### The Company Memory page
+
+- Both apps show it the same way: the sections Company, Projects, Teams and Agents, each with its number of entries.
+  A project, a team and an agent is one row with its number of entries, and opens in place to its entries. An entry
+  is a plain row: the text, then "Why: …", then who saved it and when ("You · 28 Dec 2026", "Saved by Ming · 28 Dec
+  2026"). The newest 6 of a part are shown, then "Show all 13".
+- On every entry a **Keep** button. A kept entry says "Kept" and cannot be deleted. An entry with 30 days or less left
+  says "Goes on 12 Jan 2027".
+- **Memory rules**, above the levels: "Delete old entries after" with Never, 1 month, 3 months, 6 months, 12 months and
+  24 months (another number in the file is shown too), the text box "Your own rules for the memory", and what always
+  holds: instructions and kept entries stay, and an agent cannot change a kept entry. It says how many entries go in the
+  next 30 days, over all levels.
+- In an agent's memory, on this page and in its editor: **Rules for this memory**, with the same choices and "The
+  company's rule (6 months)", and the text box "Rules for this agent's memory".
+- A shorter time that deletes entries at once asks first: "3 entries are older than 1 month. They are deleted now, and
+  this cannot be undone." Without a yes nothing changes.
+
+### An allow list with switches
+
+The member editor of an agent has one list of tools and one of skills: its **allow list**. The CEO puts on it what the
+agent may have, and each entry has a switch.
+
+- On the list and switched on: `connectorIds`, `builtinTools` and `skillIds`, as before. On the list and switched off:
+  the same three names in `member.switchedOff`. Each is left out when empty, and so is the field. An id in both is on.
+  So an app from before this section gives an agent exactly what is switched on.
+- An agent gets only what is on the list **and** switched on. Something switched off is not offered to it and not named
+  in its prompt, and it keeps its place and the agent's own account there (section 54) for when it is switched on
+  again. Taken off the list, its account goes too.
+- A connector or a skill that is deleted from the company leaves both. Only an agent has `switchedOff`.
+- **Tools** shows the allow list: each tool with its switch, **Remove**, and under a connector that is on its Account.
+  Below it **Add to the list**: Planner and Board, the company's connectors that are not on it, then Ready to add
+  (section 54). What is added is switched on.
+- **Skills** is the same with the company's skills and From the library. A skill the agent learnt itself is on its
+  list too, with its switch.
+- With nothing on the list: "No tools on the list. This agent can only use its memory and hand work over." and "No skills on
+  the list."
+- A switch is for a whole connector, not for one of its tools. A change still waits for the CEO's yes (section 7).
+
+### Test vectors
+
+- Without `memoryRules` the time is 6 months. `{"months": 0}` → never. `{"months": 7}` → 7. `{"months": -1}`,
+  `{"months": 2.5}`, `{"months": 121}`, `{"months": "3"}` → 6, and the field is left out. `{"text": "  "}` → left out.
+- Saved `2026-06-30T10:00:00Z`, 6 months: gone at `2026-12-30T10:00:00Z`, there one second before. Saved
+  `2026-08-31T10:00:00Z`, 6 months: gone at `2027-02-28T10:00:00Z`.
+- At `2026-12-31T00:00:00Z` with 6 months, a memory with an instruction, a fact, a kept fact and a preference of
+  `2026-01-01`, a fact of `2026-12-01` and a fact with the date `soon`: the first fact and the preference go, four stay.
+- The company has 6 months, an agent 1 and another 0. A fact of `2026-11-01` in the handbook, a project, a team and both
+  agents, at `2026-12-31`: only the first agent's goes.
+- 100 entries of which the oldest is a kept fact: the 101st drops the oldest entry that is neither kept nor an
+  instruction.
+- `forget` and `remember` with `replaces` on a kept entry change nothing and answer with the sentence above. `remember`
+  with the text of a kept entry leaves one entry, kept, with the new date.
+- The 41st kept note is refused. Clear all memory with 2 kept of 5 leaves 2.
+- `connectorIds: ["c1"]`, `switchedOff: {"connectorIds": ["c1", "c2", "c2"], "skillIds": []}` →
+  `switchedOff: {"connectorIds": ["c2"]}`. On a person: left out.
+- An agent with the account `sales@kopi.example` for `c1`: with `c1` switched off the account stays and the prompt has
+  no `## Your accounts`. With `c1` in neither list the account goes.
+- Deleting the connector `c2` or a skill takes it from `switchedOff`.
+
 ## 57. Files and folders in the chat
 
 The CEO attaches files and folders to the chat (section 38), and the agent reads them and saves its results in the
@@ -2708,14 +3046,10 @@ Save and Cancel are for the whole editor, whichever tab is open.
   `Key saved` or `No key`. They are changed in Settings.
 
 ### My capabilities
-- **Connected tools** are the built-in tools and the connectors of the agent (the Tools of section 15), and **Skills** its
-  skills. Each has a switch: on, this agent can use it. A switch changes this agent only.
-- **Add tool…** is at the end of Connected tools. Its menu lists the cards of Ready to connect (section 63) that are not connected
-  and that this app can connect in a dialog (the ways `key` and `none`), under their group headings in the order of section 63, and
-  last **Your own…**. A choice opens the connector dialog with the name and the address filled in. When the connector is saved it
-  is in the list with its switch on for this agent, and it is a connector of the company like any other: the other agents have
-  it switched off. Closing the dialog without saving adds nothing.
-- Under the list: "Add tool… connects a service and switches it on for this agent. The other ways to connect are in Plugins ▸ Connectors."
+- **Connected tools** is the allow list of the agent (section 56): the tools on its list, each with a switch. On, this agent can
+  use it. A switch changes this agent only. **Add to the list** under it adds a tool: a built-in one, a connector of the company,
+  or one that is ready to add (section 54). **Skills** is the agent's skills, in the same way.
+- Under a connector that is on: the company's account, or one of the agent's own (section 54).
 
 ### My channels
 - One row for each chat service (Telegram, WhatsApp and those of section 28) with `Connected` or `Not connected` for this
@@ -2734,8 +3068,6 @@ Save and Cancel are for the whole editor, whichever tab is open.
   `Be brief. Give the answer first, and leave out what was not asked. This changes your wording only: the facts, the figures and what a task asks you to write stay exact.`
 - `style: "pirate"` is written back as `pirate` and adds nothing to the prompt.
 - `voice: "gpt-live"` is written back; a member without a voice is written without `voice`.
-- Add tool… with nothing connected starts Communication: Resend, LahLah Post; Productivity: Linear. With the address of Resend
-  connected, Communication is LahLah Post only. A card of the ways `browser` and `app` is never in the menu.
 - Tokens are shown as `0`, `999`, `1.2k` (1 234), `15k` (15 499), `1.2M` (1 234 567) and `12M` (12 300 000).
 - Runs of agent A on 30 Dec (100 in, 50 out) and on 31 Dec (10 in, 5 out), and of agent B on 31 Dec (1 000 in, 0 out), seen
   on 31 Dec: the last two bars of `All agents` are 150 and 1 015; of A, 150 and 15. The pie is B 1 000, then A 165.
@@ -2764,7 +3096,7 @@ with its heading, in this order. A group without a card is left out.
 | Group | Its cards, in this order |
 |---|---|
 | `Google` | The app's own Google cards (Google Workspace; or Gmail, Google Calendar, Google Drive) |
-| `Microsoft` | Microsoft 365 |
+| `Microsoft` | Microsoft 365, Microsoft Outlook, Microsoft SharePoint |
 | `Communication` | Resend, LahLah Post, LahLah Voice |
 | `Productivity` | Linear, Jira, ClickUp, Asana, Todoist |
 | `Documents and files` | Notion, Airtable, Confluence, Box, Dropbox, PandaDoc |
@@ -2774,12 +3106,12 @@ with its heading, in this order. A group without a card is left out.
 | `Developer and data` | GitHub, Neon, Supabase |
 | `Other` | Every other card of the app, then the cards that add something of the owner's own (a program, an address, from a Claude account) |
 
-A card the app already had keeps its words, its address and its way to connect. The new cards:
+A card the app already had keeps its words, its address and its way to connect: Resend, Microsoft Outlook and Microsoft SharePoint
+are the cards of section 54. The new cards:
 
 | Card | Way | Address | What the card says |
 |---|---|---|---|
 | Microsoft 365 | `browser` | `https://workiq.svc.cloud.microsoft/mcp` | Outlook mail and calendar, Teams and SharePoint. Your Microsoft 365 administrator must allow it first. |
-| Resend | `key` | `https://mcp.resend.com/mcp` | Sends email from your own domain, and reads what came back. Needs a Resend API key. |
 | Jira | `browser` | `https://mcp.atlassian.com/v2/mcp` | Finds, creates and updates your Jira issues. |
 | ClickUp | `browser` | `https://mcp.clickup.com/mcp` | Works with your ClickUp tasks, lists and docs. |
 | Asana | `browser` | `https://mcp.asana.com/v2/mcp` | Works with your Asana tasks and projects. Asana must know the app first: an app registered in its developer console. |
@@ -2816,5 +3148,5 @@ A card the app already had keeps its words, its address and its way to connect. 
 ### Test vectors
 - The groups in order: Google, Microsoft, Communication, Productivity, Documents and files, Design, Payments, Research and web, Developer and data, Other.
 - Productivity is Linear, Jira, ClickUp, Asana, Todoist. Design is Canva, Higgsfield, LahLah Drama, LahLah Video. Payments is Stripe, Shopify, Plaid.
-- Resend → Communication, `key`. Confluence → Documents and files, the address of Jira. LahLah Voice → `app`, no address. A name the table does not have → Other.
+- Resend → Communication. Microsoft Outlook → Microsoft. Confluence → Documents and files, the address of Jira. LahLah Voice → `app`, no address. A name the table does not have → Other.
 - No card twice in one app, and every address of the new cards starts with `https://`.

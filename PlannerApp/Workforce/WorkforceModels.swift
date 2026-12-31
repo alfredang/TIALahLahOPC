@@ -258,6 +258,8 @@ struct WFMemoryNote: Hashable, Sendable {
     var why = ""
     /// The agent that saved it, by name; empty when the owner wrote it.
     var by = ""
+    /// The CEO keeps it: not deleted by age, not dropped to make room, and no agent can change it (spec section 56).
+    var keep = false
     var extra: [String: JSONValue] = [:]
 
     init(at: Date = Date(), text: String, kind: Kind = .note, why: String = "", by: String = "", section: String = "") {
@@ -274,19 +276,27 @@ struct WFMemoryNote: Hashable, Sendable {
 
     init(json: JSONValue) {
         var reader = JSONReader(json)
-        at = reader.date("at") ?? Date(timeIntervalSince1970: 0)
+        let date = reader.take("at")
+        at = WFTime.date(date.stringValue) ?? Date(timeIntervalSince1970: 0)
         text = reader.string("text")
         kind = Kind(rawValue: reader.string("kind")) ?? .note
         why = reader.string("why")
         by = reader.string("by")
         section = reader.string("section")
+        keep = reader.bool("keep", false)
         extra = reader.rest
+        // A date that cannot be read is written back as it was.
+        if isUndated, let text = date.stringValue, !text.isEmpty { extra["at"] = .string(text) }
     }
+
+    /// Its date could not be read, so nobody knows how old it is.
+    var isUndated: Bool { at.timeIntervalSince1970 == 0 }
 
     var json: JSONValue {
         var object = extra
-        object["at"] = .string(WFTime.string(at))
+        if !isUndated || object["at"] == nil { object["at"] = .string(WFTime.string(at)) }
         object["text"] = .string(text)
+        if keep { object["keep"] = .bool(true) }
         if !why.isEmpty { object["why"] = .string(why) }
         if !by.isEmpty { object["by"] = .string(by) }
         if kind != .note { object["kind"] = .string(kind.rawValue) }
@@ -537,8 +547,15 @@ struct WFMember: Hashable, Sendable, Identifiable {
     /// The group this member is shown in. Left out of the file when there is none.
     var groupId: String?
     var connectorIds: [String] = []
+    /// The agent's own account for a connector, by connector id: the name as the CEO typed it (spec section 54).
+    /// The sign-in or key is on the device, never here. Left out of the file when empty.
+    var accounts: [String: String] = [:]
     var builtinTools = WFMember.builtinToolNames
     var skillIds: [String] = []
+    /// What is on its allow list and switched off (spec section 56). What is on is in the three lists above.
+    var switchedOff = WFSwitchedOff()
+    /// An agent's own rules for its memory. Left out of the file when empty.
+    var memoryRules = WFMemoryRules()
     /// Reviews its finished work and improves its memory and skills. Only written when switched off.
     var learns = true
     var schedules: [WFSchedule] = []
@@ -577,6 +594,10 @@ struct WFMember: Hashable, Sendable, Identifiable {
         connectorIds = reader.strings("connectorIds")
         builtinTools = reader.strings("builtinTools")
         skillIds = reader.strings("skillIds")
+        switchedOff = WFSwitchedOff(json: reader.take("switchedOff"))
+        let rules = WFMemoryRules(json: reader.take("memoryRules"))
+        if kind == .agent { memoryRules = rules }
+        let accountsRead = WFOwnAccounts.read(reader.take("accounts"))
         learns = reader.bool("learns", true)
         schedules = reader.array("schedules").map(WFSchedule.init(json:))
         webhooks = reader.array("webhooks").map(WFWebhook.init(json:))
@@ -585,6 +606,8 @@ struct WFMember: Hashable, Sendable, Identifiable {
         onboardingNote = reader.string("onboardingNote")
         updatedAt = reader.date("updatedAt") ?? Date(timeIntervalSince1970: 0)
         extra = reader.rest
+        switchedOff = switchedOff.tidied(for: self)
+        accounts = WFOwnAccounts.kept(accountsRead, isAgent: isAgent, connectorIds: allowed(.connectors))
     }
 
     var json: JSONValue {
@@ -608,8 +631,13 @@ struct WFMember: Hashable, Sendable, Identifiable {
         object["runner"] = .string(runner)
         if let groupId { object["groupId"] = .string(groupId) }
         object["connectorIds"] = .strings(connectorIds)
+        let own = WFOwnAccounts.kept(accounts, isAgent: isAgent, connectorIds: allowed(.connectors))
+        if !own.isEmpty { object["accounts"] = .object(own.mapValues(JSONValue.string)) }
         object["builtinTools"] = .strings(builtinTools)
         object["skillIds"] = .strings(skillIds)
+        let off = switchedOff.tidied(for: self)
+        if !off.isEmpty { object["switchedOff"] = off.json }
+        if isAgent, !memoryRules.isEmpty { object["memoryRules"] = memoryRules.json }
         if !learns { object["learns"] = .bool(false) }
         object["schedules"] = .array(schedules.map(\.json))
         object["webhooks"] = .array(webhooks.map(\.json))
@@ -633,25 +661,60 @@ struct WFMember: Hashable, Sendable, Identifiable {
         if same?.kind == .instruction { return true }
         if kind == .instruction, instructions.count >= WFMember.instructionLimit { return false }
         memory.removeAll { $0 == same }
-        memory.append(WFMemoryNote(at: date, text: note, kind: kind, why: WFMemoryNote.clean(why), by: by, section: section))
+        var saved = WFMemoryNote(at: date, text: note, kind: kind, why: WFMemoryNote.clean(why), by: by, section: section)
+        // Saved again, a kept entry stays kept, with its time started again (spec section 56).
+        saved.keep = same?.keep ?? false
+        memory.append(saved)
         memory = WFMember.trimmed(memory)
         return true
     }
 
-    /// Moves an entry to another part where it is. False when it is gone, or there is no room for another instruction.
-    mutating func moveMemory(_ note: WFMemoryNote, to part: WFMemoryNote.Part) -> Bool {
+    /// The kept notes, which have a limit of their own. A kept instruction counts with the instructions.
+    private var hasRoomToKeep: Bool { memory.filter { $0.keep && $0.kind == .note }.count < WFMemoryRules.keptLimit }
+
+    /// Keeps an entry for good, or no longer. False when it is gone, or 40 notes are kept already.
+    @discardableResult
+    mutating func keepMemory(_ note: WFMemoryNote, _ on: Bool) -> Bool {
         guard let index = memory.firstIndex(of: note) else { return false }
-        if part == .instruction, note.kind != .instruction, instructions.count >= WFMember.instructionLimit { return false }
+        if on, !note.keep, note.kind == .note, !hasRoomToKeep { return false }
+        memory[index].keep = on
+        return true
+    }
+
+    /// Changes the words of an entry where it is; it keeps its date and stays kept. False when it is gone, or the text is empty or already there.
+    @discardableResult
+    mutating func rewordMemory(_ note: WFMemoryNote, _ text: String, why: String) -> Bool {
+        let words = WFMemoryNote.clean(text)
+        guard !words.isEmpty, let index = memory.firstIndex(of: note),
+              !memory.indices.contains(where: { $0 != index && memory[$0].text.lowercased() == words.lowercased() }) else { return false }
+        (memory[index].text, memory[index].why) = (words, WFMemoryNote.clean(why))
+        return true
+    }
+
+    /// Takes everything out of the memory but the kept entries.
+    mutating func clearMemory() { memory.removeAll { !$0.keep } }
+
+    /// Why an entry cannot move to that part, or nil when it can.
+    func moveProblem(_ note: WFMemoryNote, to part: WFMemoryNote.Part) -> String? {
+        if part == .instruction, note.kind != .instruction, instructions.count >= WFMember.instructionLimit {
+            return "There is room for \(WFMember.instructionLimit) instructions, and it is full. Delete one first."
+        }
+        return part != .instruction && note.kind == .instruction && note.keep && !hasRoomToKeep ? WFMemoryRules.keptFull : nil
+    }
+
+    /// Moves an entry to another part where it is. False when it is gone, or there is no room for it there.
+    mutating func moveMemory(_ note: WFMemoryNote, to part: WFMemoryNote.Part) -> Bool {
+        guard let index = memory.firstIndex(of: note), moveProblem(note, to: part) == nil else { return false }
         memory[index].kind = part.kind
         memory[index].section = part.section
         return true
     }
 
-    /// At most 100 entries: the oldest notes go first, instructions stay.
+    /// At most 100 entries: the oldest notes go first, instructions and kept entries stay.
     private static func trimmed(_ memory: [WFMemoryNote]) -> [WFMemoryNote] {
         var over = memory.count - memoryLimit
         return memory.filter { note in
-            guard over > 0, note.kind == .note else { return true }
+            guard over > 0, note.kind == .note, !note.keep else { return true }
             over -= 1
             return false
         }
@@ -671,9 +734,14 @@ struct WFMember: Hashable, Sendable, Identifiable {
     static func mergedMemory(stored: [WFMemoryNote], opened: [WFMemoryNote], edited: [WFMemoryNote]) -> [WFMemoryNote] {
         guard edited != opened else { return stored }
         let removed = opened.filter { !edited.contains($0) }
-        let added = edited.filter { !opened.contains($0) }
-        let merged = stored.filter { !removed.contains($0) } + added
-        return trimmed(merged)
+        var added = edited.filter { !opened.contains($0) }
+        // An entry that was moved or kept stays where it was in the list.
+        let merged = stored.compactMap { note -> WFMemoryNote? in
+            guard removed.contains(note) else { return note }
+            guard let index = added.firstIndex(where: { $0.text == note.text && $0.at == note.at }) else { return nil }
+            return added.remove(at: index)
+        }
+        return trimmed(merged + added)
     }
 
     /// This member on another provider and model, with the effort back at the model's own default.
@@ -770,7 +838,7 @@ struct WFConnector: Hashable, Sendable, Identifiable {
     static let localScheme = "mac://"
     var isLocal: Bool { url.hasPrefix(WFConnector.localScheme) }
     /// What to show as its address.
-    var place: String { isClaude ? "From your Claude account" : isLocal ? "Runs on the Mac" : url }
+    var place: String { isClaude ? "From your Claude account" : url.hasPrefix("account:") ? "From your Claude or ChatGPT account" : isLocal ? "Runs on the Mac" : url }
     /// A connector of the owner's Claude account (`mac://claude/<server>`): only an agent on the Claude plan, on the Mac, can use it.
     static let claudeScheme = "mac://claude/"
     var isClaude: Bool { url.hasPrefix(WFConnector.claudeScheme) }
@@ -1286,6 +1354,8 @@ struct WorkforceDoc: Hashable, Sendable {
     var ontology: [WFKnowledge] = []
     /// What each team knows, by team id. Left out when empty.
     var teamMemory: [String: [WFMemoryNote]] = [:]
+    /// How long entries are kept, and the CEO's own rules (spec section 56). Left out when empty.
+    var memoryRules = WFMemoryRules()
     var members: [WFMember] = []
     var connectors: [WFConnector] = []
     var skills: [WFSkill] = []
@@ -1326,8 +1396,10 @@ struct WorkforceDoc: Hashable, Sendable {
             let notes = (entries.arrayValue ?? []).map(WFMemoryNote.init(json:))
             if !notes.isEmpty { teamMemory[id] = notes }
         }
+        memoryRules = WFMemoryRules(json: reader.take("memoryRules"))
         members = reader.array("members").map(WFMember.init(json:))
         connectors = reader.array("connectors").map(WFConnector.init(json:))
+        tidyAccounts()
         skills = reader.array("skills").map(WFSkill.init(json:))
         cards = reader.array("cards").map(WFCard.init(json:))
         extra = reader.rest
@@ -1366,6 +1438,7 @@ struct WorkforceDoc: Hashable, Sendable {
         if !goalLoops.isEmpty { object["goalLoops"] = .array(goalLoops.map(\.json)) }
         if !ontology.isEmpty { object["ontology"] = .array(ontology.map(\.json)) }
         if !teamMemory.isEmpty { object["teamMemory"] = .object(teamMemory.mapValues { .array($0.map(\.json)) }) }
+        if !memoryRules.isEmpty { object["memoryRules"] = memoryRules.json }
         object["members"] = .array(members.map(\.json))
         object["connectors"] = .array(connectors.map(\.json))
         object["skills"] = .array(skills.map(\.json))
@@ -1544,6 +1617,22 @@ struct WorkforceDoc: Hashable, Sendable {
             members[index].schedules.removeAll { $0.id == id }
             members[index].updatedAt = now
         }
+    }
+
+    /// Keeps only the accounts an agent may have (spec section 54): for a connector on its allow list, and never for a
+    /// connector of an AI account.
+    mutating func tidyAccounts() {
+        for index in members.indices where !members[index].switchedOff.isEmpty { members[index].switchedOff = members[index].switchedOff.tidied(for: members[index]) }
+        for index in members.indices where !members[index].accounts.isEmpty {
+            var kept = WFOwnAccounts.kept(members[index].accounts, isAgent: members[index].isAgent, connectorIds: members[index].allowed(.connectors))
+            for id in Array(kept.keys) where connectors.first(where: { $0.id == id })?.isAccountOnly == true { kept[id] = nil }
+            if kept != members[index].accounts { members[index].accounts = kept }
+        }
+    }
+
+    /// Every account of an agent's own, as `<member id>|<connector id>`.
+    var ownAccountKeys: Set<String> {
+        Set(members.flatMap { member in member.accounts.keys.map { "\(member.id)|\($0)" } })
     }
 
     /// Removes a member: its reports move up to its manager and its cards lose their assignee.

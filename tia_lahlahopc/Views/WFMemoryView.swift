@@ -9,62 +9,102 @@ extension Notification.Name {
     static let llOpenPage = Notification.Name("ll.openPage")
 }
 
-/// The entries of one keeper (a member, `team:<id>` or `project:<id>`), in four parts: add one, move it, delete it.
+/// The entries of one keeper (a member, `team:<id>` or `project:<id>`), in four parts: add one, keep it, change it, move it, delete it.
 struct WFMemoryList: View {
     @Environment(Workforce.self) private var workforce
     var keeper: String
-    @State private var part = WFMemoryNote.Part.instruction
+    /// `-debugMemoryPart fact` opens that part (pictures: a sent click cannot press the tabs).
+    @State private var part = UserDefaults.standard.string(forKey: "debugMemoryPart").flatMap(WFMemoryNote.Part.init) ?? .instruction
     @State private var newNote = ""
     @State private var showsAll = false
-    @State private var full = false
+    /// Why the last press did nothing.
+    @State private var problem = ""
+    @State private var editing: WFMemoryNote?
+    @State private var newText = ""
+    @State private var newWhy = ""
+    @State private var clearing = false
 
     var body: some View {
         let memory = workforce.store.doc.memory(of: keeper)
+        let months = workforce.store.doc.memoryMonths(of: keeper)
         let notes = Array(memory.filter { $0.part == part }.reversed())
         WFMemoryTabs(part: $part, memory: memory)
-            .onChange(of: part) { showsAll = false; full = false }
+            .onChange(of: part) { showsAll = false; problem = ""; editing = nil }
         HStack {
             TextField("New entry", text: $newNote, prompt: Text(part.example)).labelsHidden().onSubmit(add)
             Button("Add", action: add).disabled(WFMemoryNote.clean(newNote).isEmpty)
         }
-        if full { Text("There is room for \(WFMember.instructionLimit) instructions, and it is full. Delete one first.").font(.ll(.footnote)).foregroundStyle(LL.danger) }
-        ForEach(showsAll ? notes : Array(notes.prefix(6)), id: \.self) { row($0) }
+        if !problem.isEmpty { Text(problem).font(.ll(.footnote)).foregroundStyle(LL.danger) }
+        ForEach(showsAll ? notes : Array(notes.prefix(6)), id: \.self) { note in
+            if editing == note { editor(note) } else { row(note, months) }
+        }
         if notes.count > 6 { Button(showsAll ? "Show fewer" : "Show all \(notes.count)") { showsAll.toggle() } }
+        let kept = memory.filter(\.keep).count
+        if memory.count > kept {
+            Button(kept == 0 ? "Clear all memory" : "Clear all memory but the kept") { clearing = true }
+                .confirmationDialog("Clear this memory?", isPresented: $clearing, titleVisibility: .visible) {
+                    Button("Delete \(WFMemoryRulesFields.entries(memory.count - kept))", role: .destructive) { workforce.store.clearMemory(of: keeper) }
+                } message: { Text((kept == 0 ? "" : "The kept entries stay. ") + "This cannot be undone.") }
+                .accessibilityIdentifier("workforce.memory.clear")
+        }
     }
 
-    private func row(_ note: WFMemoryNote) -> some View {
+    private func editor(_ note: WFMemoryNote) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            TextField("Entry", text: $newText, axis: .vertical).labelsHidden().lineLimit(1...4)
+            TextField("Why", text: $newWhy, prompt: Text("Why (optional)"), axis: .vertical).labelsHidden().lineLimit(1...3)
+            HStack {
+                Button("Save entry") {
+                    if workforce.store.reword(note, newText, why: newWhy, memberId: keeper) { (editing, problem) = (nil, "") } else { problem = "Another entry says the same." }
+                }
+                .llButton(prominent: true).disabled(WFMemoryNote.clean(newText).isEmpty)
+                Button("Cancel") { (editing, problem) = (nil, "") }
+            }
+        }
+    }
+
+    private func row(_ note: WFMemoryNote, _ months: Int) -> some View {
         HStack(alignment: .top) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(note.text).fixedSize(horizontal: false, vertical: true)
                 if !note.why.isEmpty { Text("Why: \(note.why)").font(.ll(.footnote)).foregroundStyle(LL.muted).fixedSize(horizontal: false, vertical: true) }
-                Text("\(note.by.isEmpty ? "You" : "Saved by \(note.by)") · \(note.at.formatted(date: .abbreviated, time: .omitted))").font(.ll(.caption)).foregroundStyle(LL.faint)
+                WFMemoryFrom(note: note, months: months)
             }
             Spacer(minLength: 8)
+            WFKeepButton(note: note) { problem = workforce.store.keep(note, !note.keep, memberId: keeper) ? "" : WFMemoryRules.keptFull }
             Menu {
+                Button("Edit…") { (editing, newText, newWhy, problem) = (note, note.text, note.why, "") }
+                Divider()
                 ForEach(WFMemoryNote.Part.allCases.filter { $0 != note.part }, id: \.self) { other in
-                    Button("To \(other.title)") { full = !workforce.store.move(note, to: other, memberId: keeper) }
+                    Button("To \(other.title)") {
+                        var holder = WFMember()
+                        holder.memory = workforce.store.doc.memory(of: keeper)
+                        problem = holder.moveProblem(note, to: other) ?? ""
+                        if problem.isEmpty { workforce.store.move(note, to: other, memberId: keeper) }
+                    }
                 }
             } label: {
                 // The same height as Delete beside it.
-                Text("Move").font(.ll(size: 12, weight: .medium)).foregroundStyle(LL.ink)
+                Text("Change").font(.ll(size: 12, weight: .medium)).foregroundStyle(LL.ink)
                     .padding(.horizontal, 9).frame(minHeight: 27)
                     .background(LL.card, in: RoundedRectangle(cornerRadius: 8))
                     .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(LL.hairlineStrong))
             }
             .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
-            .accessibilityLabel("Move this entry")
+            .accessibilityLabel("Change or move this entry")
             LLDeleteButton(label: "Delete this entry") { workforce.store.forget(note, memberId: keeper) }
+                .disabled(note.keep).opacity(note.keep ? 0.4 : 1).help(note.keep ? WFMemoryRules.stillKept : "")
         }
     }
 
     private func add() {
         let saved = workforce.store.remember(newNote, kind: part.kind, section: part.section, memberId: keeper)
         if saved { newNote = "" }
-        full = !saved && part == .instruction && !WFMemoryNote.clean(newNote).isEmpty
+        problem = !saved && part == .instruction && !WFMemoryNote.clean(newNote).isEmpty ? "There is room for \(WFMember.instructionLimit) instructions, and it is full. Delete one first." : ""
     }
 }
 
-/// Company ▸ Memory: the four levels on one page.
+/// Company ▸ Memory: the CEO's rules, and the four levels, on one page.
 struct WFMemoryView: View {
     @Environment(Workforce.self) private var workforce
     @State private var open: Set<String> = []
@@ -72,6 +112,22 @@ struct WFMemoryView: View {
     var body: some View {
         let doc = workforce.store.doc
         Form {
+            Section {
+                WFMemoryRulesFields()
+                VStack(alignment: .leading, spacing: 4) {
+                    rule("Every agent reads the company's memory before every task. Each agent also has its own, below.")
+                    rule(doc.memoryMonths == 0 ? "Nothing is deleted because of its age."
+                         : "Facts, preferences and commitments are deleted \(WFMemoryRules.words(doc.memoryMonths)) after they were saved. Saved again, their time starts again.")
+                    rule("Instructions are never deleted by age, and neither is an entry you press Keep on. No agent can change or delete a kept entry.")
+                    rule("Agents follow the rules you write here whenever they save something.")
+                }
+                let soon = doc.memoryGoingSoon()
+                if soon > 0 {
+                    Text("\(WFMemoryRulesFields.entries(soon)) \(soon == 1 ? "goes" : "go") in the next \(WFMemoryRules.soonDays) days. Press Keep on the ones that matter.").fontWeight(.medium)
+                }
+            } header: { Text("Memory rules") }
+            .listRowBackground(Theme.card)
+
             Section {
                 if let ceo = doc.ceo {
                     WFMemoryList(keeper: ceo.id)
@@ -114,6 +170,7 @@ struct WFMemoryView: View {
                 ForEach(doc.members.filter(\.isAgent)) { agent in
                     fold("agent:\(agent.id)", agent.nameAndRole, agent.memory.count) {
                         WFMemoryList(keeper: agent.id)
+                        WFAgentMemoryRules(memberId: agent.id)
                     }
                 }
             } header: { level("Agents", "\(doc.members.filter(\.isAgent).reduce(0) { $0 + $1.memory.count })") } footer: {
@@ -124,6 +181,14 @@ struct WFMemoryView: View {
         .formStyle(.ll)
         .llPage("Company Memory", subtitle: "What your agents keep from one task to the next. They follow every instruction, see the newest facts, preferences and commitments, and open the rest when a task needs it.")
         .accessibilityIdentifier("workforce.memory")
+    }
+
+    private func rule(_ text: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Text("•")
+            Text(text).fixedSize(horizontal: false, vertical: true)
+        }
+        .font(.ll(.footnote)).foregroundStyle(LL.muted)
     }
 
     private func level(_ title: String, _ count: String) -> some View {

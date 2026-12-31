@@ -356,7 +356,7 @@ extension WorkforceDoc {
         for connector in connectors where connector.isLocal || found.contains(where: { $0.id == connector.id }) {
             for index in members.indices where members[index].isAgent {
                 guard seen.insert("\(members[index].id)|\(connector.id)").inserted,
-                      !members[index].connectorIds.contains(connector.id) else { continue }
+                      members[index].place(of: connector.id, in: .connectors) == .gone else { continue }
                 members[index].connectorIds.append(connector.id)
                 members[index].updatedAt = now
                 changed = true

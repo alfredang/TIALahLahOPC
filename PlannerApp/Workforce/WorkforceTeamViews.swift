@@ -376,12 +376,11 @@ struct WFMemberEditor: View {
     @State private var newNote = ""
     @State private var memoryPart = WFMemoryNote.Part.instruction
     @State private var clearingMemory = false
+    @State private var memoryProblem = ""
     @State private var soulNote = ""
     @State private var promptNote = ""
     @State private var memoryNote = ""
     /// The open group. `-debugAgentGroup think` opens another one for a picture.
-    @State private var addingTool: WFConnector?
-    @State private var addedTool: String?
     @State private var group = UserDefaults.standard.string(forKey: "debugAgentGroup").flatMap(WFAgentGroup.init) ?? .who
     @State private var exportingMemory = false
     @State private var importingMemory = false
@@ -474,6 +473,12 @@ struct WFMemberEditor: View {
         }
         .wfSheetSize(width: 620, height: 720)
         .onAppear { if openedMemory == nil { openedMemory = member.memory } }
+        // What an agent saved, or a shorter time deleted, while this editor is open.
+        .onChange(of: doc.member(member.id)?.memory) { _, stored in
+            guard let stored, let opened = openedMemory else { return }
+            member.memory = WFMember.mergedMemory(stored: stored, opened: opened, edited: member.memory)
+            openedMemory = stored
+        }
     }
 
     /// How the agent words what it says, and the voice it speaks with (spec section 61).
@@ -674,21 +679,26 @@ struct WFMemberEditor: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(note.text).fixedSize(horizontal: false, vertical: true)
                         if !note.why.isEmpty { Text("Why: \(note.why)").font(.ll(.footnote)).foregroundStyle(Theme.secondaryText).fixedSize(horizontal: false, vertical: true) }
-                        Text(note.at.formatted(date: .abbreviated, time: .omitted)).font(.ll(.caption)).foregroundStyle(Theme.secondaryText)
+                        WFMemoryFrom(note: note, months: doc.memoryMonths(of: member))
                     }
                     Spacer(minLength: 8)
+                    WFKeepButton(note: note) { memoryProblem = member.keepMemory(note, !note.keep) ? "" : WFMemoryRules.keptFull }
                     Menu {
                         ForEach(WFMemoryNote.Part.allCases.filter { $0 != note.part }, id: \.self) { other in
-                            Button("To \(other.title)") { _ = member.moveMemory(note, to: other) }
+                            Button("To \(other.title)") {
+                                memoryProblem = member.moveProblem(note, to: other) ?? ""
+                                _ = member.moveMemory(note, to: other)
+                            }
                         }
                     } label: { Image(systemName: "arrow.right.arrow.left") }
                         .menuStyle(.button).buttonStyle(.borderless).fixedSize()
                         .accessibilityLabel("Move this entry")
                     Button { member.memory.remove(at: index) } label: { Image(systemName: "trash") }
-                        .buttonStyle(.borderless)
+                        .buttonStyle(.borderless).disabled(note.keep).help(note.keep ? WFMemoryRules.stillKept : "")
                         .accessibilityLabel("Delete this note")
                 }
             }
+            if !memoryProblem.isEmpty { Text(memoryProblem).font(.ll(.footnote)).foregroundStyle(Theme.calendarMissed) }
             HStack {
                 TextField(memoryPart.example, text: $newNote).accessibilityIdentifier("workforce.member.memory.new")
                 Button("Add") {
@@ -697,10 +707,11 @@ struct WFMemberEditor: View {
                 .disabled(WFMemoryNote.clean(newNote).isEmpty)
                 .accessibilityIdentifier("workforce.member.memory.add")
             }
-            if !member.memory.isEmpty {
-                Button("Clear all memory", role: .destructive) { clearingMemory = true }
+            let kept = member.memory.filter(\.keep).count, loose = member.memory.count - kept
+            if loose > 0 {
+                Button(kept == 0 ? "Clear all memory" : "Clear all memory but the kept", role: .destructive) { clearingMemory = true }
                     .confirmationDialog("Clear \(member.displayName)'s memory?", isPresented: $clearingMemory, titleVisibility: .visible) {
-                        Button("Clear \(member.memory.count) note\(member.memory.count == 1 ? "" : "s")", role: .destructive) { member.memory = [] }
+                        Button("Clear \(loose) note\(loose == 1 ? "" : "s")", role: .destructive) { member.clearMemory() }
                     } message: { Text("The notes are removed when you save. This cannot be undone.") }
             }
             // The memory as a file (spec section 48): memory.md with its four parts.
@@ -720,9 +731,10 @@ struct WFMemberEditor: View {
                 .buttonStyle(.borderless)
                 if !memoryNote.isEmpty { Text(memoryNote).font(.ll(.caption)).foregroundStyle(Theme.secondaryText) }
             }
+            if !isNew { WFAgentMemoryRules(memberId: member.id) }
             if member.isAgent { Toggle("Learns from its work", isOn: $member.learns).accessibilityIdentifier("workforce.member.learns") }
         } header: { Text("Agent memory") } footer: {
-            Text("Read at the start of every task. Instructions are what you told this agent to do from now on: here, or in a message such as “From now on, …”. They are never dropped. Facts, preferences and commitments are notes: up to \(WFMember.memoryLimit) entries in all, the oldest notes go first. It also keeps a searchable diary of its tasks on this device.")
+            Text("Read at the start of every task. Instructions are what you told this agent to do from now on: here, or in a message such as “From now on, …”. They are never dropped, and neither is an entry you keep. Facts, preferences and commitments are notes: up to \(WFMember.memoryLimit) entries in all, the oldest notes go first, and each goes when its time under Rules for this memory has ended. It also keeps a searchable diary of its tasks on this device.")
         }
     }
 
@@ -868,21 +880,34 @@ struct WFMemberEditor: View {
         }
     }
 
+    /// The tools of the allow list (spec section 56), each with its switch, and what can be added to it.
     private var tools: some View {
         Section {
-            Toggle("Planner (read tasks and appointments, add new ones)", isOn: builtin("planner"))
-            Toggle("Team board (list, add and update cards)", isOn: builtin("board"))
-            ForEach(doc.connectors) { connector in
-                Toggle(isOn: Binding(get: { member.connectorIds.contains(connector.id) }, set: { on in
-                    member.connectorIds.removeAll { $0 == connector.id }
-                    if on { member.connectorIds.append(connector.id) }
-                })) {
-                    VStack(alignment: .leading) {
-                        Text(connector.name)
-                        Text((connector.isClaude ? "From your Claude account, for agents on the Claude plan" : "MCP connector") + (connector.enabled ? "" : " (off)")).font(.ll(.caption)).foregroundStyle(Theme.secondaryText)
-                    }
+            let builtin = [("planner", "Planner", "Read tasks and appointments, add new ones"), ("board", "Team board", "List, add and update cards")]
+            ForEach(builtin.filter { member.place(of: $0.0, in: .builtin) != .gone }, id: \.0) { id, name, hint in
+                allowed(id, in: .builtin, name, hint)
+            }
+            ForEach(doc.connectors.filter { member.place(of: $0.id, in: .connectors) != .gone }) { connector in
+                allowed(connector.id, in: .connectors, connector.name, about(connector))
+                // Under a connector that is on: the company's account, or one of the agent's own (spec section 54).
+                if member.connectorIds.contains(connector.id) {
+                    WFAccountRow(member: $member, connector: connector, isNew: isNew).id(connector.id)
                 }
             }
+            if member.allowed(.builtin).isEmpty, !doc.connectors.contains(where: { member.place(of: $0.id, in: .connectors) != .gone }) {
+                Text("No tools on the list. This agent can only use its memory and hand work over.").foregroundStyle(Theme.secondaryText)
+            }
+            DisclosureGroup("Add to the list") {
+                ForEach(builtin.filter { member.place(of: $0.0, in: .builtin) == .gone }, id: \.0) { id, name, hint in
+                    WFAddRow(name: name, hint: hint) { member.put(id, in: .builtin, .on) }
+                }
+                ForEach(doc.connectors.filter { member.place(of: $0.id, in: .connectors) == .gone }) { connector in
+                    WFAddRow(name: connector.name, hint: about(connector)) { member.put(connector.id, in: .connectors, .on) }
+                }
+                WFReadyToAddRows(member: $member)
+                Text("Any other server or program is added in \(WFPlaces.connectors).").font(.ll(.caption)).foregroundStyle(Theme.secondaryText)
+            }
+            .accessibilityIdentifier("workforce.member.addTools")
             if let profile = member.claudeProfile {
                 WFFactRow(title: "Claude Code tools", value: profile.tools.isEmpty ? "All tools" : profile.tools.joined(separator: ", "))
                     .accessibilityIdentifier("workforce.member.claudeTools")
@@ -891,67 +916,44 @@ struct WFMemberEditor: View {
                         .accessibilityIdentifier("workforce.member.claudeConnectors")
                 }
             }
-            addTool
         } header: { Text("Connected tools") } footer: {
-            Text("Add tool… connects a service and switches it on for this agent. The other ways to connect are in \(WFPlaces.connectors).")
+            Text("The allow list of this agent. It has the tools that are on this list and switched on, and no others. A tool that is switched off keeps its place and its account.")
         }
-        // A connector that was saved in the dialog is switched on for this agent (spec section 61).
-        .sheet(item: $addingTool, onDismiss: {
-            if let id = addedTool, doc.connectors.contains(where: { $0.id == id }), !member.connectorIds.contains(id) { member.connectorIds.append(id) }
-            addedTool = nil
-        }) { WFConnectorEditor(connector: $0) }
     }
 
-    /// The menu Add tool…: what a dialog can connect, by group, then the owner's own.
-    private var addTool: some View {
-        Menu {
-            ForEach(WFCatalog.addable(connected: doc.connectors.map(\.url)), id: \.group) { part in
-                Section(part.group.title) {
-                    ForEach(part.cards) { card in Button(card.name) { add(tool: card.name, card.url) } }
-                }
-            }
-            Divider()
-            Button("Your own…") { add(tool: "", "") }
-        } label: { Label("Add tool…", systemImage: "plus") }
-        .accessibilityIdentifier("workforce.member.addTool")
+    private func about(_ connector: WFConnector) -> String {
+        (connector.isAccountOnly ? "From your Claude or ChatGPT account, for agents on that plan" : "MCP connector") + (connector.enabled ? "" : " (off for the whole company)")
     }
 
-    private func add(tool name: String, _ url: String) {
-        var connector = WFConnector()
-        (connector.name, connector.url) = (name, url)
-        addedTool = connector.id
-        addingTool = connector
-    }
-
-    private func builtin(_ name: String) -> Binding<Bool> {
-        Binding(get: { member.builtinTools.contains(name) }, set: { on in
-            member.builtinTools.removeAll { $0 == name }
-            if on { member.builtinTools.append(name) }
-        })
+    private func allowed(_ id: String, in list: WFAllowList, _ name: String, _ hint: String, removes: Bool = true) -> some View {
+        WFAllowRow(name: name, hint: hint, isOn: Binding(get: { member.place(of: id, in: list) == .on }, set: { member.put(id, in: list, $0 ? .on : .off) }),
+                   remove: removes ? { member.put(id, in: list, .gone) } : nil)
     }
 
     private var skills: some View {
         Section {
-            ForEach(doc.skills) { skill in
-                Toggle(isOn: Binding(get: { member.skillIds.contains(skill.id) }, set: { on in
-                    member.skillIds.removeAll { $0 == skill.id }
-                    if on { member.skillIds.append(skill.id) }
-                })) {
-                    VStack(alignment: .leading) {
-                        Text(skill.name)
-                        if !skill.description.isEmpty { Text(skill.description).font(.ll(.caption)).foregroundStyle(Theme.secondaryText) }
-                    }
-                }
+            let given = doc.skills.filter { member.place(of: $0.id, in: .skills) != .gone }
+            ForEach(given) { skill in
+                let own = skill.learnedBy == member.id
+                allowed(skill.id, in: .skills, skill.name, own ? "It learned this one itself. \(skill.description)" : skill.description, removes: !own)
             }
+            if given.isEmpty { Text("No skills on the list.").foregroundStyle(Theme.secondaryText) }
+            DisclosureGroup("Add to the list") {
+                ForEach(doc.skills.filter { member.place(of: $0.id, in: .skills) == .gone && (!$0.isLearned || $0.learnedBy == member.id) }) { skill in
+                    WFAddRow(name: skill.name, hint: skill.description) { member.put(skill.id, in: .skills, .on) }
+                }
+                WFLibrarySkillRows(member: $member)
+                Text("Write a skill of your own in \(WFPlaces.skills).").font(.ll(.caption)).foregroundStyle(Theme.secondaryText)
+            }
+            .accessibilityIdentifier("workforce.member.addSkills")
             let claudeSkills = member.claudeProfile?.skills ?? []
             if !claudeSkills.isEmpty {
                 WFFactRow(title: "Claude Code skills", value: claudeSkills.joined(separator: ", "))
                     .accessibilityIdentifier("workforce.member.claudeSkills")
             }
-            if doc.skills.isEmpty, claudeSkills.isEmpty {
-                Text("No skills yet. Add reusable instructions in \(WFPlaces.skills).").foregroundStyle(Theme.secondaryText)
-            }
-        } header: { Text("Skills") }
+        } header: { Text("Skills") } footer: {
+            Text("The allow list of this agent's skills. It has the ones that are on this list and switched on.")
+        }
     }
 
     private var schedules: some View {

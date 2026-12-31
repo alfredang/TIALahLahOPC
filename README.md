@@ -332,7 +332,9 @@ The iPhone and iPad apps share one private iCloud database. A team moves between
   WhatsApp link they share. Only you are answered, and an agent asks there before it sends or changes something.
 - 🧠 **Memory and learning** — agents remember what you tell them, share what you want from everyone, and look
   back after a longer task to save a better way of working. A memory has four tabs: Instructions, Facts,
-  Preferences and Commitments. You can read, change or lock all of it.
+  Preferences and Commitments. You can read, change or lock all of it. Old notes are deleted after the time you
+  choose (6 months at first), and what you mark **Keep** stays.
+- 🧰 **An allow list for each agent** — choose the tools and skills an agent may use, and switch each one on or off.
 - 💬 **Feedback & About** — WhatsApp feedback, developer info and version; in the ⋯ menu on iPhone and iPad.
 
 ## Tech Stack
