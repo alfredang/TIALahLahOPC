@@ -2,7 +2,7 @@
 // disk, links, replacing, reading Word, PowerPoint, Excel, PDF and pictures, and the deck, picture and video an agent makes
 // (a page is really drawn and a film really encoded; nothing is opened on screen). In a folder of its own under the
 // temporary folder.
-// Run: xcrun swiftc -D DEBUG -parse-as-library PlannerApp/Workforce/Workforce{JSON,Models,Schedule,Providers,MCP,Store,Engine,Roster,Live,Flow,Samples,Teams,Goals,Assistant,Files,Readable,Outputs,Slides,SkillShop,MemoryFile}.swift tia_lahlahopc/Services/{ChatFiles,PageRenderer}.swift scripts/test-chat-files.swift -o /tmp/lahlah-chat-files-tests && /tmp/lahlah-chat-files-tests   (prints "OK: N checks passed")
+// Run: xcrun swiftc -D DEBUG -parse-as-library PlannerApp/Workforce/Workforce{JSON,Models,Schedule,Providers,MCP,Store,Engine,Roster,Live,Flow,Samples,Teams,Goals,Assistant,Files,Readable,Outputs,Slides,SkillShop,MemoryFile,Sound}.swift tia_lahlahopc/Services/{ChatFiles,PageRenderer}.swift scripts/test-chat-files.swift -o /tmp/lahlah-chat-files-tests && /tmp/lahlah-chat-files-tests   (prints "OK: N checks passed")
 import AppKit
 import AVFoundation
 import Network
@@ -190,7 +190,7 @@ struct ChatFilesTests {
         listener.start(queue: .global())
         for _ in 0..<100 where listener.port == nil { try await Task.sleep(for: .milliseconds(20)) }
         let port = listener.port?.rawValue ?? 9
-        let red = try NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 40, pixelsHigh: 40, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+        let red = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 40, pixelsHigh: 40, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
         for x in 0..<40 { for y in 0..<40 { red.setColor(NSColor(deviceRed: 1, green: 0, blue: 0, alpha: 1), atX: x, y: y) } }
         try red.representation(using: .png, properties: [:])!.write(to: lab.appendingPathComponent("red.png"))
         let html = """
@@ -223,7 +223,11 @@ struct ChatFilesTests {
         final class Counting: ChatRendering {
             var drawn = 0
             func picture(_ html: String, width: Int, height: Int) async throws -> Data { drawn += 1; return try await PageRenderer.shared.picture(html, width: width, height: height) }
-            func video(_ stills: [Data], seconds: [Double], width: Int, height: Int) async throws -> Data { try await PageRenderer.shared.video(stills, seconds: seconds, width: width, height: height) }
+            var heard: [Int] = [], deaf = false
+            func video(_ stills: [Data], seconds: [Double], width: Int, height: Int, sound: VideoSound?) async throws -> (data: Data, sound: Bool) {
+                heard.append(sound?.samples.count ?? 0)
+                return try await PageRenderer.shared.video(stills, seconds: seconds, width: width, height: height, sound: deaf ? nil : sound)
+            }
         }
         let counting = Counting()
         files.render = counting
@@ -234,25 +238,78 @@ struct ChatFilesTests {
         check(await make("outputs/social/web.png", .picture(try WFOutputs.readPage(["html": "<img src=\"//example.com/a.png\">"]))).hasPrefix("A page cannot load") && OwnerAsks.shared.asked.count == asked + 1, "what is refused is refused before any question")
         OwnerAsks.shared.answer = .once
 
-        // A video: H.264 in an MP4, of the size and length asked for.
-        let film = try WFOutputs.readFilm(["scenes": [["html": "<body style=\"background:#E8743B\"><h1>Kopi Kaki</h1>", "seconds": 1], ["html": "<img src=\"red.png\" style=\"width:100%\">", "seconds": 1]], "width": 320, "height": 568])
-        line = await make("outputs/video/launch.mp4", .video(film))
-        check(matches(line, #"Saved lab/outputs/video/launch\.mp4 \(320 × 568, 2 seconds, \d+(\.\d+)? (B|KB|MB)\)\."#), "a video is saved: \(line)")
+        // A video: H.264 in an MP4, of the size and length asked for, with the words of its scenes over music.
+        func film(_ music: String? = nil, voice: String = "Kopi Kaki opens on the first of February.") throws -> WFOutputs.Output {
+            var input: JSONValue = ["scenes": [["html": "<body style=\"background:#E8743B\"><h1>Kopi Kaki</h1>", "seconds": 5, "voice": .string(voice)], ["html": "<img src=\"red.png\" style=\"width:100%\">", "seconds": 1]], "width": 320, "height": 568]
+            if let music { input["music"] = .string(music) }
+            return .video(try WFOutputs.readFilm(input))
+        }
+        // The voice of the test: a second of a tone at 22,050 samples a second, as a system voice gives it.
+        var said: [String] = [], mute = false
+        files.speak = { words in
+            if mute { throw WFFileProblem("no voice") }
+            said.append(words)
+            return WFSound.Wav(rate: 22_050, samples: (0..<22_050).map { Float(0.25 * sin(Double($0) / 7)) })
+        }
+        func tracks(_ name: String) async throws -> (video: [AVAssetTrack], audio: [AVAssetTrack], seconds: Double) {
+            let asset = AVURLAsset(url: lab.appendingPathComponent(name))
+            return (try await asset.loadTracks(withMediaType: .video), try await asset.loadTracks(withMediaType: .audio), try await asset.load(.duration).seconds)
+        }
+        line = await make("outputs/video/launch.mp4", try film())
+        check(matches(line, #"Saved lab/outputs/video/launch\.mp4 \(320 × 568, 6 seconds, with a voice, \d+(\.\d+)? (KB|MB)\)\."#), "a video is saved, with a voice: \(line)")
         equal(counting.drawn, 2, "each scene was drawn once")
-        let asset = AVURLAsset(url: lab.appendingPathComponent("outputs/video/launch.mp4"))
-        let tracks = try await asset.loadTracks(withMediaType: .video), length = try await asset.load(.duration).seconds
-        let size = try await tracks.first?.load(.naturalSize), rate = try await tracks.first?.load(.nominalFrameRate), formats = try await tracks.first?.load(.formatDescriptions)
-        check(tracks.count == 1 && size == CGSize(width: 320, height: 568) && abs(length - 2) < 0.05 && abs((rate ?? 0) - 30) < 0.5, "an MP4 of 320 × 568, 2 seconds, 30 pictures a second: \(String(describing: size)) \(length) \(String(describing: rate))")
+        equal(said, ["Kopi Kaki opens on the first of February."], "the words of the scene were said")
+        equal(counting.heard.last, 6 * 48_000 * 2, "the film maker got six seconds of sound for two channels")
+        var made = try await tracks("outputs/video/launch.mp4")
+        let size = try await made.video.first?.load(.naturalSize), rate = try await made.video.first?.load(.nominalFrameRate), formats = try await made.video.first?.load(.formatDescriptions)
+        check(made.video.count == 1 && size == CGSize(width: 320, height: 568) && abs(made.seconds - 6) < 0.1 && abs((rate ?? 0) - 30) < 0.5, "an MP4 of 320 × 568, 6 seconds, 30 pictures a second: \(String(describing: size)) \(made.seconds) \(String(describing: rate))")
         check(formats?.first.map { CMFormatDescriptionGetMediaSubType($0) } == kCMVideoCodecType_H264, "in H.264")
-        check(try await asset.loadTracks(withMediaType: .audio).isEmpty, "a film without sound has no sound track")
-        equal(await make("outputs/video/launch.mov", .video(film)), "Give the video a name that ends in .mp4, such as outputs/video/launch.mp4.", "a video's name ends in .mp4")
-        // The film maker takes a sound track, for the spoken lines and music to come.
-        let tone = (0..<88_200).flatMap { n -> [Float] in let v = Float(sin(Double(n) * 2 * .pi * 440 / 44_100) * 0.2); return [v, v] }
-        let withSound = try await VideoMaker.make([bytes("red.png")], seconds: [1], width: 320, height: 568, sound: VideoSound(samples: tone))
-        try withSound.write(to: root.appendingPathComponent("sound.mp4"))
-        let heard = AVURLAsset(url: root.appendingPathComponent("sound.mp4"))
-        let voice = try await heard.loadTracks(withMediaType: .audio), heardFor = try await heard.load(.duration).seconds
-        check(voice.count == 1 && abs(heardFor - 1) < 0.1, "with sound it has a sound track, cut to the film's length: \(heardFor)")
+        let sound = try await made.audio.first?.load(.formatDescriptions).first.flatMap { CMAudioFormatDescriptionGetStreamBasicDescription($0)?.pointee }
+        check(made.audio.count == 1 && sound?.mFormatID == kAudioFormatMPEG4AAC && sound?.mSampleRate == 48_000 && sound?.mChannelsPerFrame == 2, "one track of sound: AAC, two channels, 48,000 samples a second")
+        // What is heard: the sound is read back, and it is louder while the words are said than after them.
+        func loudness(_ name: String, from: Double, to: Double) async throws -> Double {
+            let asset = AVURLAsset(url: lab.appendingPathComponent(name))
+            guard let track = try await asset.loadTracks(withMediaType: .audio).first else { return 0 }
+            let reader = try AVAssetReader(asset: asset)
+            let output = AVAssetReaderTrackOutput(track: track, outputSettings: [AVFormatIDKey: kAudioFormatLinearPCM, AVLinearPCMBitDepthKey: 16, AVLinearPCMIsFloatKey: false, AVLinearPCMIsBigEndianKey: false, AVLinearPCMIsNonInterleaved: false])
+            reader.add(output)
+            reader.timeRange = CMTimeRange(start: CMTime(seconds: from, preferredTimescale: 48_000), end: CMTime(seconds: to, preferredTimescale: 48_000))
+            reader.startReading()
+            var sum = 0.0, n = 0
+            while let buffer = output.copyNextSampleBuffer(), let block = CMSampleBufferGetDataBuffer(buffer) {
+                var data = Data(count: CMBlockBufferGetDataLength(block))
+                data.withUnsafeMutableBytes { _ = CMBlockBufferCopyDataBytes(block, atOffset: 0, dataLength: $0.count, destination: $0.baseAddress!) }
+                data.withUnsafeBytes { for v in $0.bindMemory(to: Int16.self) { sum += pow(Double(v) / 32_768, 2); n += 1 } }
+            }
+            return n == 0 ? 0 : (sum / Double(n)).squareRoot()
+        }
+        let speaking = try await loudness("outputs/video/launch.mp4", from: 0.5, to: 1.2), after = try await loudness("outputs/video/launch.mp4", from: 2.5, to: 4)
+        check(speaking > 0.1 && after > 0.005 && speaking > 2 * after, "the words are over the music, and the music goes on after them: \(speaking) \(after)")
+        equal(await make("outputs/video/launch.mov", try film()), "Give the video a name that ends in .mp4, such as outputs/video/launch.mp4.", "a video's name ends in .mp4")
+
+        line = await make("outputs/video/music.mp4", try film("upbeat", voice: ""))
+        check(line.contains("(320 × 568, 6 seconds, with music, ") && line.hasPrefix("Saved "), "without words it has music: \(line)")
+        line = await make("outputs/video/silent.mp4", try film("none", voice: ""))
+        made = try await tracks("outputs/video/silent.mp4")
+        check(line.contains("(320 × 568, 6 seconds, without sound, ") && made.audio.isEmpty && counting.heard.last == 0, "with no words and no music it has no sound track: \(line)")
+        mute = true
+        line = await make("outputs/video/mute.mp4", try film())
+        made = try await tracks("outputs/video/mute.mp4")
+        check(line.hasPrefix(WFSound.notSaid + " Saved lab/outputs/video/mute.mp4 (320 × 568, 6 seconds, with music, ") && made.audio.count == 1, "a Mac that cannot say the words still makes the video, with music: \(line)")
+        line = await make("outputs/video/mute-none.mp4", try film("none"))
+        check(line.hasPrefix(WFSound.notSaidSilent + " Saved lab/outputs/video/mute-none.mp4 (320 × 568, 6 seconds, without sound, "), "and without music it has no sound: \(line)")
+        (mute, counting.deaf) = (false, true)
+        line = await make("outputs/video/deaf.mp4", try film())
+        check(line.hasPrefix(WFSound.noSound + " Saved lab/outputs/video/deaf.mp4 (320 × 568, 6 seconds, without sound, "), "a Mac that encodes no sound says so: \(line)")
+        counting.deaf = false
+        check((await make("outputs/video/short.mp4", .video((try? WFOutputs.readFilm(["scenes": [["html": "x", "seconds": 1]]])) ?? WFOutputs.Film(scenes: [], width: 2, height: 2)))).hasPrefix("Saved "), "a film of one second is made")
+
+        // This Mac's own voice. Where the test runs without one, the film keeps its music, as above.
+        if let own = try? await Speaker.say("Kopi Kaki opens on the first of February.") {
+            let heard = WFSound.trimmed(WFSound.toRate(own.samples, from: own.rate))
+            check(own.rate >= 8_000 && Double(heard.count) / WFSound.rate > 0.8 && Double(heard.count) / WFSound.rate < 8, "this Mac's voice says the words: \(Double(heard.count) / WFSound.rate) seconds at \(own.rate)")
+            print("note: this Mac's voice was heard (\(String(format: "%.1f", Double(heard.count) / WFSound.rate)) s)")
+        } else { print("note: this Mac's voice could not be tried here") }
 
         // A Mac without a renderer makes a deck only.
         files.render = nil

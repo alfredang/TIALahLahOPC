@@ -18,6 +18,8 @@ final class ChatFiles: WFFileSpace {
     @ObservationIgnored private var written: [String: String] = [:]
     /// Draws a page and puts pictures together as a video (spec section 58). Without it there is a deck only.
     @ObservationIgnored var render: ChatRendering? = PageRenderer.shared
+    /// Says a scene's words with this Mac's own voice. Without it, or when it fails, a video has music only.
+    @ObservationIgnored var speak: ((String) async throws -> WFSound.Wav)? = { try await Speaker.say($0) }
     /// A run that must stay out of sight opens nothing: it only notes the file here.
     @ObservationIgnored private(set) var noted: [String] = []
     private static let key = "assistant.files"
@@ -110,12 +112,15 @@ final class ChatFiles: WFFileSpace {
 
     func write(_ path: String, text: String, replace: @MainActor (String) async -> WFReplaceAnswer) async throws -> WFWritten {
         guard text.utf8.count <= WFFiles.writeMax else { throw WFFileProblem("The text is too long: at most \(WFFiles.sizeText(WFFiles.writeMax)).") }
-        return try await put(path, replace: replace) { Data(text.utf8) }
+        return try await put(path, replace: replace) { Made(data: Data(text.utf8)) }
     }
+
+    /// The bytes of a new file, a note to say before "Saved", and what to say of the file in place of what was worked out before it was made.
+    private struct Made { var data: Data; var note = ""; var about: String? }
 
     /// Saves a file in an attached folder. A file that is there, and that no agent of this chat left as it is, is only
     /// replaced after the CEO's yes; `bytes` is asked for after that, so nothing is made for a no.
-    private func put(_ path: String, about: String = "", replace: @MainActor (String) async -> WFReplaceAnswer, bytes: () async throws -> Data) async throws -> WFWritten {
+    private func put(_ path: String, about: String = "", replace: @MainActor (String) async -> WFReplaceAnswer, bytes: () async throws -> Made) async throws -> WFWritten {
         let places = try WFFiles.places(attached, path, writing: true)
         let old = try Self.look(places.filter { $0.at.kind == .folder && !$0.parts.isEmpty }, path)
         let place = try old?.place ?? WFFiles.newPlace(places, path)
@@ -130,10 +135,11 @@ final class ChatFiles: WFFileSpace {
         let made = try await bytes()
         // Taken off the chat while the question waited or the file was made: nothing is written there any more.
         guard attached.contains(where: { $0.id == place.at.id }) else { throw WFFileProblem("That is not attached to this chat any more.") }
-        let file = try Self.save(made, at: place, over: old?.file, name: path)
+        let file = try Self.save(made.data, at: place, over: old?.file, name: path)
+        let about = made.about ?? about
         let info = try Self.info(file, place.name)
         written[file] = info.mark
-        return .saved(name: place.name, text: "\(old == nil ? "Saved" : "Replaced") \(place.name) (\(about.isEmpty ? "" : "\(about), ")\(WFFiles.sizeText(info.size))).")
+        return .saved(name: place.name, text: "\(made.note.isEmpty ? "" : made.note + " ")\(old == nil ? "Saved" : "Replaced") \(place.name) (\(about.isEmpty ? "" : "\(about), ")\(WFFiles.sizeText(info.size))).")
     }
 
     // MARK: Slides, pictures and videos (spec section 58)
@@ -149,7 +155,7 @@ final class ChatFiles: WFFileSpace {
         case .video(let film): for scene in film.scenes { _ = try WFOutputs.picturesIn(scene.html) }
         case .slides: break
         }
-        let attached = attached, render = render
+        let attached = attached, render = render, speak = speak
         return try await put(path, about: WFOutputs.about(what).said, replace: replace) {
             switch what {
             case .slides(let deck):
@@ -159,17 +165,40 @@ final class ChatFiles: WFFileSpace {
                     guard let size = WFOutputs.pictureSize(found.data), size.width > 0, size.height > 0 else { throw WFFileProblem("Slide \(i + 1): \(found.shown) is not a PNG or JPEG picture.") }
                     pictures[i] = WFSlides.Picture(data: found.data, type: size.type, width: size.width, height: size.height)
                 }
-                return WFSlides.make(deck, pictures: pictures)
+                return Made(data: WFSlides.make(deck, pictures: pictures))
             case .picture(let page):
                 guard let render else { throw WFFileProblem(WFOutputs.notDrawn) }
-                return try await render.picture(try Self.whole(attached, page), width: page.width, height: page.height)
+                return Made(data: try await render.picture(try Self.whole(attached, page), width: page.width, height: page.height))
             case .video(let film):
                 guard let render else { throw WFFileProblem(WFOutputs.noVideo) }
                 var stills: [Data] = []
                 for scene in film.scenes {
                     stills.append(try await render.picture(try Self.whole(attached, WFOutputs.Page(html: scene.html, width: film.width, height: film.height)), width: film.width, height: film.height))
                 }
-                return try await render.video(stills, seconds: film.scenes.map(\.seconds), width: film.width, height: film.height)
+                let seconds = film.scenes.map(\.seconds)
+                var notes: [String] = [], voices: [WFSound.Voice] = []
+                // The words of each scene, said by this Mac. One that cannot be said leaves the film its music.
+                do {
+                    for (i, scene) in film.scenes.enumerated() where !scene.voice.isEmpty {
+                        guard let speak else { throw WFFileProblem("no voice") }
+                        let wav = try await speak(scene.voice)
+                        let samples = await Task.detached { WFSound.trimmed(WFSound.toRate(wav.samples, from: wav.rate)) }.value
+                        guard !samples.isEmpty else { throw WFFileProblem("no voice") }
+                        voices.append(WFSound.Voice(scene: i, samples: samples))
+                    }
+                } catch {
+                    voices = []
+                    notes.append(film.music == .none ? WFSound.notSaidSilent : WFSound.notSaid)
+                }
+                var sound: VideoSound?
+                if !voices.isEmpty || film.music != .none {
+                    let said = voices, music = film.music
+                    sound = await Task.detached { VideoSound(mono: WFSound.mix(seconds, music, said)) }.value
+                }
+                let made = try await render.video(stills, seconds: seconds, width: film.width, height: film.height, sound: sound)
+                if sound != nil, !made.sound { notes.append(WFSound.noSound) }
+                return Made(data: made.data, note: notes.joined(separator: " "),
+                            about: "\(WFOutputs.about(what).said), \(made.sound ? (voices.isEmpty ? "with music" : "with a voice") : "without sound")")
             }
         }
     }

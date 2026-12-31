@@ -10,7 +10,8 @@ protocol ChatRendering: AnyObject {
     /// The page as a PNG of exactly `width` × `height` pixels.
     func picture(_ html: String, width: Int, height: Int) async throws -> Data
     /// The pictures as an MP4: each for its seconds, with a slow zoom, one fading into the next.
-    func video(_ stills: [Data], seconds: [Double], width: Int, height: Int) async throws -> Data
+    /// With `sound` it gets a sound track; `sound` in the answer says whether it has one.
+    func video(_ stills: [Data], seconds: [Double], width: Int, height: Int, sound: VideoSound?) async throws -> (data: Data, sound: Bool)
 }
 
 @MainActor
@@ -127,11 +128,11 @@ final class PageRenderer: NSObject, ChatRendering, WKNavigationDelegate {
         decisionHandler(own ? .allow : .cancel)
     }
 
-    func video(_ stills: [Data], seconds: [Double], width: Int, height: Int) async throws -> Data {
+    func video(_ stills: [Data], seconds: [Double], width: Int, height: Int, sound: VideoSound?) async throws -> (data: Data, sound: Bool) {
         let before = last
-        let work = Task { @MainActor () throws -> Data in
+        let work = Task { @MainActor () throws -> (data: Data, sound: Bool) in
             await before?.value
-            return try await Task.detached { try await VideoMaker.make(stills, seconds: seconds, width: width, height: height) }.value
+            return try await Task.detached { try await VideoMaker.make(stills, seconds: seconds, width: width, height: height, sound: sound) }.value
         }
         last = Task { _ = try? await work.value }
         return try await work.value
@@ -140,9 +141,67 @@ final class PageRenderer: NSObject, ChatRendering, WKNavigationDelegate {
 
 /// Sound for a film: interleaved samples from -1 to 1. A film without it has no sound track.
 struct VideoSound: Sendable {
-    var rate: Double = 44_100
+    var rate: Double = WFSound.rate
     var channels = 2
     var samples: [Float]
+
+    init(rate: Double = WFSound.rate, channels: Int = 2, samples: [Float]) { (self.rate, self.channels, self.samples) = (rate, channels, samples) }
+    /// One channel as two, left and right the same.
+    init(mono: [Float]) {
+        var both = [Float](repeating: 0, count: mono.count * 2)
+        for (i, x) in mono.enumerated() { both[2 * i] = x; both[2 * i + 1] = x }
+        self.init(samples: both)
+    }
+}
+
+/// This Mac's own voice says words into samples (spec section 58): nothing goes to the web and no key is needed.
+@MainActor
+enum Speaker {
+    static let limit = 60.0
+    private final class Session {
+        let voice = AVSpeechSynthesizer()
+        var samples: [Float] = [], rate = 0.0, done: CheckedContinuation<Void, Never>?
+        func finish() { done?.resume(); done = nil }
+    }
+
+    static func say(_ words: String) async throws -> WFSound.Wav {
+        let session = Session(), utterance = AVSpeechUtterance(string: words)
+        let late = Task { @MainActor in
+            try? await Task.sleep(for: .seconds(limit))
+            if !Task.isCancelled { session.voice.stopSpeaking(at: .immediate); session.finish() }
+        }
+        defer { late.cancel() }
+        await withCheckedContinuation { (waiting: CheckedContinuation<Void, Never>) in
+            session.done = waiting
+            session.voice.write(utterance) { buffer in
+                let heard = (buffer as? AVAudioPCMBuffer).map(Speaker.mono)
+                Task { @MainActor in
+                    // The last buffer is empty: the words are said.
+                    guard let heard, !heard.samples.isEmpty else { session.finish(); return }
+                    session.rate = heard.rate
+                    session.samples += heard.samples
+                }
+            }
+        }
+        guard session.rate > 0, !session.samples.isEmpty else { throw WFFileProblem("This Mac could not say the words.") }
+        return WFSound.Wav(rate: session.rate, samples: session.samples)
+    }
+
+    /// A buffer of any usual kind as one channel from -1 to 1.
+    nonisolated private static func mono(_ buffer: AVAudioPCMBuffer) -> (rate: Double, samples: [Float]) {
+        let frames = Int(buffer.frameLength), channels = Int(buffer.format.channelCount)
+        guard frames > 0, channels > 0 else { return (buffer.format.sampleRate, []) }
+        var out = [Float](repeating: 0, count: frames)
+        if let data = buffer.floatChannelData {
+            for c in 0..<channels { for i in 0..<frames { out[i] += buffer.format.isInterleaved ? data[0][i * channels + c] : data[c][i] } }
+        } else if let data = buffer.int16ChannelData {
+            for c in 0..<channels { for i in 0..<frames { out[i] += Float(buffer.format.isInterleaved ? data[0][i * channels + c] : data[c][i]) / 32_768 } }
+        } else if let data = buffer.int32ChannelData {
+            for c in 0..<channels { for i in 0..<frames { out[i] += Float(buffer.format.isInterleaved ? data[0][i * channels + c] : data[c][i]) / 2_147_483_648 } }
+        } else { return (buffer.format.sampleRate, []) }
+        if channels > 1 { for i in 0..<frames { out[i] /= Float(channels) } }
+        return (buffer.format.sampleRate, out)
+    }
 }
 
 /// Puts still pictures together as an H.264 film (spec section 58): each picture of the film is drawn and encoded as it
@@ -151,7 +210,7 @@ enum VideoMaker {
     static let tooSlow = "The video took too long to make. Use fewer or shorter scenes."
     static let failed = "The video could not be made on this computer."
 
-    static func make(_ stills: [Data], seconds: [Double], width: Int, height: Int, sound: VideoSound? = nil) async throws -> Data {
+    static func make(_ stills: [Data], seconds: [Double], width: Int, height: Int, sound: VideoSound? = nil) async throws -> (data: Data, sound: Bool) {
         let pictures = try stills.map { data -> CGImage in
             guard let source = CGImageSourceCreateWithData(data as CFData, nil), let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else { throw WFFileProblem(failed) }
             return image
@@ -177,13 +236,30 @@ enum VideoMaker {
         guard writer.canAdd(input) else { throw WFFileProblem(WFOutputs.noVideo) }
         writer.add(input)
         let total = WFOutputs.frameCount(seconds)
-        var voice: (input: AVAssetWriterInput, buffer: CMSampleBuffer)?
-        if let sound, let buffer = pcm(sound, most: Double(total) / Double(fps)) {
+        // The sound goes in beside the pictures, a tenth of a second at a time: a writer with two tracks waits for both.
+        var voice: AVAssetWriterInput?, heard = 0, ended = false
+        let frames = sound.map { min($0.samples.count / max(1, $0.channels), Int(Double(total) / Double(fps) * $0.rate)) } ?? 0
+        if let sound, frames > 0, sound.channels > 0 {
             let audio = AVAssetWriterInput(mediaType: .audio, outputSettings: [AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: sound.rate, AVNumberOfChannelsKey: sound.channels, AVEncoderBitRateKey: 128_000])
             audio.expectsMediaDataInRealTime = false
             if writer.canAdd(audio) {
                 writer.add(audio)
-                voice = (audio, buffer)
+                voice = audio
+            }
+        }
+        /// Gives the writer the sound up to `until` seconds, as far as it takes it now.
+        func feed(until: Double) {
+            guard let voice, let sound, !ended else { return }
+            let step = Int(sound.rate / 10)
+            while heard < frames, Double(heard) / sound.rate <= until, voice.isReadyForMoreMediaData {
+                let count = min(step, frames - heard)
+                guard let buffer = pcm(sound, from: heard, count: count), voice.append(buffer) else { heard = frames; break }
+                heard += count
+            }
+            // The sound is all there: said at once, or the writer holds the pictures back and waits for more of it.
+            if heard >= frames {
+                voice.markAsFinished()
+                ended = true
             }
         }
         guard writer.startWriting() else { throw WFFileProblem(WFOutputs.noVideo) }
@@ -196,8 +272,10 @@ enum VideoMaker {
                 // The encoder is slower than the drawing: wait for it, so the pictures do not pile up in memory.
                 guard writer.status == .writing else { throw WFFileProblem(failed) }
                 guard Date().timeIntervalSince(started) < limit else { writer.cancelWriting(); throw WFFileProblem(tooSlow) }
+                feed(until: Double(i) / Double(fps) + 1)
                 try await Task.sleep(for: .milliseconds(4))
             }
+            feed(until: Double(i) / Double(fps) + 0.5)
             try Task.checkCancellation()
             guard let pool = adaptor.pixelBufferPool else { throw WFFileProblem(failed) }
             var made: CVPixelBuffer?
@@ -221,31 +299,30 @@ enum VideoMaker {
             guard context != nil, adaptor.append(buffer, withPresentationTime: CMTime(value: CMTimeValue(i), timescale: CMTimeScale(fps))) else { throw WFFileProblem(failed) }
         }
         input.markAsFinished()
-        if let voice {
-            while !voice.input.isReadyForMoreMediaData, writer.status == .writing { try await Task.sleep(for: .milliseconds(4)) }
-            if writer.status == .writing { voice.input.append(voice.buffer) }
-            voice.input.markAsFinished()
+        while voice != nil, !ended, writer.status == .writing {
+            guard Date().timeIntervalSince(started) < limit else { writer.cancelWriting(); throw WFFileProblem(tooSlow) }
+            feed(until: .infinity)
+            if !ended { try await Task.sleep(for: .milliseconds(4)) }
         }
         writer.endSession(atSourceTime: CMTime(value: CMTimeValue(total), timescale: CMTimeScale(fps)))
         await writer.finishWriting()
         guard writer.status == .completed, let data = try? Data(contentsOf: file), !data.isEmpty else { throw WFFileProblem(failed) }
-        return data
+        return (data, voice != nil)
     }
 
-    /// The sound as one buffer of 32-bit samples, cut to the film's length.
-    private static func pcm(_ sound: VideoSound, most seconds: Double) -> CMSampleBuffer? {
-        let frames = min(sound.samples.count / max(1, sound.channels), Int(seconds * sound.rate))
-        guard frames > 0, sound.channels > 0 else { return nil }
-        let bytes = frames * sound.channels * MemoryLayout<Float>.size
+    /// A part of the sound as a buffer of 32-bit samples, at its own time in the film.
+    private static func pcm(_ sound: VideoSound, from: Int, count: Int) -> CMSampleBuffer? {
+        guard count > 0, sound.channels > 0, (from + count) * sound.channels <= sound.samples.count else { return nil }
+        let bytes = count * sound.channels * MemoryLayout<Float>.size
         var format = AudioStreamBasicDescription(mSampleRate: sound.rate, mFormatID: kAudioFormatLinearPCM, mFormatFlags: kAudioFormatFlagIsFloat | kAudioFormatFlagIsPacked,
                                                  mBytesPerPacket: UInt32(sound.channels * 4), mFramesPerPacket: 1, mBytesPerFrame: UInt32(sound.channels * 4),
                                                  mChannelsPerFrame: UInt32(sound.channels), mBitsPerChannel: 32, mReserved: 0)
         var description: CMAudioFormatDescription?, block: CMBlockBuffer?, buffer: CMSampleBuffer?
         guard CMAudioFormatDescriptionCreate(allocator: nil, asbd: &format, layoutSize: 0, layout: nil, magicCookieSize: 0, magicCookie: nil, extensions: nil, formatDescriptionOut: &description) == noErr, let description,
               CMBlockBufferCreateWithMemoryBlock(allocator: nil, memoryBlock: nil, blockLength: bytes, blockAllocator: nil, customBlockSource: nil, offsetToData: 0, dataLength: bytes, flags: 0, blockBufferOut: &block) == noErr, let block,
-              sound.samples.withUnsafeBytes({ CMBlockBufferReplaceDataBytes(with: $0.baseAddress!, blockBuffer: block, offsetIntoDestination: 0, dataLength: bytes) }) == noErr,
-              CMAudioSampleBufferCreateReadyWithPacketDescriptions(allocator: nil, dataBuffer: block, formatDescription: description, sampleCount: frames,
-                                                                   presentationTimeStamp: .zero, packetDescriptions: nil, sampleBufferOut: &buffer) == noErr else { return nil }
+              sound.samples.withUnsafeBytes({ CMBlockBufferReplaceDataBytes(with: $0.baseAddress! + from * sound.channels * MemoryLayout<Float>.size, blockBuffer: block, offsetIntoDestination: 0, dataLength: bytes) }) == noErr,
+              CMAudioSampleBufferCreateReadyWithPacketDescriptions(allocator: nil, dataBuffer: block, formatDescription: description, sampleCount: count,
+                                                                   presentationTimeStamp: CMTime(value: CMTimeValue(from), timescale: CMTimeScale(sound.rate)), packetDescriptions: nil, sampleBufferOut: &buffer) == noErr else { return nil }
         return buffer
     }
 }
