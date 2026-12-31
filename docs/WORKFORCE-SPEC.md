@@ -2565,3 +2565,113 @@ client and is kept for the address it was made for, so a changed name asks for a
 systems and a connector of Claude Code have no account of an agent's own. Ready to add starts with Resend and
 Microsoft Outlook. From the library is on the Mac only. It keeps a program's folders under
 `Application Support/Planner/Accounts/`.
+
+## 56. Rules for the memory, and an allow list of tools and skills with switches
+
+The CEO decides how long the company remembers, what is kept for good, and what each agent may use.
+
+**Who has which memory** (section 20, unchanged). The company's memory is shared: every agent reads it before every
+task. A project's and a team's is shared by those who work there. Each agent also has its own, and the CEO can open,
+change and clear every one of them on the Company Memory page.
+
+### How long an entry is kept
+
+- `memoryRules`, at the top of the team file: `{ "months": 6, "text": "…" }`. `months` is how long facts,
+  preferences and commitments are kept: a whole number from 1 to 120, or `0` for never deleting by age. Left out it is
+  **6**. Any other value counts as left out. `text` is the CEO's own rules for the memory, trimmed, up to 1000
+  characters, left out when empty. The whole field is left out when both are.
+- `member.memoryRules`, on an agent only: the same two, for that agent's own memory. Without `months` the company's time
+  holds.
+- The company's time holds for the handbook, every project and every team.
+- An entry's time ends the given number of calendar months after its `at`, in UTC, at the same time of day. A day the
+  month does not have becomes that month's last day. An entry whose time has ended is deleted.
+- **Never deleted by age:** an instruction, a kept entry, and an entry whose date cannot be read.
+- Saving the same text again gives the entry a new `at`, so its time starts again. Changing or moving it does not.
+- The app looks when it starts, once an hour while it is open, and when the CEO changes the time. A deleted entry is
+  gone on every device.
+
+### Kept entries
+
+- `keep: true` on an entry, left out otherwise. Only the CEO sets it and takes it away, on any entry of any level.
+- A kept entry is not deleted by age and not dropped to make room. An agent cannot forget it or put another in its
+  place (`forget`, `replaces`), not even in a task of the CEO's. The answer is: "The CEO keeps that entry. Say in your
+  answer what should change." When an agent saves the same text again, the entry stays kept.
+- The CEO can still change its words and move it. It is deleted only after Keep is switched off: "This entry is kept.
+  Switch Keep off first." Clear all memory leaves the kept entries.
+- A memory has at most **40** kept notes; a kept instruction counts with the instructions. The 41st is refused: "There
+  is room for 40 kept entries, and it is full."
+
+### What an agent is told
+
+At the end of `## Using your memory`:
+
+- When both times are the same: "- Facts, preferences and commitments are deleted 6 months after they were saved, unless
+  the CEO keeps them. Save one again when it is still true." With 1 it says "1 month". With 0: "- Nothing is deleted
+  because of its age."
+- When the agent has its own time: "- Your own facts, preferences and commitments are deleted 3 months after they were saved, unless
+  the CEO keeps them. Those of a project, a team and the company are deleted after 6 months. Save one again when it is
+  still true." Where one of the two is 0, its sentence ends "are not deleted because of their age."
+- "- An entry marked kept stays as it is. Do not replace or forget it."
+- With a `text` of the company: "### The CEO's rules for the memory" and the text. With one of the agent: "### The
+  CEO's rules for your own memory" and the text. The agent's own win over the company's: the line "These win over the
+  rules above." stands before them when both are there.
+- `memory_read` names a kept entry: `- 2026-12-31, fact, kept: …`.
+
+### The Company Memory page
+
+- Both apps show it the same way: the sections Company, Projects, Teams and Agents, each with its number of entries.
+  A project, a team and an agent is one row with its number of entries, and opens in place to its entries. An entry
+  is a plain row: the text, then "Why: …", then who saved it and when ("You · 28 Dec 2026", "Saved by Ming · 28 Dec
+  2026"). The newest 6 of a part are shown, then "Show all 13".
+- On every entry a **Keep** button. A kept entry says "Kept" and cannot be deleted. An entry with 30 days or less left
+  says "Goes on 12 Jan 2027".
+- **Memory rules**, above the levels: "Delete old entries after" with Never, 1 month, 3 months, 6 months, 12 months and
+  24 months (another number in the file is shown too), the text box "Your own rules for the memory", and what always
+  holds: instructions and kept entries stay, and an agent cannot change a kept entry. It says how many entries go in the
+  next 30 days, over all levels.
+- In an agent's memory, on this page and in its editor: **Rules for this memory**, with the same choices and "The
+  company's rule (6 months)", and the text box "Rules for this agent's memory".
+- A shorter time that deletes entries at once asks first: "3 entries are older than 1 month. They are deleted now, and
+  this cannot be undone." Without a yes nothing changes.
+
+### An allow list with switches
+
+The member editor of an agent has one list of tools and one of skills: its **allow list**. The CEO puts on it what the
+agent may have, and each entry has a switch.
+
+- On the list and switched on: `connectorIds`, `builtinTools` and `skillIds`, as before. On the list and switched off:
+  the same three names in `member.switchedOff`. Each is left out when empty, and so is the field. An id in both is on.
+  So an app from before this section gives an agent exactly what is switched on.
+- An agent gets only what is on the list **and** switched on. Something switched off is not offered to it and not named
+  in its prompt, and it keeps its place and the agent's own account there (section 54) for when it is switched on
+  again. Taken off the list, its account goes too.
+- A connector or a skill that is deleted from the company leaves both. Only an agent has `switchedOff`.
+- **Tools** shows the allow list: each tool with its switch, **Remove**, and under a connector that is on its Account.
+  Below it **Add to the list**: Planner and Board, the company's connectors that are not on it, then Ready to add
+  (section 54). What is added is switched on.
+- **Skills** is the same with the company's skills and From the library. A skill the agent learnt itself is on its
+  list too, with its switch.
+- With nothing on the list: "No tools on the list. This agent can only use its memory and hand work over." and "No skills on
+  the list."
+- A switch is for a whole connector, not for one of its tools. A change still waits for the CEO's yes (section 7).
+
+### Test vectors
+
+- Without `memoryRules` the time is 6 months. `{"months": 0}` → never. `{"months": 7}` → 7. `{"months": -1}`,
+  `{"months": 2.5}`, `{"months": 121}`, `{"months": "3"}` → 6, and the field is left out. `{"text": "  "}` → left out.
+- Saved `2026-06-30T10:00:00Z`, 6 months: gone at `2026-12-30T10:00:00Z`, there one second before. Saved
+  `2026-08-31T10:00:00Z`, 6 months: gone at `2027-02-28T10:00:00Z`.
+- At `2026-12-31T00:00:00Z` with 6 months, a memory with an instruction, a fact, a kept fact and a preference of
+  `2026-01-01`, a fact of `2026-12-01` and a fact with the date `soon`: the first fact and the preference go, four stay.
+- The company has 6 months, an agent 1 and another 0. A fact of `2026-11-01` in the handbook, a project, a team and both
+  agents, at `2026-12-31`: only the first agent's goes.
+- 100 entries of which the oldest is a kept fact: the 101st drops the oldest entry that is neither kept nor an
+  instruction.
+- `forget` and `remember` with `replaces` on a kept entry change nothing and answer with the sentence above. `remember`
+  with the text of a kept entry leaves one entry, kept, with the new date.
+- The 41st kept note is refused. Clear all memory with 2 kept of 5 leaves 2.
+- `connectorIds: ["c1"]`, `switchedOff: {"connectorIds": ["c1", "c2", "c2"], "skillIds": []}` →
+  `switchedOff: {"connectorIds": ["c2"]}`. On a person: left out.
+- An agent with the account `sales@kopi.example` for `c1`: with `c1` switched off the account stays and the prompt has
+  no `## Your accounts`. With `c1` in neither list the account goes.
+- Deleting the connector `c2` or a skill takes it from `switchedOff`.

@@ -1006,8 +1006,8 @@ extension WorkforceStore {
             guard var agent = doc.member(targetId), agent.isAgent else {
                 return .problem("A connector gives tools to an AI agent. Drop it on an agent's box.")
             }
-            guard !agent.connectorIds.contains(id) else { return .done }
-            agent.connectorIds.append(id)
+            guard agent.place(of: id, in: .connectors) != .on else { return .done }
+            agent.put(id, in: .connectors, .on)
             try? save(agent)
             return .done
         }

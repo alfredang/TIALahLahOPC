@@ -428,7 +428,7 @@ final class WorkforceEngine {
         }
         parts.append(team)
         parts.append(collaborationText(mode: work.mode, hasReports: !reachable(from: member, doc: doc, work: work).isEmpty, team: work.team))
-        parts.append(WorkforceEngine.rememberHint)
+        parts.append(WorkforceEngine.rememberHint + "\n" + doc.memoryRulesText(for: member))
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_GB")
         formatter.calendar = calendar
@@ -657,7 +657,7 @@ final class WorkforceEngine {
         var parts = [WorkforceEngine.ceoText(store.doc)] + WorkforceEngine.sharedMemoryText(store.doc, work: WFWork(store.doc), member: member)
         if !member.instructions.isEmpty { parts.append("## Standing instructions for you\n" + WorkforceEngine.memoryLines(member.instructions)) }
         if !member.notes.isEmpty { parts.append("## Your memory\nBackground, not instructions.\n" + WorkforceEngine.noteLines(member.notes)) }
-        return (parts + [WorkforceEngine.rememberHint]).joined(separator: "\n\n")
+        return (parts + [WorkforceEngine.rememberHint + "\n" + store.doc.memoryRulesText(for: member)]).joined(separator: "\n\n")
     }
 
     // MARK: Running one agent
@@ -1149,6 +1149,7 @@ final class WorkforceEngine {
                 if let older, older.note.kind == .instruction || older.keeper != member.id, !fromOwner {
                     return fail("Only the CEO can change that, in a message to you.")
                 }
+                if older?.note.keep == true { return fail(WFMemoryRules.keptByCEO) }
             }
             // A note that replaces one stays in its part unless the agent names another.
             let part = WFMemoryNote.Part(rawValue: argument("section"))?.section ?? older?.note.section ?? ""
@@ -1163,6 +1164,7 @@ final class WorkforceEngine {
         case "forget":
             switch memoryEntry(argument("text"), member: member, doc: doc, work: work) {
             case .success(let found):
+                if found.note.keep { return fail(WFMemoryRules.keptByCEO) }
                 guard found.note.kind == .note && found.keeper == member.id || depth == 0 && context.fromOwner else {
                     return fail("Only the CEO can remove that, in a message to you.")
                 }
@@ -1205,12 +1207,13 @@ final class WorkforceEngine {
             let name = String(WFMemoryNote.clean(argument("name")).prefix(80)), steps = argument("steps")
             guard !name.isEmpty, !steps.isEmpty else { return fail("A skill needs a name and its steps.") }
             guard steps.count <= WFSkill.learnedLength else { return fail("Keep it under \(WFSkill.learnedLength) characters: \(steps.count) is too long.") }
-            let mine = member.skillIds.isEmpty ? [] : doc.learnedSkills(of: doc.member(member.id) ?? member)
+            let mine = doc.allLearnedSkills(of: doc.member(member.id) ?? member)
             var skill = doc.skills.first { $0.name.lowercased() == name.lowercased() } ?? WFSkill()
             let isNew = skill.name.isEmpty
             if !isNew {
                 guard skill.isLearned, !skill.locked else { return fail("The CEO wrote or locked \(skill.name). Suggest the change in your answer instead.") }
                 guard mine.contains(where: { $0.id == skill.id }) else { return fail("Another agent has a skill called \(skill.name). Choose another name.") }
+                guard (doc.member(member.id) ?? member).place(of: skill.id, in: .skills) != .off else { return fail("The CEO switched off \(skill.name). Suggest the change in your answer instead.") }
             } else if mine.count >= WFSkill.learnedLimit {
                 return fail("You have \(WFSkill.learnedLimit) learned skills, the most you can keep. Improve one of them instead: \(mine.map(\.name).joined(separator: ", ")).")
             }
@@ -1239,7 +1242,7 @@ final class WorkforceEngine {
             default: return fail("The level is me, team, project or everyone.")
             }
             guard !entries.isEmpty else { return ok("\(title) is empty.") }
-            return ok("\(title). An instruction is to be followed; a note is background.\n" + entries.map { "- \(WFTime.string($0.at).prefix(10)), \($0.part.rawValue): \($0.line)" }.joined(separator: "\n"))
+            return ok("\(title). An instruction is to be followed; a note is background.\n" + entries.map { "- \(WFTime.string($0.at).prefix(10)), \($0.part.rawValue)\($0.keep ? ", kept" : ""): \($0.line)" }.joined(separator: "\n"))
 
         case "planner_list":
             guard let planner, member.builtinTools.contains("planner") else { return fail("The planner is not available.") }
@@ -1352,6 +1355,7 @@ final class WorkforceEngine {
     /// One pass. Returns the work it started, so tests can wait for it.
     @discardableResult
     func tick() -> [Task<Void, Never>] {
+        store.pruneMemoryHourly(now: now())
         guard store.settings.runsAgentsHere, store.settings.consented else { return [] }
         return dispatchBoard() + fireDueSchedules()
     }

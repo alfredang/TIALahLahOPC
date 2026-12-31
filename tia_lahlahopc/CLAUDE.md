@@ -453,6 +453,20 @@ Spec sections 25 to 28. Checks: `scripts/test-workforce.swift` (551) and the new
   beside Telegram and WhatsApp. **Not tried against the live services yet**: only what they send was tested, from
   their documented shapes. Services that need a public webhook (LINE, Teams, Google Chat…) are listed as not possible.
 
+## Not released yet: rules for the memory, and an allow list with switches
+
+Spec section 56. Pure logic in `PlannerApp/Workforce/WorkforceMemoryRules.swift`; checks: `scripts/test-workforce.swift` (`memoryRules()`).
+
+- `doc.memoryRules` (months, 6 when left out, 0 is never; the CEO's text) and `member.memoryRules` for one agent's own memory. Facts,
+  preferences and commitments go by age. Instructions, kept entries (`WFMemoryNote.keep`) and unreadable dates never do.
+- `WorkforceStore.pruneMemory` runs at the start, after an iCloud pull and once an hour. It changes neither `updatedAt` nor `metaAt`
+  on purpose: every device prunes for itself, and a prune must never win over an edit made on another device.
+- The allow list is what is on (`connectorIds`, `skillIds`) plus `member.switchedOff`. The engine reads only what is on, so it needs no check
+  of its own. Deleting a connector or a skill must clear both (`takeOffLists`).
+- `WorkforceStore.save(member)` keeps the stored memory rules: they are changed with `setMemoryRules` only, never by an open editor.
+- Pictures: `-debugSidebar memory`, with `-debugMemoryPart fact` for another part. A replayed click cannot press the segmented control: it waits for a
+  real mouse and the app hangs.
+
 ## 4.34: the chat box is one card, with a model menu
 
 Spec section 44 ("The box", "Model menu"). `WFAssistantChatView` draws the card; `WFAssistant.modelChoices` and `picking`

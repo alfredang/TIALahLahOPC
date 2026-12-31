@@ -61,37 +61,76 @@ enum WFAccountPlace {
     }
 }
 
-/// "Ready to add" in the member editor: each ready-made connector the company does not have yet, email first.
-/// Switching one on adds it to the company's connectors at once and gives it to this agent.
-struct WFReadyToAddSection: View {
+/// One entry of an agent's allow list (spec section 56): a switch, and Remove to take it off the list.
+struct WFAllowRow: View {
+    var name: String
+    var hint = ""
+    @Binding var isOn: Bool
+    /// Nil for what cannot be taken off, such as a skill the agent learned itself.
+    var remove: (() -> Void)?
+
+    var body: some View {
+        HStack(spacing: 10) {
+            VStack(alignment: .leading) {
+                Text(name).foregroundStyle(isOn ? .primary : Theme.secondaryText)
+                if !hint.isEmpty { Text(hint).font(.ll(.caption)).foregroundStyle(Theme.secondaryText).lineLimit(3) }
+            }
+            .accessibilityHidden(true)
+            Spacer(minLength: 8)
+            Toggle(name, isOn: $isOn).labelsHidden()
+                .help(isOn ? "Switched on" : "On the list, and switched off")
+                .accessibilityHint(hint)
+                .accessibilityIdentifier("workforce.member.allowed.\(name)")
+            if let remove {
+                Button(action: remove) { Image(systemName: "xmark") }
+                    .buttonStyle(.borderless).foregroundStyle(Theme.secondaryText)
+                    .help("Take it off the list").accessibilityLabel("Remove \(name) from the list")
+            }
+        }
+    }
+}
+
+/// One thing that is not on the list.
+struct WFAddRow: View {
+    var name: String
+    var hint = ""
+    var add: () -> Void
+
+    var body: some View {
+        HStack(spacing: 10) {
+            VStack(alignment: .leading) {
+                Text(name)
+                if !hint.isEmpty { Text(hint).font(.ll(.caption)).foregroundStyle(Theme.secondaryText).lineLimit(2) }
+            }
+            Spacer(minLength: 8)
+            Button("Add", action: add).llButton()
+                .accessibilityLabel("Add \(name)").accessibilityIdentifier("workforce.member.add.\(name)")
+        }
+    }
+}
+
+/// "Ready to add" under Add to the list: each ready-made connector the company does not have yet, email first.
+/// Adding one gives it to the company at once, and to this agent.
+struct WFReadyToAddRows: View {
     @Environment(Workforce.self) private var workforce
     @Binding var member: WFMember
 
     var body: some View {
         let ready = WFOwnAccounts.readyToAdd(WFReadyConnector.all + WFReadyConnector.programs, have: workforce.store.doc.connectors)
         if !ready.isEmpty {
-            Section {
-                ForEach(ready) { item in
-                    Toggle(isOn: Binding(get: { false }, set: { on in
-                        guard on, let connector = WFAccountPlace.add(item, to: workforce.store) else { return }
-                        if !member.connectorIds.contains(connector.id) { member.connectorIds.append(connector.id) }
-                    })) {
-                        VStack(alignment: .leading) {
-                            Text(item.name)
-                            Text(item.about).font(.ll(.caption)).foregroundStyle(Theme.secondaryText)
-                        }
-                    }
-                    .accessibilityIdentifier("workforce.member.ready.\(item.name)")
+            WFAddNote(title: "Ready to add", text: "Adding one gives it to the company at once, and to this agent.")
+            ForEach(ready) { item in
+                WFAddRow(name: item.name, hint: item.about) {
+                    guard let connector = WFAccountPlace.add(item, to: workforce.store) else { return }
+                    member.put(connector.id, in: .connectors, .on)
                 }
-            } header: { Text("Ready to add") } footer: {
-                Text("Switching one on adds it to the company's connectors at once and gives it to this agent.")
             }
         }
     }
 }
 
-/// "From the library" in the member editor: each skill of the library the company does not have yet.
-struct WFLibrarySkillsSection: View {
+/// "From the library" under Add to the list: each skill of the library the company does not have yet.
+struct WFLibrarySkillRows: View {
     @Environment(Workforce.self) private var workforce
     @Binding var member: WFMember
 
@@ -99,22 +138,25 @@ struct WFLibrarySkillsSection: View {
         let have = Set(workforce.store.doc.skills.map { $0.name.lowercased() })
         let fresh = (WFAccountPlace.desk?.librarySkills ?? []).filter { !have.contains($0.name.lowercased()) }
         if !fresh.isEmpty {
-            Section {
-                ForEach(fresh) { entry in
-                    Toggle(isOn: Binding(get: { false }, set: { on in
-                        guard on, let skill = WFAccountPlace.desk?.addSkill(entry.id) else { return }
-                        if !member.skillIds.contains(skill.id) { member.skillIds.append(skill.id) }
-                    })) {
-                        VStack(alignment: .leading) {
-                            Text(entry.name)
-                            if !entry.description.isEmpty { Text(entry.description).font(.ll(.caption)).foregroundStyle(Theme.secondaryText).lineLimit(2) }
-                        }
-                    }
-                    .accessibilityIdentifier("workforce.member.library.\(entry.name)")
+            WFAddNote(title: "From the library", text: "Adding one gives it to the company at once, and to this agent.")
+            ForEach(fresh) { entry in
+                WFAddRow(name: entry.name, hint: entry.description) {
+                    guard let skill = WFAccountPlace.desk?.addSkill(entry.id) else { return }
+                    member.put(skill.id, in: .skills, .on)
                 }
-            } header: { Text("From the library") } footer: {
-                Text("Switching one on adds it to the company's skills at once and gives it to this agent.")
             }
+        }
+    }
+}
+
+struct WFAddNote: View {
+    var title: String
+    var text: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title).fontWeight(.semibold)
+            Text(text).font(.ll(.caption)).foregroundStyle(Theme.secondaryText)
         }
     }
 }

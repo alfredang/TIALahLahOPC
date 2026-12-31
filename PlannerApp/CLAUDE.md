@@ -125,6 +125,9 @@ CloudKit sync with the Mac edition; Mac notes are in `../tia_lahlahopc/CLAUDE.md
 - Tests: `scripts/test-workforce.swift` (run line at its top, 791 checks, no simulator),
   `PlannerAppUITests/WorkforceTests.swift` and `HomeNavigationTests.swift` (tabs, Home, Projects,
   More menu; it saves screenshots to `$SHOT_DIR` when run with `TEST_RUNNER_SHOT_DIR=<dir>`).
+- **Memory rules and the allow list** (spec section 56, `WorkforceMemoryRules.swift`): the phone has Keep, an agent's own
+  rules and the allow list with switches in the member editor. The company's rule is set on the Mac's Company Memory page and
+  holds on the phone too, which deletes old entries itself.
 - Company ▸ Profile ends with **Company profile file** (`WFCompanyFileSection`, spec section 43): export and import the five profile
   fields as JSON (`lahlah.company/1`). Several companies (spec section 42) are in LahLah OPC for Windows and Mac only.
 - **Lock with Face ID** (spec section 46, `Views/AppLock.swift`, iOS only): `AppLock.shared`, switch in Settings ▸ This app,

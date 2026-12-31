@@ -100,6 +100,28 @@ final class WorkforceTests: XCTestCase {
         shot(app, "memory-preferences")
     }
 
+    /// Spec section 56: a tool on the allow list is switched off and stays there, and an entry of the memory is kept.
+    func testAllowListSwitchAndKeep() {
+        let app = launch(["-workforceDemo", "-workforceTeam"])
+        let atlas = element(app, "workforce.member.Atlas")
+        XCTAssertTrue(atlas.waitForExistence(timeout: 10))
+        atlas.tap()
+        let planner = app.switches["workforce.member.allowed.Planner"].firstMatch
+        for _ in 0..<12 where !(planner.exists && planner.isHittable) { app.swipeUp() }
+        XCTAssertEqual(planner.value as? String, "1")
+        planner.switches.firstMatch.tap()
+        XCTAssertEqual(planner.value as? String, "0", "switched off, and still on the list")
+        shot(app, "allow-list")
+        let preferences = element(app, "workforce.memory.part.preference")
+        for _ in 0..<12 where !(preferences.exists && preferences.isHittable) { app.swipeUp() }
+        preferences.tap()
+        let keep = app.buttons["Keep this entry"].firstMatch
+        XCTAssertTrue(keep.waitForExistence(timeout: 3))
+        keep.tap()
+        XCTAssertTrue(app.buttons["Kept"].firstMatch.waitForExistence(timeout: 3))
+        shot(app, "memory-kept")
+    }
+
     private func shot(_ app: XCUIApplication, _ name: String) {
         guard let folder = ProcessInfo.processInfo.environment["SHOT_DIR"] else { return }
         try? app.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: folder).appendingPathComponent("\(name).png"))

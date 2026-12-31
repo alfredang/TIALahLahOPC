@@ -1,7 +1,7 @@
 // Tests for the Workforce engine (docs/WORKFORCE-SPEC.md, section 10): schedules, the org chart,
 // the team file, iCloud merge, the model wire formats, the MCP client and the agent run loop,
 // against a scripted network. Nothing here calls a real provider.
-// Run: xcrun swiftc -D DEBUG -parse-as-library PlannerApp/Workforce/Workforce{JSON,Models,Schedule,Providers,MCP,Store,Engine,Roster,Live,Flow,Samples,Teams,Goals,Assistant,Accounts,OwnAccounts}.swift scripts/test-workforce.swift -o /tmp/lahlah-workforce-tests && /tmp/lahlah-workforce-tests   (prints "OK: N checks passed")
+// Run: xcrun swiftc -D DEBUG -parse-as-library PlannerApp/Workforce/Workforce{JSON,Models,Schedule,Providers,MCP,Store,Engine,Roster,Live,Flow,Samples,Teams,Goals,Assistant,Accounts,OwnAccounts,MemoryRules}.swift scripts/test-workforce.swift -o /tmp/lahlah-workforce-tests && /tmp/lahlah-workforce-tests   (prints "OK: N checks passed")
 import Foundation
 
 /// A network that answers from a script and remembers what it was sent.
@@ -1510,6 +1510,7 @@ struct WorkforceTests {
         await engineA2AAndSchedules()
         await mcpClient()
         await ownAccounts()
+        await memoryRules()
         roster()
         taskPage()
         projectMembers()
@@ -2378,6 +2379,217 @@ struct WorkforceTests {
         check(names.contains("my_notion__search") && names.contains("my_notion__fetch"), "connector tools are offered as <slug>__<tool>: \(names)")
         let toolMessage = (try? JSONValue.parse(modelRequests[1].httpBody ?? Data()))?["messages"].arrayValue?.last
         equal(toolMessage?["content"], "Found 2 pages\n[image content]", "and the result reaches the model")
+    }
+
+    // MARK: Rules for the memory, and the allow list (spec section 56)
+
+    @MainActor
+    static func memoryRules() async {
+        func fact(_ text: String, _ date: String = "2026-01-01T00:00:00Z", keep: Bool = false, section: String = "") -> WFMemoryNote {
+            var note = WFMemoryNote(at: at(date), text: text, section: section)
+            note.keep = keep
+            return note
+        }
+        let now = at("2026-12-31T00:00:00Z")
+
+        // The time, and what counts as left out.
+        equal(WorkforceDoc().memoryMonths, 6, "56: 6 months unless the CEO chose")
+        equal(WFMemoryRules(json: ["months": 0]).months, 0, "56: 0 is never")
+        equal(WFMemoryRules(json: ["months": 7]).months, 7, "56: another number is kept")
+        for bad: JSONValue in [.number(-1), .number(2.5), .number(121), "3", .null] { check(WFMemoryRules(json: ["months": bad]).isEmpty, "56: \(bad) months counts as left out") }
+        check(WFMemoryRules(json: ["text": "  "]).isEmpty && WFMemoryRules(text: String(repeating: "x", count: 1_200)).text.count == 1_000, "56: a blank text is left out, a long one is cut")
+        var doc = WorkforceDoc.starter()
+        check(doc.json["memoryRules"].isNull && (doc.json["members"].arrayValue ?? []).allSatisfy { $0["memoryRules"].isNull && $0["switchedOff"].isNull }, "56: without rules no key is written")
+        doc.memoryRules = WFMemoryRules(json: ["months": 3, "text": "Be brief.", "later": 1])
+        doc.members[1].memoryRules = WFMemoryRules(months: 0)
+        doc.members[0].memoryRules = WFMemoryRules(months: 1)
+        let read = try? WorkforceDoc(json: doc.json)
+        check(read?.memoryRules == doc.memoryRules && read?.members[1].memoryRules.months == 0 && read?.members[0].memoryRules.isEmpty == true, "56: the rules go round, and a person has none")
+        equal(doc.json["memoryRules"], ["months": 3, "text": "Be brief.", "later": 1], "56: as the file has them")
+
+        // When an entry goes.
+        func end(_ date: String, _ months: Int = 6) -> String { WFMemoryRules.end(of: fact("x", date), months: months).map(WFTime.string) ?? "never" }
+        equal(end("2026-06-30T10:00:00Z"), "2026-12-30T10:00:00Z", "56: calendar months later, at the same time")
+        equal(end("2026-08-31T10:00:00Z"), "2027-02-28T10:00:00Z", "56: on the month's last day when it has no such day")
+        equal(end("2026-08-31T10:00:00Z", 0), "never", "56: never is never")
+        var one = WorkforceDoc.starter()
+        one.members[1].memory = [fact("old", "2026-06-30T10:00:00Z")]
+        var before = one
+        equal(before.pruneMemory(now: at("2026-12-30T09:59:59Z")), 0, "56: there one second before")
+        equal(before, one, "56: and nothing else changed")
+        equal(one.pruneMemory(now: at("2026-12-30T10:00:00Z")), 1, "56: gone when its time has ended")
+        var mixed = WorkforceDoc.starter()
+        let odd = WFMemoryNote(json: ["at": "soon", "text": "odd"])
+        mixed.members[1].memory = [WFMemoryNote(at: at("2026-01-01T00:00:00Z"), text: "rule", kind: .instruction), fact("old"), fact("kept", keep: true), fact("likes", section: "preference"), fact("new", "2026-12-01T00:00:00Z"), odd]
+        mixed.pruneMemory(now: now)
+        equal(mixed.members[1].memory.map(\.text), ["rule", "kept", "new", "odd"], "56: instructions, kept entries and unreadable dates never go by age")
+        equal(odd.json["at"], "soon", "56: a date that cannot be read is written back as it was")
+
+        // The company's time holds for the shared levels, and an agent may have its own.
+        var levels = WorkforceDoc.starter()
+        let november = [fact("x", "2026-11-01T00:00:00Z")]
+        var project = WFProject(name: "Launch"); project.memory = november
+        levels.projects = [project]
+        levels.teamMemory = ["dept:sales": november]
+        for index in 0...2 { levels.members[index].memory = november }
+        levels.members[1].memoryRules.months = 1
+        levels.members[2].memoryRules.months = 0
+        var after = levels
+        equal(after.pruneMemory(now: now), 1, "56: only the agent with one month loses its entry")
+        check(after.members[1].memory.isEmpty && after.members[0].memory.count == 1 && after.members[2].memory.count == 1, "56: the others keep theirs")
+        equal([levels.memoryGone(withMonths: 1, now: now), levels.memoryGone(withMonths: 3, for: levels.members[1].id, now: now), levels.memoryGone(withMonths: nil, for: levels.members[1].id, now: now)], [4, 0, 0], "56: what another time would delete at once")
+        var soon = WorkforceDoc.starter()
+        soon.members[1].memory = [fact("a", "2026-07-15T00:00:00Z"), fact("b", "2026-12-01T00:00:00Z")]
+        equal(soon.memoryGoingSoon(now: now), 1, "56: one goes in the next 30 days")
+        check(WFMemoryRules.goesSoon(soon.members[1].memory[0], months: 6, now: now) == at("2027-01-15T00:00:00Z") && WFMemoryRules.goesSoon(soon.members[1].memory[1], months: 6, now: now) == nil, "56: and only that one says when")
+
+        // Kept entries.
+        var full = WFMember()
+        full.memory = [fact("kept", keep: true), WFMemoryNote(at: now, text: "rule", kind: .instruction)] + (0..<98).map { fact("n\($0)") }
+        full.remember("new", at: now)
+        check(full.memory.count == 100 && full.memory.prefix(3).map(\.text) == ["kept", "rule", "n1"], "56: the 101st entry drops the oldest that is neither kept nor an instruction")
+        var forty = WFMember()
+        forty.memory = (0..<40).map { fact("k\($0)", keep: true) } + [fact("more"), WFMemoryNote(at: now, text: "rule", kind: .instruction)]
+        check(!forty.keepMemory(forty.memory[40], true) && !forty.memory[40].keep, "56: the 41st kept note is refused")
+        check(forty.keepMemory(forty.memory[41], true) && forty.memory[41].json["keep"] == true, "56: a kept instruction does not count with them")
+        check(forty.moveProblem(forty.memory[41], to: .fact) == WFMemoryRules.keptFull && !forty.moveMemory(forty.memory[41], to: .fact), "56: and cannot become the 41st")
+        let store = makeStore()
+        let nova = store.doc.members[2].id
+        for text in ["a", "b", "c", "d", "e"] { store.remember(text, memberId: nova) }
+        func notes() -> [WFMemoryNote] { store.doc.member(nova)?.memory ?? [] }
+        store.keep(notes()[0], true, memberId: nova)
+        store.keep(notes()[1], true, memberId: nova)
+        store.forget(notes()[0], memberId: nova)
+        equal(notes().count, 5, "56: a kept entry is not deleted")
+        store.move(notes()[0], to: .commitment, memberId: nova)
+        check(notes()[0].keep && notes()[0].part == .commitment, "56: it can be moved, and stays kept")
+        store.clearMemory(of: nova)
+        equal(notes().map(\.text), ["a", "b"], "56: Clear all leaves the kept entries")
+        store.keep(notes()[1], false, memberId: nova)
+        check(notes()[1].json["keep"].isNull, "56: Keep off leaves no key")
+        store.forget(notes()[1], memberId: nova)
+        equal(notes().map(\.text), ["a"], "56: and then it can be deleted")
+        check(store.reword(notes()[0], " a, in short ", why: "Clearer", memberId: nova), "56: a kept entry's words can be changed")
+        check(notes()[0].text == "a, in short" && notes()[0].why == "Clearer" && notes()[0].keep && notes()[0].part == .commitment, "56: and it stays kept, in its part")
+        store.remember("other", memberId: nova)
+        let dated = notes()[1]
+        check(!store.reword(dated, "A, in short", why: "", memberId: nova) && !store.reword(dated, "  ", why: "", memberId: nova), "56: not to another entry's words, and not to nothing")
+        check(store.reword(dated, "another", why: "", memberId: nova) && notes()[1].at == dated.at, "56: new words do not start its time again")
+        let opened = [fact("a"), fact("b"), fact("c")]
+        var edited = opened
+        edited[1].keep = true
+        equal(WFMember.mergedMemory(stored: opened + [fact("d")], opened: opened, edited: edited).map { "\($0.text)\($0.keep)" }, ["afalse", "btrue", "cfalse", "dfalse"], "56: Keep in an editor leaves the entry where it was")
+
+        // Changing the time deletes at once; the editor cannot put older rules back.
+        let shop = makeStore()
+        let quill = shop.doc.members[2].id
+        shop.setMemoryRules { $0.months = 0 }
+        shop.remember("long ago", memberId: quill, at: at("2001-01-01T00:00:00Z"))
+        shop.pruneMemory()
+        let stale = shop.doc.member(quill)!
+        equal(stale.memory.count, 1, "56: with never, an old entry stays")
+        shop.setMemoryRules(for: quill) { $0.months = 3; $0.text = "Only prices." }
+        check(shop.doc.member(quill)!.memory.isEmpty && shop.doc.memoryRules.months == 0, "56: a shorter time for one agent deletes its old entry at once")
+        try? shop.save(stale, openedMemory: stale.memory)
+        check(shop.doc.member(quill)!.memoryRules == WFMemoryRules(months: 3, text: "Only prices.") && shop.doc.member(quill)!.memory.isEmpty, "56: saving an older copy of the agent brings neither the rules nor the entry back")
+
+        // iCloud: the rules follow the newer copy, and a prune never beats an edit made elsewhere.
+        var mine = WFSyncState(doc: WorkforceDoc.starter()), theirs = mine
+        theirs.doc.memoryRules.months = 12
+        theirs.metaAt = at("2026-12-03T00:00:00Z")
+        mine.metaAt = at("2026-12-02T00:00:00Z")
+        equal(WFSyncState.merge(mine, theirs).doc.memoryRules.months, 12, "56: the rules sync with the team settings")
+        let updated = shop.doc.members.map(\.updatedAt)
+        shop.setMemoryRules { $0.months = 0 }
+        shop.remember("old again", memberId: shop.doc.members[1].id, at: at("2001-01-01T00:00:00Z"))
+        let stamp = shop.doc.members[1].updatedAt
+        shop.setMemoryRules { $0.months = 6 }
+        check(shop.doc.members[1].memory.isEmpty && shop.doc.members[1].updatedAt == stamp && updated.count == shop.doc.members.count, "56: deleting by age does not make the agent newer")
+
+        // What an agent reads.
+        var told = WorkforceDoc.starter()
+        equal(told.memoryRulesText(for: told.members[1]), "- Facts, preferences and commitments are deleted 6 months after they were saved, unless the CEO keeps them. Save one again when it is still true.\n- An entry marked kept stays as it is. Do not replace or forget it.", "56: the time in words")
+        told.memoryRules = WFMemoryRules(months: 0)
+        check(told.memoryRulesText(for: told.members[1]).hasPrefix("- Nothing is deleted because of its age.\n- An entry"), "56: never in words")
+        told.memoryRules = WFMemoryRules(text: "Be brief.")
+        told.members[1].memoryRules = WFMemoryRules(months: 1, text: "Only prices.")
+        let both = told.memoryRulesText(for: told.members[1])
+        check(both.hasPrefix("- Your own facts, preferences and commitments are deleted 1 month after they were saved, unless the CEO keeps them. Those of a project, a team and the company are deleted after 6 months. Save one again when it is still true.\n"), "56: an agent with its own time reads both")
+        check(both.hasSuffix("\n\n### The CEO's rules for the memory\nBe brief.\n\n### The CEO's rules for your own memory\nThese win over the rules above.\nOnly prices."), "56: and the CEO's words, its own last")
+        told.memoryRules = WFMemoryRules(months: 0)
+        check(told.memoryRulesText(for: told.members[1]).contains("Those of a project, a team and the company are not deleted because of their age. Save"), "56: with never for the company")
+
+        // No agent forgets or replaces a kept entry, and saving it again keeps it with a new date.
+        let web = FakeHTTP()
+        web.handler = { _, index in
+            switch index {
+            case 0: return toolCall("forget", ["text": "Shop closes"])
+            case 1: return toolCall("remember", ["note": "Shop closes at ten", "replaces": "closes at nine"])
+            case 2: return toolCall("remember", ["note": "shop closes at nine"])
+            case 3: return toolCall("memory_read", ["level": "me"])
+            case 4: return toolCall("skill_save", ["name": "Short summary", "description": "d", "steps": "s"])
+            default: return chat("Done.")
+            }
+        }
+        let desk = makeStore()
+        let keeper = desk.doc.members[2].id
+        desk.remember("Shop closes at nine", memberId: keeper)
+        desk.keep(desk.doc.member(keeper)!.memory[0], true, memberId: keeper)
+        var learnt = WFSkill(); learnt.name = "Short summary"; learnt.learnedBy = keeper; learnt.instructions = "One."
+        desk.saveLearned(learnt, memberId: keeper)
+        var quiet = desk.doc.member(keeper)!
+        quiet.put(learnt.id, in: .skills, .off)
+        try? desk.save(quiet)
+        let engine = WorkforceEngine(store: desk, http: web)
+        _ = await engine.run(desk.doc.member(keeper)!, input: "Tidy up.", origin: "task")
+        func answer(_ index: Int) -> String { web.body(index)["messages"].arrayValue?.last?["content"].stringValue ?? "" }
+        equal([answer(1), answer(2)], [WFMemoryRules.keptByCEO, WFMemoryRules.keptByCEO], "56: forget and replaces on a kept entry change nothing")
+        equal(answer(3), "Saved to memory.", "56: the same text can be saved again")
+        check(answer(4).contains("fact, kept: shop closes at nine"), "56: memory_read names a kept entry")
+        check(desk.doc.member(keeper)!.memory.count == 1 && desk.doc.member(keeper)!.memory[0].keep, "56: one entry, still kept")
+        equal(answer(5), "The CEO switched off Short summary. Suggest the change in your answer instead.", "56: a learned skill that is off is not changed")
+        check(!(web.body(0)["messages"].arrayValue?.first?["content"].stringValue ?? "").contains("Short summary") && (web.body(0)["messages"].arrayValue?.first?["content"].stringValue ?? "").contains("- An entry marked kept"), "56: and is not named in the prompt, which has the rules")
+
+        // The allow list.
+        var gmail = WFConnector(); gmail.id = "c1"; gmail.name = "Gmail"; gmail.url = "https://gmail.example.test/mcp"
+        var notesApp = WFConnector(); notesApp.id = "c2"; notesApp.name = "Notes"; notesApp.url = "https://notes.example.test/mcp"
+        var agent = WFMember(); agent.name = "Ming"; agent.connectorIds = ["c1"]; agent.accounts = ["c1": "sales@kopi.example"]
+        var raw = agent.json.objectValue!
+        raw["switchedOff"] = ["connectorIds": ["c1", "c2", "c2"], "skillIds": []]
+        equal(WFMember(json: .object(raw)).json["switchedOff"], ["connectorIds": ["c2"]], "56: each once, and an id in both is on")
+        raw["kind"] = "human"
+        check(WFMember(json: .object(raw)).json["switchedOff"].isNull, "56: a person has no list")
+        agent.put("c1", in: .connectors, .off)
+        check(agent.connectorIds.isEmpty && agent.place(of: "c1", in: .connectors) == .off && agent.allowed(.connectors) == ["c1"], "56: switched off it stays on the list")
+        let round = WFMember(json: agent.json)
+        check(round.accounts == ["c1": "sales@kopi.example"] && WFOwnAccounts.prompt(round, connectors: [gmail]).isEmpty, "56: its account stays, and the prompt has no accounts")
+        agent.put("c1", in: .connectors, .gone)
+        check(agent.accounts.isEmpty && agent.json["switchedOff"].isNull && agent.json["accounts"].isNull, "56: taken off the list, the account goes")
+        agent.put("board", in: .builtin, .off)
+        equal([agent.builtinTools, agent.switchedOff.builtinTools], [["planner"], ["board"]], "56: a built-in tool has the same switch")
+        let company = makeStore()
+        company.save(gmail); company.save(notesApp)
+        var skill = WFSkill(); skill.name = "House style"
+        company.save(skill)
+        var ming = company.doc.members[2]
+        ming.connectorIds = ["c1"]
+        ming.accounts = ["c1": "sales@kopi.example"]
+        ming.put("c2", in: .connectors, .off)
+        ming.put(skill.id, in: .skills, .off)
+        ming.put("c1", in: .connectors, .off)
+        try? company.save(ming)
+        equal(company.doc.members[2].accounts, ["c1": "sales@kopi.example"], "56: the store keeps the account of a tool that is off")
+        company.deleteConnector("c2")
+        company.deleteSkill(skill.id)
+        check(company.doc.members[2].switchedOff.skillIds.isEmpty && company.doc.members[2].switchedOff.connectorIds == ["c1"], "56: a deleted connector or skill leaves the list")
+        var seen = Set<String>()
+        company.update { doc in _ = doc.link([gmail], seen: &seen) }
+        check(company.doc.members[2].place(of: "c1", in: .connectors) == .off, "56: bringing in the Mac's connectors does not switch one on again")
+        let editorCopy = company.doc.members[2]
+        var fresh = WFSkill(); fresh.name = "New way"; fresh.learnedBy = editorCopy.id
+        company.saveLearned(fresh, memberId: editorCopy.id)
+        try? company.save(editorCopy)
+        equal(company.doc.members[2].place(of: fresh.id, in: .skills), .on, "56: a skill learned while the editor was open stays on the list")
     }
 
     // MARK: Each agent has its own tools, and its own account (spec section 54)

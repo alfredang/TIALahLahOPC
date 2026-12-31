@@ -261,6 +261,11 @@ final class Workforce {
             (.fact, "The shop is closed on Sunday", ""), (.preference, "I like short emails", ""), (.commitment, "Send the catering quote by Friday", "")]
         for keeper in [store.doc.ceo?.id, store.doc.coordinator?.id].compactMap({ $0 }) {
             for (part, text, why) in entries { store.remember(text, kind: part.kind, why: why, section: part.section, memberId: keeper) }
+            // One that goes in ten days, and one the CEO keeps (spec section 56).
+            let old = Calendar.current.date(byAdding: .month, value: -WFMemoryRules.standard, to: Date().addingTimeInterval(10 * 86_400)) ?? Date()
+            store.remember("The bean supplier is closed in the first week of January", by: "Nova", memberId: keeper, at: old)
+            store.remember("Table 4 is always kept for the landlord", memberId: keeper)
+            if let kept = store.doc.member(keeper)?.memory.last { store.keep(kept, true, memberId: keeper) }
         }
     }
 

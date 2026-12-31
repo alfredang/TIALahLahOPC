@@ -53,15 +53,16 @@ struct WFHandbookSection: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(note.text).fixedSize(horizontal: false, vertical: true)
                 if !note.why.isEmpty { Text("Why: \(note.why)").font(.ll(.footnote)).foregroundStyle(LL.muted).fixedSize(horizontal: false, vertical: true) }
-                Text("\(note.by.isEmpty ? "" : "Saved by \(note.by) · ")\(note.at.formatted(date: .abbreviated, time: .omitted))").font(.ll(.caption)).foregroundStyle(LL.faint)
+                WFMemoryFrom(note: note, months: workforce.store.doc.memoryMonths)
             }
             Spacer(minLength: 8)
+            WFKeepButton(note: note) { workforce.store.keep(note, !note.keep, memberId: ceo.id) }
             let pinned = note.kind == .instruction
             LLIconButton(pinned ? "pin-off" : "pin", pinned ? "Keep as background" : "Make it an instruction") {
-                workforce.store.forget(note, memberId: ceo.id)
-                workforce.store.remember(note.text, kind: pinned ? .note : .instruction, why: note.why, by: note.by, memberId: ceo.id)
+                workforce.store.move(note, to: pinned ? .fact : .instruction, memberId: ceo.id)
             }
             LLDeleteButton(label: "Delete this entry") { workforce.store.forget(note, memberId: ceo.id) }
+                .disabled(note.keep).opacity(note.keep ? 0.4 : 1).help(note.keep ? WFMemoryRules.stillKept : "")
         }
     }
 
