@@ -374,6 +374,7 @@ struct WFMemberEditor: View {
     @State private var asking = false
     @State private var showsFullPrompt = false
     @State private var newNote = ""
+    @State private var memoryPart = WFMemoryNote.Part.instruction
     @State private var clearingMemory = false
     @State private var soulNote = ""
     @State private var knowledgeNote = ""
@@ -579,42 +580,44 @@ struct WFMemberEditor: View {
 
     private var memory: some View {
         Section {
-            ForEach(Array(member.memory.enumerated().reversed()), id: \.offset) { index, note in
+            WFMemoryTabs(part: $memoryPart, memory: member.memory)
+            ForEach(Array(member.memory.enumerated().reversed()).filter { $0.element.part == memoryPart }, id: \.offset) { index, note in
                 HStack(alignment: .top) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(note.text).fixedSize(horizontal: false, vertical: true)
                         if !note.why.isEmpty { Text("Why: \(note.why)").font(.ll(.footnote)).foregroundStyle(Theme.secondaryText).fixedSize(horizontal: false, vertical: true) }
-                        Text((note.kind == .instruction ? "Standing instruction · " : "") + note.at.formatted(date: .abbreviated, time: .omitted)).font(.ll(.caption)).foregroundStyle(Theme.secondaryText)
+                        Text(note.at.formatted(date: .abbreviated, time: .omitted)).font(.ll(.caption)).foregroundStyle(Theme.secondaryText)
                     }
                     Spacer(minLength: 8)
-                    Button {
-                        member.memory[index].kind = note.kind == .instruction ? .note : .instruction
-                    } label: { Image(systemName: note.kind == .instruction ? "pin.fill" : "pin") }
-                        .buttonStyle(.borderless)
-                        .help(note.kind == .instruction ? "Keep as a plain note" : "Make it a standing instruction")
-                        .accessibilityLabel(note.kind == .instruction ? "Keep as a plain note" : "Make it a standing instruction")
+                    Menu {
+                        ForEach(WFMemoryNote.Part.allCases.filter { $0 != note.part }, id: \.self) { other in
+                            Button("To \(other.title)") { _ = member.moveMemory(note, to: other) }
+                        }
+                    } label: { Image(systemName: "arrow.right.arrow.left") }
+                        .menuStyle(.button).buttonStyle(.borderless).fixedSize()
+                        .accessibilityLabel("Move this entry")
                     Button { member.memory.remove(at: index) } label: { Image(systemName: "trash") }
                         .buttonStyle(.borderless)
                         .accessibilityLabel("Delete this note")
                 }
             }
             HStack {
-                TextField("Tell \(member.displayName) something to follow from now on", text: $newNote).accessibilityIdentifier("workforce.member.memory.new")
+                TextField(memoryPart.example, text: $newNote).accessibilityIdentifier("workforce.member.memory.new")
                 Button("Add") {
-                    if member.remember(newNote, kind: .instruction) { newNote = "" }
+                    if member.remember(newNote, kind: memoryPart.kind, section: memoryPart.section) { newNote = "" }
                 }
                 .disabled(WFMemoryNote.clean(newNote).isEmpty)
                 .accessibilityIdentifier("workforce.member.memory.add")
             }
             if !member.memory.isEmpty {
-                Button("Clear memory", role: .destructive) { clearingMemory = true }
+                Button("Clear all memory", role: .destructive) { clearingMemory = true }
                     .confirmationDialog("Clear \(member.displayName)'s memory?", isPresented: $clearingMemory, titleVisibility: .visible) {
                         Button("Clear \(member.memory.count) note\(member.memory.count == 1 ? "" : "s")", role: .destructive) { member.memory = [] }
                     } message: { Text("The notes are removed when you save. This cannot be undone.") }
             }
             if member.isAgent { Toggle("Learns from its work", isOn: $member.learns).accessibilityIdentifier("workforce.member.learns") }
         } header: { Text("Memory") } footer: {
-            Text("Read at the start of every task. Standing instructions (pinned) are what you told this agent to do from now on: here, or in a message such as “From now on, …”. They are never dropped. The rest are notes it saved itself: up to \(WFMember.memoryLimit), the oldest go first. It also keeps a searchable diary of its tasks on this device.")
+            Text("Read at the start of every task. Instructions are what you told this agent to do from now on: here, or in a message such as “From now on, …”. They are never dropped. Facts, preferences and commitments are notes: up to \(WFMember.memoryLimit) entries in all, the oldest notes go first. It also keeps a searchable diary of its tasks on this device.")
         }
     }
 
