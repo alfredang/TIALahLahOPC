@@ -16,6 +16,10 @@ final class ChatFiles: WFFileSpace {
     @ObservationIgnored private let defaults: UserDefaults?
     /// The files agents wrote in this chat, as they left them.
     @ObservationIgnored private var written: [String: String] = [:]
+    /// Draws a page and puts pictures together as a video (spec section 58). Without it there is a deck only.
+    @ObservationIgnored var render: ChatRendering? = PageRenderer.shared
+    /// A run that must stay out of sight opens nothing: it only notes the file here.
+    @ObservationIgnored private(set) var noted: [String] = []
     private static let key = "assistant.files"
 
     /// The app's own data: no folder that holds it, or is in it, can be attached.
@@ -106,6 +110,12 @@ final class ChatFiles: WFFileSpace {
 
     func write(_ path: String, text: String, replace: @MainActor (String) async -> WFReplaceAnswer) async throws -> WFWritten {
         guard text.utf8.count <= WFFiles.writeMax else { throw WFFileProblem("The text is too long: at most \(WFFiles.sizeText(WFFiles.writeMax)).") }
+        return try await put(path, replace: replace) { Data(text.utf8) }
+    }
+
+    /// Saves a file in an attached folder. A file that is there, and that no agent of this chat left as it is, is only
+    /// replaced after the CEO's yes; `bytes` is asked for after that, so nothing is made for a no.
+    private func put(_ path: String, about: String = "", replace: @MainActor (String) async -> WFReplaceAnswer, bytes: () async throws -> Data) async throws -> WFWritten {
         let places = try WFFiles.places(attached, path, writing: true)
         let old = try Self.look(places.filter { $0.at.kind == .folder && !$0.parts.isEmpty }, path)
         let place = try old?.place ?? WFFiles.newPlace(places, path)
@@ -117,18 +127,107 @@ final class ChatFiles: WFFileSpace {
                 guard answer == .yes else { return .refused(answer) }
             }
         }
-        // Taken off the chat while the question waited: nothing is written there any more.
+        let made = try await bytes()
+        // Taken off the chat while the question waited or the file was made: nothing is written there any more.
         guard attached.contains(where: { $0.id == place.at.id }) else { throw WFFileProblem("That is not attached to this chat any more.") }
-        let file = try Self.save(text, at: place, over: old?.file, name: path)
+        let file = try Self.save(made, at: place, over: old?.file, name: path)
         let info = try Self.info(file, place.name)
         written[file] = info.mark
-        return .saved(name: place.name, text: "\(old == nil ? "Saved" : "Replaced") \(place.name) (\(WFFiles.sizeText(info.size))).")
+        return .saved(name: place.name, text: "\(old == nil ? "Saved" : "Replaced") \(place.name) (\(about.isEmpty ? "" : "\(about), ")\(WFFiles.sizeText(info.size))).")
+    }
+
+    // MARK: Slides, pictures and videos (spec section 58)
+
+    var makes: [WFOutputs.Kind] { [.slides] + (render == nil ? [] : [.picture, .video]) }
+
+    func make(_ path: String, _ what: WFOutputs.Output, replace: @MainActor (String) async -> WFReplaceAnswer) async throws -> WFWritten {
+        try WFOutputs.checkName(what.kind, path)
+        if what.kind != .slides, render == nil { throw WFFileProblem("This computer cannot make a \(what.kind.what).") }
+        // What can be refused is refused before the CEO is asked anything, and before anything is drawn.
+        switch what {
+        case .picture(let page): _ = try WFOutputs.picturesIn(page.html)
+        case .video(let film): for scene in film.scenes { _ = try WFOutputs.picturesIn(scene.html) }
+        case .slides: break
+        }
+        let attached = attached, render = render
+        return try await put(path, about: WFOutputs.about(what).said, replace: replace) {
+            switch what {
+            case .slides(let deck):
+                var pictures: [Int: WFSlides.Picture] = [:]
+                for (i, slide) in deck.slides.enumerated() where !slide.picture.isEmpty {
+                    let found = try Self.bytes(attached, slide.picture, most: WFOutputs.inlineMax)
+                    guard let size = WFOutputs.pictureSize(found.data), size.width > 0, size.height > 0 else { throw WFFileProblem("Slide \(i + 1): \(found.shown) is not a PNG or JPEG picture.") }
+                    pictures[i] = WFSlides.Picture(data: found.data, type: size.type, width: size.width, height: size.height)
+                }
+                return WFSlides.make(deck, pictures: pictures)
+            case .picture(let page):
+                guard let render else { throw WFFileProblem(WFOutputs.notDrawn) }
+                return try await render.picture(try Self.whole(attached, page), width: page.width, height: page.height)
+            case .video(let film):
+                guard let render else { throw WFFileProblem(WFOutputs.noVideo) }
+                var stills: [Data] = []
+                for scene in film.scenes {
+                    stills.append(try await render.picture(try Self.whole(attached, WFOutputs.Page(html: scene.html, width: film.width, height: film.height)), width: film.width, height: film.height))
+                }
+                return try await render.video(stills, seconds: film.scenes.map(\.seconds), width: film.width, height: film.height)
+            }
+        }
+    }
+
+    /// The bytes of an attached file, or of one in an attached folder, that is at most `most` long.
+    nonisolated private static func bytes(_ attached: [WFFiles.Attached], _ name: String, most: Int) throws -> (data: Data, shown: String) {
+        let places = try WFFiles.places(attached, name)
+        guard !places.isEmpty else { throw WFFileProblem("Say which file.") }
+        let (place, file) = try find(places, name), info = try info(file, place.name)
+        guard info.file else { throw WFFileProblem("\(place.name) is a folder. Name a picture in it.") }
+        guard info.size <= most else { throw WFFileProblem("\(place.name) is larger than \(WFFiles.sizeText(most)).") }
+        guard let data = FileManager.default.contents(atPath: file) else { throw WFFileProblem("This Mac does not let the app open \"\(place.name)\".") }
+        return (data, place.name)
+    }
+
+    /// The page with every picture it names from what is attached put into it.
+    nonisolated private static func whole(_ attached: [WFFiles.Attached], _ page: WFOutputs.Page) throws -> String {
+        var data: [String: String] = [:]
+        for src in try WFOutputs.picturesIn(page.html) {
+            let found = try bytes(attached, src, most: WFOutputs.inlineMax)
+            guard let type = WFOutputs.pictureTypes[WFFiles.extensionOf(found.shown)] else { throw WFFileProblem("\(found.shown) is not a picture a page can show. Use PNG, JPEG, GIF, WebP or SVG.") }
+            data[src] = "data:\(type);base64,\(found.data.base64EncodedString())"
+        }
+        return WFOutputs.pageOf(WFOutputs.withPictures(page.html, data), width: page.width, height: page.height)
+    }
+
+    var opens: Bool { true }
+
+    /// Opens a file with its own app: a page in the browser, a deck in PowerPoint. The value is its name in the chat.
+    func open(_ path: String) async throws -> String {
+        let places = try WFFiles.places(attached, path)
+        guard !places.isEmpty else { throw WFFileProblem("Say which file.") }
+        let (place, file) = try Self.find(places, path)
+        if try Self.info(file, place.name).folder { throw WFFileProblem("\(place.name) is a folder. Name a file in it.") }
+        guard WFFiles.opens(file) else { throw WFFileProblem(WFOutputs.notOpened) }
+        // A run on sample data or in a test stays out of sight.
+        if HermesBridge.isSampleRun { noted.append(file) } else if !NSWorkspace.shared.open(URL(fileURLWithPath: file)) { throw WFFileProblem("\"\(place.name)\" could not be opened.") }
+        return place.name
+    }
+
+    /// Where a saved file is, for the picture under an answer; nil when it is gone.
+    func location(_ name: String) -> URL? {
+        guard let places = try? WFFiles.places(attached, name), let found = try? Self.look(places, name) else { return nil }
+        return URL(fileURLWithPath: found.file)
+    }
+
+    func ask(agent: String, name: String, making about: String, run: String) async -> WFReplaceAnswer {
+        await put(OwnerAsk(agent: agent, connector: "Your files", message: "\(agent) wants to replace \(name) with the new file below. The file as it is now is lost.",
+                           details: [.init(name: name, value: about)], canRemember: false), run: run)
     }
 
     func ask(agent: String, name: String, text: String, run: String) async -> WFReplaceAnswer {
+        await put(OwnerAsk(agent: agent, connector: "Your files", message: "\(agent) wants to replace \(name) with the text below. The file as it is now is lost.",
+                           details: [.init(name: name, value: String(text.prefix(8_000)))], canRemember: false), run: run)
+    }
+
+    private func put(_ ask: OwnerAsk, run: String) async -> WFReplaceAnswer {
         OwnerAsks.shared.begin(run)
-        let ask = OwnerAsk(agent: agent, connector: "Your files", message: "\(agent) wants to replace \(name) with the text below. The file as it is now is lost.",
-                           details: [.init(name: name, value: String(text.prefix(8_000)))], canRemember: false)
         let answer = await withTaskCancellationHandler { await OwnerAsks.shared.put(ask, from: run) } onCancel: { Task { @MainActor in OwnerAsks.shared.end(run) } }
         return switch answer {
         case .once, .always: .yes
@@ -277,7 +376,7 @@ final class ChatFiles: WFFileSpace {
     }
 
     /// Writes beside the file first, so a half-written one never takes its place. Returns the real path.
-    nonisolated private static func save(_ text: String, at place: WFFiles.Place, over old: String?, name: String) throws -> String {
+    nonisolated private static func save(_ data: Data, at place: WFFiles.Place, over old: String?, name: String) throws -> String {
         var file = old ?? "", mode = mode_t(0o644)
         if let old {
             // The question can have waited for minutes: the file must still be where it was.
@@ -297,7 +396,7 @@ final class ChatFiles: WFFileSpace {
             catch { throw WFFileProblem("The folder for \"\(name)\" could not be made.") }
         }
         let draft = (file as NSString).deletingLastPathComponent + "/.\(UUID().uuidString).tmp"
-        guard FileManager.default.createFile(atPath: draft, contents: Data(text.utf8), attributes: [.posixPermissions: Int(mode)]) else {
+        guard FileManager.default.createFile(atPath: draft, contents: data, attributes: [.posixPermissions: Int(mode)]) else {
             throw WFFileProblem("This Mac does not let the app save \"\(place.name)\".")
         }
         guard rename(draft, file) == 0 else {
