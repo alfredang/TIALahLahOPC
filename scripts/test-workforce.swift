@@ -1,7 +1,7 @@
 // Tests for the Workforce engine (docs/WORKFORCE-SPEC.md, section 10): schedules, the org chart,
 // the team file, iCloud merge, the model wire formats, the MCP client and the agent run loop,
 // against a scripted network. Nothing here calls a real provider.
-// Run: xcrun swiftc -D DEBUG -parse-as-library PlannerApp/Workforce/Workforce{JSON,Models,Schedule,Providers,MCP,Store,Engine,Roster,Live,Flow,Samples,Teams,Goals,Assistant,Accounts}.swift scripts/test-workforce.swift -o /tmp/lahlah-workforce-tests && /tmp/lahlah-workforce-tests   (prints "OK: N checks passed")
+// Run: xcrun swiftc -D DEBUG -parse-as-library PlannerApp/Workforce/Workforce{JSON,Models,Schedule,Providers,MCP,Store,Engine,Roster,Live,Flow,Samples,Teams,Goals,Assistant,Accounts,OwnAccounts}.swift scripts/test-workforce.swift -o /tmp/lahlah-workforce-tests && /tmp/lahlah-workforce-tests   (prints "OK: N checks passed")
 import Foundation
 
 /// A network that answers from a script and remembers what it was sent.
@@ -474,7 +474,7 @@ struct WorkforceTests {
         // A run opens it under the agent's name, uses it, and closes it; without the other app it says so.
         final class Door: WFLocalConnectors {
             var opened: [String] = [], closed: [String] = []
-            func open(_ connector: WFConnector, for member: String, onCall: @escaping @MainActor (WFToolCall, WFToolResult) -> Void) async throws -> (url: String, token: String) {
+            func open(_ connector: WFConnector, for member: String, own: WFOwnAccounts.Use?, onCall: @escaping @MainActor (WFToolCall, WFToolResult) -> Void) async throws -> (url: String, token: String) {
                 opened.append("\(connector.name) for \(member)")
                 return ("http://127.0.0.1:1/mcp", "t\(opened.count)")
             }
@@ -1470,6 +1470,7 @@ struct WorkforceTests {
         await engineAnthropic()
         await engineA2AAndSchedules()
         await mcpClient()
+        await ownAccounts()
         roster()
         taskPage()
         projectMembers()
@@ -2338,6 +2339,213 @@ struct WorkforceTests {
         check(names.contains("my_notion__search") && names.contains("my_notion__fetch"), "connector tools are offered as <slug>__<tool>: \(names)")
         let toolMessage = (try? JSONValue.parse(modelRequests[1].httpBody ?? Data()))?["messages"].arrayValue?.last
         equal(toolMessage?["content"], "Found 2 pages\n[image content]", "and the result reaches the model")
+    }
+
+    // MARK: Each agent has its own tools, and its own account (spec section 54)
+
+    @MainActor
+    static func ownAccounts() async {
+        var gmail = WFConnector(); gmail.id = "c1"; gmail.name = "Gmail"; gmail.url = "https://gmail.example.test/mcp"
+        var office = WFConnector(); office.id = "c2"; office.name = "Microsoft 365"; office.url = WFAccounts.scheme + "Microsoft 365"
+        var doc = WorkforceDoc.starter()
+        doc.companyName = "Kopi Kakis"
+        doc.connectors = [gmail, office]
+        for (old, new) in [("Nova", "Ming"), ("Quill", "Hui")] {
+            let index = doc.members.firstIndex { $0.name == old }!
+            doc.members[index].name = new
+            doc.members[index].connectorIds = ["c1", "c2"]
+        }
+        doc.members[0].connectorIds = ["c1"]
+        /// The team as a file would bring it, with `accounts` as written there.
+        func read(_ name: String, _ raw: JSONValue) -> WFMember? {
+            guard var top = doc.json.objectValue, var members = top["members"]?.arrayValue else { return nil }
+            for index in members.indices where members[index]["name"].stringValue == name {
+                var object = members[index].objectValue ?? [:]
+                object["accounts"] = raw
+                members[index] = .object(object)
+            }
+            top["members"] = .array(members)
+            return (try? WorkforceDoc(json: .object(top)))?.members.first { $0.name == name }
+        }
+        let typed: JSONValue = ["c1": "  sales@kopi.example ", "c2": "x", "c9": "y", "c1b": 5]
+        equal(read("Ming", typed)?.accounts, ["c1": "sales@kopi.example"], "54: only a name, for a connector the agent has, and never for an AI account's")
+        equal(read("Ming", ["c1": .string(String(repeating: "a", count: 130))])?.accounts["c1"]?.count, 120, "54: a name of 130 characters is cut to 120")
+        equal(read("You", typed)?.accounts, [:], "54: a person has no accounts")
+        let blank = read("Ming", ["c1": "  "])
+        check(blank?.accounts.isEmpty == true && blank?.json["accounts"].isNull == true, "54: an empty name is no account, and the field is left out")
+        equal(read("Ming", typed)?.json["accounts"], ["c1": "sales@kopi.example"], "54: the name is written to the team file")
+
+        // Taking the connector from the agent, or deleting it, takes the account and its key on this device.
+        func team() -> WorkforceStore {
+            let store = makeStore()
+            store.settings.consented = true
+            store.update { $0 = doc }
+            return store
+        }
+        func give(_ store: WorkforceStore, _ name: String, _ account: String, key: String) {
+            var member = store.doc.members.first { $0.name == name }!
+            member.accounts["c1"] = account
+            try? store.save(member)
+            store.secrets.setSecret(key, for: WFSecretKey.account(member.id, "c1"))
+        }
+        func member(_ store: WorkforceStore, _ name: String) -> WFMember { store.doc.members.first { $0.name == name }! }
+        var store = team()
+        give(store, "Ming", " sales@kopi.example ", key: "own-key")
+        equal(member(store, "Ming").accounts, ["c1": "sales@kopi.example"], "54: the store keeps the name trimmed")
+        var forgotten: [String] = []
+        store.onAccountForgotten = { member, connector in forgotten.append("\(member)|\(connector)") }
+        var without = member(store, "Ming")
+        without.connectorIds = ["c2"]
+        try? store.save(without)
+        check(member(store, "Ming").accounts.isEmpty && store.secrets.secret(WFSecretKey.account(without.id, "c1")).isEmpty && forgotten == ["\(without.id)|c1"],
+              "54: taking the connector from the agent leaves it without the account and its key")
+        store = team()
+        give(store, "Ming", "sales@kopi.example", key: "own-key")
+        store.deleteConnector("c1")
+        check(member(store, "Ming").accounts.isEmpty && store.secrets.secret(WFSecretKey.account(member(store, "Ming").id, "c1")).isEmpty, "54: deleting the connector does the same")
+        store = team()
+        give(store, "Ming", "sales@kopi.example", key: "own-key")
+        let mingId = member(store, "Ming").id
+        store.deleteMember(mingId)
+        check(store.secrets.secret(WFSecretKey.account(mingId, "c1")).isEmpty, "54: deleting the agent removes the key")
+
+        // Which account a run uses.
+        func server(_ request: URLRequest) -> FakeHTTP.Answer {
+            let body = (try? JSONValue.parse(request.httpBody ?? Data())) ?? .null
+            let id = body["id"].text()
+            switch body["method"].stringValue {
+            case "initialize": return FakeHTTP.Answer(body: "{\"jsonrpc\":\"2.0\",\"id\":\(id),\"result\":{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{}}}")
+            case "notifications/initialized": return FakeHTTP.Answer(status: 202, body: "")
+            case "tools/list": return FakeHTTP.Answer(body: "{\"jsonrpc\":\"2.0\",\"id\":\(id),\"result\":{\"tools\":[{\"name\":\"create_draft\"}]}}")
+            default: return FakeHTTP.Answer(body: "{\"jsonrpc\":\"2.0\",\"id\":\(id),\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"ok\"}]}}")
+            }
+        }
+        func network() -> FakeHTTP {
+            let web = FakeHTTP()
+            web.handler = { request, _ in request.url?.host == "gmail.example.test" ? server(request) : chat("Done.") }
+            return web
+        }
+        func mail(_ web: FakeHTTP) -> [URLRequest] { web.requests.filter { $0.url?.host == "gmail.example.test" } }
+        func offered(_ web: FakeHTTP) -> [String] {
+            let first = web.requests.first { $0.url?.host != "gmail.example.test" }
+            return ((try? JSONValue.parse(first?.httpBody ?? Data()))?["tools"].arrayValue ?? []).compactMap { $0["function"]["name"].stringValue ?? $0["name"].stringValue }
+        }
+        store = team()
+        store.secrets.setSecret("company-key", for: WFSecretKey.connector("c1"))
+        give(store, "Ming", "sales@kopi.example", key: "own-key")
+        var web = network()
+        var run = await WorkforceEngine(store: store, http: web).run(member(store, "Ming"), input: "Draft it", origin: "task")
+        check(!mail(web).isEmpty && mail(web).allSatisfy { $0.value(forHTTPHeaderField: "Authorization") == "Bearer own-key" } && offered(web).contains("gmail__create_draft"),
+              "54: with its key on the device the agent uses its own account, and no other")
+        store.secrets.setSecret("", for: WFSecretKey.account(member(store, "Ming").id, "c1"))
+        web = network()
+        run = await WorkforceEngine(store: store, http: web).run(member(store, "Ming"), input: "Draft it", origin: "task")
+        let need = run.steps.first { $0.title == "Connector \"Gmail\" needs a sign-in" }
+        equal(need?.detail, "Sign in as sales@kopi.example for Ming: open the agent, then Tools ▸ Gmail.", "54: without its key on this device the run has the step")
+        check(mail(web).isEmpty && !offered(web).contains { $0.hasPrefix("gmail__") }, "54: and no Gmail tool: the company's key is never used in its place")
+
+        // The same on a Claude subscription whose account has Gmail: the AI account does not stand in either.
+        final class Door: WFLocalConnectors {
+            var asked = 0
+            func open(_ connector: WFConnector, for member: String, own: WFOwnAccounts.Use?, onCall: @escaping @MainActor (WFToolCall, WFToolResult) -> Void) async throws -> (url: String, token: String) { ("", "") }
+            func close(_ token: String) {}
+            func account(_ connector: WFConnector, for member: WFMember) async -> (entries: [WFConnector], problem: String)? {
+                asked += 1
+                var entry = WFConnector(); entry.name = "Gmail"; entry.url = WFAccounts.claudeDoor + "claude_ai_Gmail"
+                return ([entry], "")
+            }
+        }
+        final class Runner: WFExternalRunner {
+            var got: [(connector: WFConnector, token: String)] = []
+            func canRun(_ member: WFMember) -> Bool { true }
+            func run(member: WFMember, system: String, input: String, tools: [WFToolSpec], connectors: [(connector: WFConnector, token: String)],
+                     callTool: @escaping @MainActor (WFToolCall) async -> WFToolResult,
+                     onStep: @escaping @MainActor (String, String) -> Void) async throws -> String {
+                got = connectors
+                return "ok"
+            }
+        }
+        var onClaude = member(store, "Ming")
+        onClaude.runner = "claude-code"
+        onClaude.connectorIds = ["c1"]
+        try? store.save(onClaude)
+        let door = Door(), runner = Runner()
+        var engine = WorkforceEngine(store: store, http: network())
+        engine.externalRunners = [.claudeCode: runner]
+        engine.localConnectors = door
+        run = await engine.run(member(store, "Ming"), input: "Draft it", origin: "task")
+        check(run.output == "ok" && door.asked == 0 && runner.got.isEmpty && run.steps.contains { $0.title == "Connector \"Gmail\" needs a sign-in" },
+              "54: on a Claude subscription whose account has Gmail the step is the same, and the run gets no Gmail")
+        var plain = member(store, "Hui")
+        plain.runner = "claude-code"
+        plain.connectorIds = ["c1"]
+        try? store.save(plain)
+        _ = await engine.run(member(store, "Hui"), input: "Draft it", origin: "task")
+        check(door.asked == 1 && runner.got.map(\.connector.url) == [WFAccounts.claudeDoor + "claude_ai_Gmail"], "54: an agent without one keeps the order of section 52")
+
+        // One task: every account has its own connection.
+        func connections(own: Bool) async -> [String] {
+            let store = team()
+            store.secrets.setSecret("company-key", for: WFSecretKey.connector("c1"))
+            if own {
+                give(store, "Ming", "sales@kopi.example", key: "ming-key")
+                give(store, "Hui", "finance@kopi.example", key: "hui-key")
+            }
+            let web = network(), engine = WorkforceEngine(store: store, http: web), context = WFRunContext()
+            for name in ["Ming", "Hui"] { _ = await engine.run(member(store, name), input: "Draft it", origin: "task", context: context) }
+            return mail(web).filter { (try? JSONValue.parse($0.httpBody ?? Data()))?["method"].stringValue == "initialize" }.compactMap { $0.value(forHTTPHeaderField: "Authorization") }
+        }
+        equal(await connections(own: true), ["Bearer ming-key", "Bearer hui-key"], "54: two agents with accounts of their own have two connections")
+        equal(await connections(own: false), ["Bearer company-key"], "54: two agents without one share one connection")
+
+        // The question, and the prompt.
+        equal(WFOwnAccounts.label("Gmail", account: "sales@kopi.example"), "Gmail (sales@kopi.example)", "54: the question names the account")
+        equal(WFOwnAccounts.label("Gmail", account: nil), "Gmail", "54: and only the connector without one")
+        store = team()
+        give(store, "Ming", "sales@kopi.example", key: "own-key")
+        engine = WorkforceEngine(store: store, http: FakeHTTP())
+        let prompt = engine.systemPrompt(for: member(store, "Ming"), doc: store.doc)
+        let part = "## Your accounts\nThese accounts are your own. Work from them as yourself: send from this address, and never from a colleague's.\n- Gmail: sales@kopi.example"
+        check(prompt.contains(part + "\n\n" + WorkforceEngine.ceoText(store.doc)), "54: the prompt names the accounts, before the part about the CEO")
+        check(!engine.systemPrompt(for: member(store, "Hui"), doc: store.doc).contains("## Your accounts"), "54: an agent without accounts has no such part")
+        var off = store.doc.connectors[0]
+        off.enabled = false
+        store.save(off)
+        check(!engine.systemPrompt(for: member(store, "Ming"), doc: store.doc).contains("## Your accounts"), "54: nor with the connector switched off")
+
+        // A program that signs in by itself.
+        let device = #"{"error":"device_code_required","message":"To sign in, use a web browser to open the page https://login.microsoft.com/device and enter the code C3DMCHRKJ to authenticate."}"#
+        equal(WFOwnAccounts.signIn(device), .code(link: "https://login.microsoft.com/device", code: "C3DMCHRKJ"), "54: the link and the code of a sign-in")
+        equal(WFOwnAccounts.signIn(#"{"status":"Already logged in","success":true}"#), .signedIn, "54: somebody is signed in already")
+        check({ if case .unknown = WFOwnAccounts.signIn("Something went wrong") { return true } else { return false } }(), "54: an answer without a link and a code is shown as it is")
+        let verified = #"{"success":true,"message":"Login successful","userData":{"displayName":"Sales","userPrincipalName":"sales@kopi.example"}}"#
+        equal(WFOwnAccounts.who(verified), "sales@kopi.example", "54: who is signed in")
+        equal(WFOwnAccounts.who(#"{"success":true,"userData":{"displayName":"Sales"}}"#), "Sales", "54: the shown name when there is no address")
+        check(WFOwnAccounts.who(#"{"success":false,"message":"Login failed: No valid token found"}"#) == nil, "54: nobody is signed in")
+        let who = WFOwnAccounts.who(verified)
+        check(WFOwnAccounts.checked(who: who, account: "Sales@Kopi.example").kept, "54: the address matches, whatever the case of its letters")
+        let other = WFOwnAccounts.checked(who: who, account: "finance@kopi.example")
+        check(!other.kept && other.text == "Signed in as sales@kopi.example, but this account is finance@kopi.example. Sign in again as finance@kopi.example, or change the account's name.",
+              "54: another address is not kept, and Check says so")
+        check(WFOwnAccounts.checked(who: who, account: "Sales desk").kept && WFOwnAccounts.checked(who: who, account: nil).kept, "54: a name that is no address is kept, and so is the company's")
+        check(!WFOwnAccounts.checked(who: nil, account: nil).kept, "54: nobody signed in: nothing is kept")
+        equal(WFOwnAccounts.signInTools, ["login", "logout", "verify-login", "list-accounts", "select-account", "remove-account"], "54: the tools an agent never gets")
+
+        // The three ready-made connectors, and the order of Ready to add.
+        equal(WFReadyConnector.resend.url, "https://mcp.resend.com/mcp", "54: Resend's address")
+        equal(WFReadyConnector.outlook.url, "mac://outlook", "54: Microsoft Outlook's address")
+        equal(WFReadyConnector.outlook.command.joined(separator: " "), "npx -y @softeria/ms-365-mcp-server@0.209.1 --preset outlook", "54: its program")
+        equal(WFReadyConnector.sharePoint.url, "mac://sharepoint", "54: Microsoft SharePoint's address")
+        equal(WFReadyConnector.sharePoint.command, ["npx", "-y", "@softeria/ms-365-mcp-server@0.209.1", "--org-mode", "--enabled-tools", "sharepoint|site|login|logout"], "54: its program, one argument each")
+        check(WFReadyConnector.programs.allSatisfy { WFOwnAccounts.signsIn(command: $0.command) } && !WFOwnAccounts.signsIn(command: ["npx", "-y", "@notionhq/notion-mcp-server"]),
+              "54: the Microsoft program signs in by itself")
+        func ready(_ name: String) -> WFReadyConnector { WFReadyConnector(name: name, url: "https://\(name.lowercased().replacingOccurrences(of: " ", with: "-")).example.test/mcp", key: "", about: "") }
+        let catalogue = ["Notion", "Google Calendar", "Gmail", "Slack", "Resend", "Microsoft Outlook"].map(ready)
+        var notion = WFConnector(); notion.name = "Notion"; notion.url = "https://another.example.test/notion"
+        equal(WFOwnAccounts.readyToAdd(catalogue, have: [notion]).map(\.name), ["Gmail", "Resend", "Microsoft Outlook", "Google Calendar", "Slack"],
+              "54: Ready to add has email first, then the others in their usual order, without what the company has")
+        equal(WFOwnAccounts.readyToAdd(WFReadyConnector.all + WFReadyConnector.programs, have: []).prefix(3).map(\.name), ["Resend", "Microsoft Outlook", "Firecrawl"],
+              "54: this app's own list starts with Resend and Microsoft Outlook")
     }
 
     // MARK: The Mac's roster mirrored into the team

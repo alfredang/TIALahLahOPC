@@ -394,7 +394,9 @@ struct WFMemberEditor: View {
                         instructions
                         model
                         tools
+                        WFReadyToAddSection(member: $member)
                         skills
+                        WFLibrarySkillsSection(member: $member)
                         knowledge
                         memory
                         schedules
@@ -744,6 +746,11 @@ struct WFMemberEditor: View {
                         Text((connector.isAccountOnly ? "From your Claude or ChatGPT account, for agents on that plan" : "MCP connector") + (connector.enabled ? "" : " (off)")).font(.ll(.caption)).foregroundStyle(Theme.secondaryText)
                     }
                 }
+                .accessibilityIdentifier("workforce.member.connector.\(connector.name)")
+                // Under a connector that is on: the company's account, or one of the agent's own (spec section 54).
+                if member.connectorIds.contains(connector.id) {
+                    WFAccountRow(member: $member, connector: connector, isNew: isNew).id(connector.id)
+                }
             }
             if let profile = member.claudeProfile {
                 WFFactRow(title: "Claude Code tools", value: profile.tools.isEmpty ? "All tools" : profile.tools.joined(separator: ", "))
@@ -754,7 +761,7 @@ struct WFMemberEditor: View {
                 }
             }
         } header: { Text("Tools") } footer: {
-            Text(doc.connectors.isEmpty ? "Add MCP connectors in \(WFPlaces.connectors) to plug in more tools." : "Connectors are managed in \(WFPlaces.connectors).")
+            Text(doc.connectors.isEmpty ? "Switch one on under Ready to add, or add your own in \(WFPlaces.connectors)." : "An agent has the tools that are switched on for it, and no others. Connectors are managed in \(WFPlaces.connectors).")
         }
     }
 
@@ -784,7 +791,7 @@ struct WFMemberEditor: View {
                     .accessibilityIdentifier("workforce.member.claudeSkills")
             }
             if doc.skills.isEmpty, claudeSkills.isEmpty {
-                Text("No skills yet. Add reusable instructions in \(WFPlaces.skills).").foregroundStyle(Theme.secondaryText)
+                Text("No skills yet. Add reusable instructions in \(WFPlaces.skills)\(WFAccountPlace.desk == nil ? "" : ", or switch one on under From the library").").foregroundStyle(Theme.secondaryText)
             }
         } header: { Text("Skills") }
     }

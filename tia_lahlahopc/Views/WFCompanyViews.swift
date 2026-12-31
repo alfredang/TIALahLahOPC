@@ -135,6 +135,10 @@ struct WFConnectorsView: View {
                 ready("Notion", "Pages and databases of your workspace. Needs a Notion integration token.", connected: programs.contains { $0.name == "Notion" }) {
                     program = MacProgram(id: "", title: "Notion", command: ["npx", "-y", "@notionhq/notion-mcp-server"])
                 }
+                // The Microsoft program: mail, calendar and contacts, or SharePoint, each with its own sign-in (spec section 54).
+                ForEach(WFReadyConnector.programs) { item in
+                    ready(item.name, item.about, connected: connectors.contains { $0.url == item.url }) { mac.add(item) }
+                }
                 ForEach(WFReadyConnector.all) { item in
                     var fresh: WFConnector {
                         var connector = WFConnector()
@@ -357,15 +361,22 @@ struct WFConnectorsView: View {
     }
 
     private func card(_ connector: WFConnector) -> some View {
-        let command = mac.programs.first { $0.id == MacConnectors.name(connector) }?.command
-        let hasToken = !workforce.store.secrets.secret(WFSecretKey.connector(connector.id)).isEmpty
-        return row(connector.name.isEmpty ? "Connector" : connector.name, tags: hasToken ? ["Token set"] : [], connector: connector) {
+        let found = connector.isLocal ? mac.program(MacConnectors.name(connector)) : nil
+        let command = found?.command, signsIn = found?.signsIn == true
+        let who = signsIn ? mac.signedIn(connector) : ""
+        let hasToken = !signsIn && !workforce.store.secrets.secret(WFSecretKey.connector(connector.id)).isEmpty
+        return row(connector.name.isEmpty ? "Connector" : connector.name, tags: signsIn ? [who.isEmpty ? "Not signed in" : "Signed in"] : hasToken ? ["Token set"] : [], connector: connector) {
             Text(connector.isLocal ? command.map { $0.joined(separator: " ") } ?? "A program that is not set up on this Mac." : connector.place)
                 .lineLimit(1).truncationMode(.middle).textSelection(.enabled)
+            if signsIn {
+                // The company's account. An agent's own is in the member editor, under Tools.
+                Text(who.isEmpty ? "Sign in, type the code on the page that opens, then press Check." : "Signed in as \(who).").fixedSize(horizontal: false, vertical: true)
+                WFSignInButtons(connector: connector, own: nil, signsOut: !who.isEmpty)
+            }
         } buttons: {
             test(button: connector)
             LLIconButton("pencil", "Edit \(connector.name)") {
-                if connector.isLocal { program = mac.programs.first { $0.id == MacConnectors.name(connector) } } else { editing = connector }
+                if connector.isLocal { program = mac.program(MacConnectors.name(connector)) } else { editing = connector }
             }
             .disabled(connector.isLocal && command == nil)
             LLDeleteButton(label: "Delete \(connector.name)") { deleting = connector }
@@ -431,6 +442,7 @@ private struct MacProgramEditor: View {
                 TextField("Keys and settings", text: $environment, prompt: Text("API_KEY=…"), axis: .vertical).lineLimit(2...6)
             } footer: {
                 Text(program.title == "Notion" ? "Put your token after NOTION_TOKEN=. Make one at [notion.so/profile/integrations](https://www.notion.so/profile/integrations) (an internal integration), then share the pages it may read with it in Notion. Kept in this Mac's Keychain."
+                     : program.signsIn ? "One NAME=value per line. Kept in this Mac's Keychain. A personal Outlook.com account needs MS365_MCP_TENANT_ID=consumers. The sign-in itself is on the connector's card."
                      : "One NAME=value per line. Kept in this Mac's Keychain.").font(.ll(.footnote)).foregroundStyle(LL.muted)
             }
         }

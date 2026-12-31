@@ -52,6 +52,13 @@ struct MacProgram: Codable, Equatable, Identifiable {
     var title: String
     var command: [String]
     var environmentKey: String { "program.\(id)" }
+    /// It signs in by itself, with a link and a code (spec section 54).
+    var signsIn: Bool { WFOwnAccounts.signsIn(command: command) }
+
+    /// A ready-made program: its id is the end of its address, `mac://outlook`.
+    static func ready(_ item: WFReadyConnector) -> MacProgram {
+        MacProgram(id: String(item.url.dropFirst(WFConnector.localScheme.count)), title: item.name, command: item.command)
+    }
 
     /// The one that came with the earlier setup. It is started only when an agent uses it.
     static let builtIn = [
@@ -93,8 +100,13 @@ final class ProgramTools: MacToolSource {
     private var process: LineProcess?
     private var starting: Task<LineProcess, Error>?
     private let requests = LineRequests()
+    /// Read at every start: the company's keys and settings, or an agent's own over them.
+    private let environment: @MainActor () -> [String: String]
 
-    init(_ program: MacProgram) { self.program = program }
+    init(_ program: MacProgram, environment: (@MainActor () -> [String: String])? = nil) {
+        self.program = program
+        self.environment = environment ?? { MacProgram.environment(Workforce.shared.store.secrets.secret(program.environmentKey)) }
+    }
 
     private func running() async throws -> LineProcess {
         if let process, process.isRunning { return process }
@@ -106,7 +118,7 @@ final class ProgramTools: MacToolSource {
                 self?.requests.fail("\(title) stopped.\(self?.process?.lastWords ?? "")")
             })
             process = made
-            try made.start(program.command, environment: MacProgram.environment(Workforce.shared.store.secrets.secret(program.environmentKey)))
+            try made.start(program.command, environment: environment())
             // The first start can download the program.
             let hello = try await request("initialize", ["protocolVersion": "2025-06-18", "capabilities": [:],
                                                          "clientInfo": ["name": "TIA LahLah OPC", "version": .string(WFMCPClient.bundleVersion)]], seconds: 300, on: made)
@@ -173,7 +185,7 @@ final class ProgramTools: MacToolSource {
 /// or deletes something waits for the owner's yes (OwnerAsks).
 @MainActor
 @Observable
-final class MacConnectors: WFLocalConnectors {
+final class MacConnectors: WFLocalConnectors, WFAccountDesk {
     static let shared = MacConnectors()
 
     /// A server with more tools than this is offered as a search and a call: every tool's
@@ -198,6 +210,8 @@ final class MacConnectors: WFLocalConnectors {
 
     func start() {
         load()
+        WFAccountPlace.desk = self
+        Workforce.shared.store.onAccountForgotten = { [weak self] member, connector in self?.forgotten(memberId: member, connectorId: connector) }
         guard !Workforce.isDemo else { return }
         moveOffHermes()
         dropBlender()
@@ -304,6 +318,11 @@ final class MacConnectors: WFLocalConnectors {
             return made
         }
         found += store.doc.connectors.filter { $0.id == "hermes-tavily" || $0.id == Self.firecrawlId }
+        // A ready-made program goes only to the agents the CEO switches it on for (spec section 54).
+        for connector in store.doc.connectors where WFReadyConnector.programs.contains(where: { $0.url == connector.url }) {
+            seen.insert(connector.id)
+            for member in store.doc.members where member.isAgent { seen.insert("\(member.id)|\(connector.id)") }
+        }
         var copy = store.doc
         if copy.link(found, seen: &seen, restore: restore) { store.update { $0 = copy } }
         if seen != before { UserDefaults.standard.set(seen.sorted(), forKey: Self.seenKey) }
@@ -328,6 +347,9 @@ final class MacConnectors: WFLocalConnectors {
         programs.removeAll { $0.id == name }
         keepPrograms()
         forget(name)
+        // Every sign-in of it, the company's and each agent's own.
+        for key in sources.keys where key.hasPrefix(name + "#") { sources.removeValue(forKey: key)?.stop() }
+        if !name.isEmpty { try? FileManager.default.removeItem(at: Self.accountsFolder.appendingPathComponent(name, isDirectory: true)) }
     }
 
     private func keepPrograms() {
@@ -356,28 +378,41 @@ final class MacConnectors: WFLocalConnectors {
 
     // MARK: Opening one for a run
 
-    private func source(_ name: String) -> MacToolSource? {
-        if let known = sources[name] { return known }
+    /// `own` is an agent's own account: its source is its own, with its own sign-in, key or settings.
+    private func source(_ name: String, own: WFOwnAccounts.Use? = nil) -> MacToolSource? {
+        let key = Self.sourceKey(name, own)
+        if let known = sources[key] { return known }
         if name.hasPrefix(Self.remote) {
             // Made afresh each time: its address or token may have been changed since.
             let store = Workforce.shared.store, id = String(name.dropFirst(Self.remote.count))
-            return store.doc.connectors.first { $0.id == id }.map {
-                RemoteTools($0, token: store.secrets.secret(WFSecretKey.connector(id)), http: Workforce.shared.engine.http)
-            }
+            let token = store.secrets.secret(own.map { WFSecretKey.account($0.memberId, id) } ?? WFSecretKey.connector(id))
+            return store.doc.connectors.first { $0.id == id }.map { RemoteTools($0, token: token, http: Workforce.shared.engine.http) }
         }
-        let made: MacToolSource? = name == Self.google ? GoogleTools() : name == Self.github ? GitHubTools() : name == CompanySystems.connector ? CompanySystemTools() : programs.first { $0.id == name }.map(ProgramTools.init)
-        sources[name] = made
+        let made: MacToolSource?
+        if name == Self.google {
+            made = own.map { GoogleTools(account: GoogleAccount.own($0, connector: connectorId(name))) } ?? GoogleTools()
+        } else if name == Self.github {
+            made = GitHubTools()
+        } else if name == CompanySystems.connector {
+            made = CompanySystemTools()
+        } else {
+            made = program(name).map { program in ProgramTools(program) { [weak self] in self?.environment(program, own: own) ?? [:] } }
+        }
+        sources[key] = made
         return made
     }
 
     /// Its tools: as last read, or read now. A program is not started until an agent uses it.
-    func tools(_ connector: WFConnector, fresh: Bool = false) async throws -> [MacTool] {
+    func tools(_ connector: WFConnector, own: WFOwnAccounts.Use? = nil, agent: String = "", fresh: Bool = false) async throws -> [MacTool] {
         let name = Self.name(connector)
-        if name == Self.google, !GoogleAccount.shared.isSignedIn { throw WFRunError.message("Sign in with Google on the Connectors page first.") }
+        try need(connector, own: own, agent: agent)
+        if name == Self.google, own == nil, !GoogleAccount.shared.isSignedIn { throw WFRunError.message("Sign in with Google on the Connectors page first.") }
         if !fresh, name != Self.google, !name.hasPrefix(Self.remote), let known = toolCache[name], !known.isEmpty { return known }
-        guard let source = source(name) else { throw WFRunError.message("\(connector.name) is not set up on this Mac.") }
-        let found = try await source.tools()
-        rest(name)
+        guard let source = source(name, own: own) else { throw WFRunError.message("\(connector.name) is not set up on this Mac.") }
+        var found = try await source.tools()
+        rest(Self.sourceKey(name, own))
+        // An agent never signs in or out, or changes whose account it is.
+        if program(name)?.signsIn == true { found.removeAll { WFOwnAccounts.signInTools.contains($0.name) } }
         guard !found.isEmpty else { throw WFRunError.message("\(connector.name) offers no tools.") }
         if !name.hasPrefix(Self.remote) {
             toolCache[name] = found
@@ -415,16 +450,16 @@ final class MacConnectors: WFLocalConnectors {
         return checks
     }
 
-    func open(_ connector: WFConnector, for member: String, onCall: @escaping @MainActor (WFToolCall, WFToolResult) -> Void = { _, _ in }) async throws -> (url: String, token: String) {
+    func open(_ connector: WFConnector, for member: String, own: WFOwnAccounts.Use? = nil, onCall: @escaping @MainActor (WFToolCall, WFToolResult) -> Void = { _, _ in }) async throws -> (url: String, token: String) {
         // Claude Code reaches this one itself, with the owner's Claude sign-in. The runner hears its name and asks before a change.
         if connector.isClaude { return (Self.claudeDoor + connector.claudeServer, "") }
-        let tools = try await tools(connector)
+        let tools = try await tools(connector, own: own, agent: member)
         var token = ""
         // The calls arrive over HTTP, outside the job's own task.
         let unattended = MacJobs.access != nil
         let session = WFToolBridge.Session(tools: Self.specs(connector.name, tools)) { [weak self] call in
             guard let self else { return WFToolResult(call: call, text: "TIA LahLah OPC is closing.", isError: true) }
-            let result = await self.run(call, connector: connector, tools: tools, agent: member, session: token, unattended: unattended)
+            let result = await self.run(call, connector: connector, tools: tools, agent: member, own: own, session: token, unattended: unattended)
             onCall(call, result)
             return result
         }
@@ -451,7 +486,7 @@ final class MacConnectors: WFLocalConnectors {
         var servers: [String: JSONValue] = [:], tokens: [String] = []
         for connector in store.doc.connectors where connector.enabled && member.connectorIds.contains(connector.id) {
             if connector.isLocal || proxies(connector) {
-                guard let door = try? await open(connector, for: member.displayName) else { continue }
+                guard let door = try? await open(connector, for: member.displayName, own: WFOwnAccounts.use(member, connector)) else { continue }
                 tokens.append(door.token)
                 servers["opc_\(connector.slug)"] = ["type": "http", "url": .string(door.url), "headers": ["Authorization": .string("Bearer \(door.token)")]]
             } else {
@@ -653,6 +688,202 @@ final class MacConnectors: WFLocalConnectors {
         }
     }
 
+    // MARK: An agent's own account, and programs that sign in by themselves (spec section 54)
+
+    /// Bumped when a sign-in was kept or removed, so a page that shows it follows.
+    private(set) var signIns = 0
+
+    private static func sourceKey(_ name: String, _ own: WFOwnAccounts.Use?) -> String { own.map { "\(name)#\($0.memberId)" } ?? name }
+
+    /// A program by the end of its address: one the owner added, or a ready-made one another device added.
+    func program(_ name: String) -> MacProgram? {
+        programs.first { $0.id == name } ?? WFReadyConnector.programs.map(MacProgram.ready).first { $0.id == name }
+    }
+
+    private func connectorId(_ name: String) -> String {
+        if name.hasPrefix(Self.remote) { return String(name.dropFirst(Self.remote.count)) }
+        return Workforce.shared.store.doc.connectors.first { $0.isLocal && !$0.isClaude && Self.name($0) == name }?.id ?? "mac-\(name)"
+    }
+
+    /// Where programs keep their sign-ins: one folder for each connector, and in it one for the company and one for each agent.
+    static let accountsFolder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Planner/Accounts", isDirectory: true)
+    static func accountFolder(_ program: String, memberId: String?) -> URL {
+        accountsFolder.appendingPathComponent(program, isDirectory: true).appendingPathComponent(memberId ?? "company", isDirectory: true)
+    }
+
+    private func environment(_ program: MacProgram, own: WFOwnAccounts.Use?) -> [String: String] {
+        let secrets = Workforce.shared.store.secrets
+        var values = MacProgram.environment(secrets.secret(program.environmentKey))
+        if program.signsIn {
+            // Its own folder, and no system keychain: there every copy of the program would share one sign-in.
+            let folder = Self.accountFolder(program.id, memberId: own?.memberId)
+            try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+            values["MS365_MCP_TOKEN_CACHE_PATH"] = folder.appendingPathComponent("token-cache.json").path
+            values["MS365_MCP_SELECTED_ACCOUNT_PATH"] = folder.appendingPathComponent("selected-account.json").path
+            values["MS365_MCP_USE_KEYTAR"] = "0"
+        } else if let own {
+            // The agent's own keys and settings go over the company's.
+            values.merge(MacProgram.environment(secrets.secret(WFSecretKey.account(own.memberId, connectorId(program.id))))) { $1 }
+        }
+        return values
+    }
+
+    /// What the connector takes for an account of an agent's own. Nil: it cannot have one here.
+    func takes(_ connector: WFConnector) -> WFOwnAccounts.Takes? {
+        if connector.isAccountOnly || connector.isClaude { return nil }
+        guard connector.isLocal else { return .key }
+        let name = Self.name(connector)
+        if name == Self.google { return .google }
+        guard name != Self.github, name != CompanySystems.connector, let program = program(name) else { return nil }
+        return program.signsIn ? .signIn : .settings
+    }
+
+    /// Who the kept sign-in of a program is: the company's, or an agent's own. Empty: nobody.
+    func signedIn(_ connector: WFConnector, own: WFOwnAccounts.Use? = nil) -> String {
+        _ = signIns
+        return Workforce.shared.store.secrets.secret(own.map { WFSecretKey.account($0.memberId, connector.id) } ?? WFSecretKey.connector(connector.id))
+    }
+
+    func state(_ connector: WFConnector, own: WFOwnAccounts.Use) -> String {
+        let stored = signedIn(connector, own: own)
+        switch takes(connector) {
+        case .google: return GoogleAccount.own(own, connector: connector.id).isSignedIn ? WFOwnAccounts.signedIn : WFOwnAccounts.notHere
+        case .signIn: return WFOwnAccounts.checked(who: stored.isEmpty ? nil : stored, account: own.name).kept ? WFOwnAccounts.signedIn : WFOwnAccounts.notHere
+        case .key: return stored.isEmpty ? WFOwnAccounts.notHere : WFOwnAccounts.keySet
+        case .settings: return stored.isEmpty ? WFOwnAccounts.notHere : WFOwnAccounts.settingsSaved
+        case .onTheMac, nil: return WFOwnAccounts.notHere
+        }
+    }
+
+    /// Throws when the account that is to be used has no sign-in or key on this Mac. The company's is never used in its place.
+    private func need(_ connector: WFConnector, own: WFOwnAccounts.Use?, agent: String) throws {
+        if let own {
+            guard state(connector, own: own) == WFOwnAccounts.notHere else { return }
+            throw WFNeedsSignIn(detail: WFOwnAccounts.needDetail(account: own.name, agent: agent.isEmpty ? "this agent" : agent, connector: connector.name))
+        }
+        if program(Self.name(connector))?.signsIn == true, signedIn(connector).isEmpty {
+            throw WFNeedsSignIn(detail: "Nobody is signed in to \(connector.name) yet. Open \(WFPlaces.connectors), then press Sign in on its card.")
+        }
+    }
+
+    private func ask(_ tool: String, of connector: WFConnector, own: WFOwnAccounts.Use?) async throws -> String {
+        let name = Self.name(connector), key = Self.sourceKey(name, own)
+        guard program(name)?.signsIn == true, let source = source(name, own: own) else { throw WFRunError.message("\(connector.name) does not sign in by itself.") }
+        inFlight[key, default: 0] += 1
+        defer { inFlight[key, default: 1] -= 1; rest(key) }
+        guard case .done(let text, _) = try await source.call(MacTool(name: tool, description: "", schema: [:], readOnly: true), [:], approved: true) else {
+            throw WFRunError.message("\(connector.name) did not answer.")
+        }
+        return text
+    }
+
+    /// Sign in: for Google the browser opens on the account's address; a program gives a link and a code, and the link is opened.
+    func signIn(_ connector: WFConnector, own: WFOwnAccounts.Use?) async -> WFAccountAnswer {
+        guard !Workforce.isDemo else { return WFAccountAnswer(text: "This is sample data, so nothing is signed in.", works: false) }
+        if takes(connector) == .google, let own {
+            guard GoogleAccount.shared.hasClient else {
+                return WFAccountAnswer(text: "Make the company's Google client first: \(WFPlaces.connectors), then Google Workspace ▸ Connect.", works: false)
+            }
+            await GoogleAccount.own(own, connector: connector.id).signIn()
+            return WFAccountAnswer(text: "Finish in your browser, signed in as \(own.name).")
+        }
+        do {
+            var answer = WFOwnAccounts.signIn(try await ask("login", of: connector, own: own))
+            if answer == .signedIn {
+                let checked = await check(connector, own: own)
+                if checked.works { return checked }
+                // Somebody else is signed in there: out first, then in as the account.
+                _ = try? await ask("logout", of: connector, own: own)
+                answer = WFOwnAccounts.signIn(try await ask("login", of: connector, own: own))
+            }
+            switch answer {
+            case .signedIn: return await check(connector, own: own)
+            case .code(let link, let code):
+                if let url = URL(string: link) { NSWorkspace.shared.open(url) }
+                return WFAccountAnswer(text: "Type this code on the page that opened\(own.map { ", and sign in as \($0.name)" } ?? ""). Then press Check.", link: link, code: code)
+            case .unknown(let words): return WFAccountAnswer(text: words, works: false)
+            }
+        } catch { return WFAccountAnswer(text: WorkforceEngine.text(of: error), works: false) }
+    }
+
+    /// Check: says who is signed in, and keeps the sign-in when it is the account's.
+    func check(_ connector: WFConnector, own: WFOwnAccounts.Use?) async -> WFAccountAnswer {
+        guard !Workforce.isDemo else { return WFAccountAnswer(text: "This is sample data, so nothing is signed in.", works: false) }
+        if takes(connector) == .google, let own {
+            let signedIn = GoogleAccount.own(own, connector: connector.id).isSignedIn
+            return WFAccountAnswer(text: signedIn ? "Signed in for \(own.name)." : "Not signed in yet.", works: signedIn)
+        }
+        do {
+            let who = WFOwnAccounts.who(try await ask("verify-login", of: connector, own: own))
+            let checked = WFOwnAccounts.checked(who: who, account: own?.name)
+            let key = own.map { WFSecretKey.account($0.memberId, connector.id) } ?? WFSecretKey.connector(connector.id)
+            Workforce.shared.store.secrets.setSecret(checked.kept ? who ?? "" : "", for: key)
+            signIns += 1
+            return WFAccountAnswer(text: checked.text, works: checked.kept)
+        } catch { return WFAccountAnswer(text: WorkforceEngine.text(of: error), works: false) }
+    }
+
+    /// Sign out: the program forgets the sign-in, and so does this Mac.
+    func signOut(_ connector: WFConnector, own: WFOwnAccounts.Use?) async {
+        let name = Self.name(connector)
+        if program(name)?.signsIn == true { _ = try? await ask("logout", of: connector, own: own) }
+        if let own {
+            Workforce.shared.store.forgetAccount(memberId: own.memberId, connectorId: connector.id)
+        } else {
+            Workforce.shared.store.secrets.setSecret("", for: WFSecretKey.connector(connector.id))
+            sources.removeValue(forKey: name)?.stop()
+            try? FileManager.default.removeItem(at: Self.accountFolder(name, memberId: nil))
+        }
+        signIns += 1
+    }
+
+    /// An agent's own keys and settings changed: its program starts afresh at the next use.
+    func settingsChanged(_ connector: WFConnector, own: WFOwnAccounts.Use) {
+        sources.removeValue(forKey: Self.sourceKey(Self.name(connector), own))?.stop()
+        signIns += 1
+    }
+
+    /// The store removed an agent's own sign-in: its program stops and its folder goes.
+    private func forgotten(memberId: String, connectorId: String) {
+        GoogleAccount.forgetOwn(memberId: memberId, connector: connectorId)
+        let name = Workforce.shared.store.doc.connectors.first { $0.id == connectorId }.map(Self.name)
+            ?? (connectorId.hasPrefix("mac-") ? String(connectorId.dropFirst(4)) : "")
+        if !name.isEmpty {
+            sources.removeValue(forKey: "\(name)#\(memberId)")?.stop()
+            if !name.hasPrefix(Self.remote) { try? FileManager.default.removeItem(at: Self.accountFolder(name, memberId: memberId)) }
+        }
+        signIns += 1
+    }
+
+    /// Adds a ready-made connector to the company. No agent gets it but the one it is switched on for.
+    @discardableResult
+    func add(_ item: WFReadyConnector) -> WFConnector? {
+        let store = Workforce.shared.store
+        if let have = store.doc.connectors.first(where: { $0.url == item.url }) { return have }
+        var connector = WFConnector()
+        if item.isProgram {
+            let program = MacProgram.ready(item)
+            if !programs.contains(where: { $0.id == program.id }) {
+                programs.append(program)
+                keepPrograms()
+            }
+            connector = Self.connector(program.id, program.title)
+        } else {
+            connector.name = item.name
+            connector.url = item.url
+        }
+        store.save(connector)
+        return store.doc.connectors.first { $0.url == item.url }
+    }
+
+    var librarySkills: [WFLibrarySkill] {
+        SkillLibrary.entries().map { WFLibrarySkill(id: $0.id, name: $0.name, description: $0.description) }
+    }
+
+    func addSkill(_ id: String) -> WFSkill? {
+        SkillLibrary.entries().first { $0.id == id }.flatMap { SkillLibrary.add($0, to: Workforce.shared.store) }
+    }
+
     // MARK: Calls
 
     static func specs(_ title: String, _ tools: [MacTool]) -> [WFToolSpec] {
@@ -678,7 +909,7 @@ final class MacConnectors: WFLocalConnectors {
         return tools.map { ($0, score($0)) }.filter { $0.1 > 0 }.sorted { $0.1 > $1.1 }.map(\.0)
     }
 
-    private func run(_ call: WFToolCall, connector: WFConnector, tools: [MacTool], agent: String, session: String, unattended: Bool) async -> WFToolResult {
+    private func run(_ call: WFToolCall, connector: WFConnector, tools: [MacTool], agent: String, own: WFOwnAccounts.Use? = nil, session: String, unattended: Bool) async -> WFToolResult {
         func failed(_ text: String) -> WFToolResult { WFToolResult(call: call, text: text, isError: true) }
         let place = Self.name(connector)
         var name = call.name, arguments = call.input
@@ -692,16 +923,19 @@ final class MacConnectors: WFLocalConnectors {
             arguments = call.input["arguments"].objectValue == nil ? [:] : call.input["arguments"]
         }
         guard let tool = tools.first(where: { $0.name == name }) else { return failed("\(connector.name) has no tool named \(name).") }
-        guard let source = source(place) else { return failed("\(connector.name) is not set up on this Mac.") }
-        inFlight[place, default: 0] += 1
-        defer { inFlight[place, default: 1] -= 1; rest(place) }
+        // Every account has its own source. An "always" holds for the connector, whichever account.
+        let spot = Self.sourceKey(place, own)
+        guard let source = source(place, own: own) else { return failed("\(connector.name) is not set up on this Mac.") }
+        inFlight[spot, default: 0] += 1
+        defer { inFlight[spot, default: 1] -= 1; rest(spot) }
         do {
             let key = "\(place)|\(tool.name)", alone = "This is a job on the timetable, so nobody can allow it. Nothing was done. Do not try this again; say in your report what you wanted to do."
             if unattended, !tool.readOnly { return failed(alone) }
             var answer = try await source.call(tool, arguments, approved: !unattended && allowed.contains(key))
             if case .ask = answer, unattended { return failed(alone) }
             if case .ask(let question, let canRemember) = answer {
-                let ask = OwnerAsk(agent: agent, connector: connector.name, message: question, details: Self.details(arguments), canRemember: canRemember)
+                // The question names the account: `Gmail (sales@kopi.example)`.
+                let ask = OwnerAsk(agent: agent, connector: WFOwnAccounts.label(connector.name, account: own?.name), message: question, details: Self.details(arguments), canRemember: canRemember)
                 switch await OwnerAsks.shared.put(ask, from: session) {
                 case .no: return failed("The owner said no. Nothing was done. Do not try this again; say in your answer what you wanted to do.")
                 case .late: return failed("The owner did not answer within 10 minutes. Nothing was done. Say in your answer what is waiting for their yes.")
@@ -857,33 +1091,4 @@ final class RemoteTools: MacToolSource {
         let words = Set(name.lowercased().split { !$0.isLetter }.map(String.init))
         return !words.isDisjoint(with: readWords) && words.isDisjoint(with: changeWords)
     }
-}
-
-/// Remote connectors that are ready to add: the address is filled in, and the owner adds a key where one is needed.
-struct WFReadyConnector: Identifiable {
-    var name: String
-    var url: String
-    /// What goes in the token field, in a few words. Empty when it works without one.
-    var key: String
-    var about: String
-    var id: String { url }
-
-    static let firecrawl = WFReadyConnector(name: "Firecrawl", url: "https://mcp.firecrawl.dev/v2/mcp", key: "A Firecrawl API key, optional",
-                                            about: "Searches the web and turns pages into clean text.")
-    static let all = [
-        firecrawl,
-        WFReadyConnector(name: "Exa", url: "https://mcp.exa.ai/mcp", key: "An Exa API key, optional", about: "Searches the web by meaning, for research."),
-        WFReadyConnector(name: "Context7", url: "https://mcp.context7.com/mcp", key: "", about: "Up-to-date documentation for code libraries."),
-        WFReadyConnector(name: "Hugging Face", url: "https://huggingface.co/mcp", key: "A Hugging Face token, optional", about: "Finds AI models, datasets and papers."),
-        WFReadyConnector(name: "Stripe", url: "https://mcp.stripe.com", key: "A Stripe restricted API key", about: "Customers, payments and invoices in your Stripe account."),
-        WFReadyConnector(name: "LahLah Post", url: "https://lahlahpost.tertiaryinfotech.com/api/mcp", key: "A LahLah Post API key, from its API keys page",
-                         about: "Writes, schedules and publishes social media posts."),
-        WFReadyConnector(name: "Neon", url: "https://mcp.neon.tech/mcp", key: "A Neon API key", about: "Postgres databases: projects, branches and queries."),
-        WFReadyConnector(name: "Supabase", url: "https://mcp.supabase.com/mcp", key: "A Supabase access token", about: "Databases, sign-in and storage for your apps."),
-        WFReadyConnector(name: "Apify", url: "https://mcp.apify.com", key: "An Apify API token", about: "Ready-made scrapers for websites and social media."),
-        // LahLah OPC signs in to these three in the browser; this app takes a key as the bearer token.
-        WFReadyConnector(name: "Tavily", url: "https://mcp.tavily.com/mcp/", key: "A Tavily API key", about: "Searches the web and reads pages."),
-        WFReadyConnector(name: "Linear", url: "https://mcp.linear.app/mcp", key: "A Linear API key", about: "Works with your Linear issues, projects and comments."),
-        WFReadyConnector(name: "Airtable", url: "https://mcp.airtable.com/mcp", key: "An Airtable personal access token", about: "Reads and changes the records in your Airtable bases."),
-    ]
 }

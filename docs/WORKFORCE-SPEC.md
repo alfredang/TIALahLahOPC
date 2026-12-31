@@ -2359,3 +2359,140 @@ Test vectors:
   `send_message`, `delete_event`, `label_thread`, `get_and_delete`, `foo`.
 - Saved answer: `/Users/me/.claude/projects/-tmp-run/abc/tool-results/a.json` → may be read;
   `/Users/me/.claude/settings.json`, `…/tool-results/../../.ssh/id_rsa`, `/etc/passwd` → refused.
+
+## 54. Each agent has its own tools, and its own account
+
+The CEO decides, agent by agent, which tools and skills it may use and which account it works with. A sales agent
+writes from the sales mailbox and a finance agent from the finance one, each with its own sign-in.
+
+**Choosing in the member editor.** Tools and Skills show everything there is to choose, not only what the company
+already added. An agent has the tools and skills that are switched on for it, and no others.
+
+- **Tools:** Planner and Board, then the company's connectors, then **Ready to add**: each ready-made connector the
+  company does not have yet, email first (Gmail, Resend, Microsoft Outlook), the others in their usual order. Switching
+  one on adds it to the company's connectors at once and gives it to this agent. A ready-made program comes with its
+  command, as on the Connectors page. Any other MCP server or program is still added on the Connectors page.
+- **Skills:** the company's skills, then **From the library**: each skill of the library the company does not have
+  yet. Switching one on adds it to the company's skills at once and gives it to this agent.
+
+**An account of its own.** A connector serves the whole company with one account: the one on the Connectors page, or
+the agent's AI account (section 52). An agent can have an account of its own for a connector instead.
+
+- `member.accounts`: for an agent, by connector id, the name of its account there as the CEO typed it: an email
+  address (`sales@kopi.example`) or any name, trimmed, 1 to 120 characters. Left out when empty. Only an agent has
+  it, only for a connector the agent has, and never for a connector of an AI account (`account:`). An entry goes
+  when the connector is taken from the agent or deleted.
+- The sign-in or key of that account is kept on the device, for this agent and this connector only, never in the
+  team file. It goes when the entry goes, and when the agent or the connector is deleted. Another device shows the
+  name and asks for the sign-in there. LahLah OPC keeps them in secure storage under the connector's id and then the
+  agent's: `connector:<connector id>:<member id>` (a key), `signin:<connector id>:<member id>` (a sign-in) and
+  `env:<connector id>:<member id>` (a program's settings).
+- The app does not check that a sign-in is the account that was typed, except where the service lets it: Google is
+  opened on that address (`login_hint`), and a Microsoft sign-in is kept only when the program says that this
+  address is signed in.
+
+**Which account an agent uses.** Before the order of section 52:
+
+- The agent has an account of its own for the connector: that account, and no other. When its sign-in or key is
+  not on this device the agent does not get the connector, and the run has the step
+  `Connector "<name>" needs a sign-in` with "Sign in as <account> for <agent>: open the agent, then Tools ▸ <name>."
+  It never uses the company's account or an AI account's in its place.
+- An agent without one: the order of section 52.
+- In one task every account has its own connection: two agents with accounts of their own never share one.
+- A change still waits for the CEO's yes. The question names the account: `Gmail (sales@kopi.example)`. An
+  "always" holds for the connector, whichever account.
+- System prompt, before the part about the CEO: `## Your accounts`, the line "These accounts are your own. Work
+  from them as yourself: send from this address, and never from a colleague's.", then one line for each:
+  `- <connector name>: <account>`. Only for connectors that are on. Left out when there is none.
+
+**In the member editor**, under a connector that is switched on: **Account**, with **The company's** and **Its own**.
+Its own has the field **Account**, an email address or a name, and what the connector takes:
+
+| The connector takes | Its own has |
+|---|---|
+| a sign-in in the browser | **Sign in**, and a key field where the connector also takes a key |
+| Google | **Sign in**, with the company's Google client. That client is made once, on the Connectors page |
+| a key | the key field |
+| a program that signs in by itself | **Sign in**, which shows the link and the code the program gave and opens the link, and **Check**, which says who is signed in |
+| any other program | its keys and settings as `NAME=value` lines; they go over the company's |
+
+- A new agent is saved first: "Save this agent first. Then sign in here."
+- A sign-in or key is kept as soon as it is made, and the account's name with it. A name that is only typed is saved
+  with the agent. Without a name there is nothing to sign in to: "Type the account's name first: an email address, or
+  any name."
+- The state stands beside it: "Signed in", "Key set", "Settings saved" or "Not signed in on this computer". Once
+  something is kept, **Test** connects with this account and lists its tools.
+- **The company's** takes the account away again when the agent is saved: the entry, and its sign-in or key on this
+  device. While the company has not connected the connector it says "Not connected yet. Connect it under Plugins ▸
+  Connectors, or choose Its own."
+- On the Connectors page a connector's card says how many agents work with their own account there: "1 agent with
+  its own account", "2 agents with their own account".
+
+**Three more ready-made connectors.**
+
+| Name | Address | Takes |
+|---|---|---|
+| Resend | `https://mcp.resend.com/mcp` | a sign-in in the browser, or an API key |
+| Microsoft Outlook | `mac://outlook` | the program `npx -y @softeria/ms-365-mcp-server@0.209.1 --preset outlook` |
+| Microsoft SharePoint | `mac://sharepoint` | the program `npx -y @softeria/ms-365-mcp-server@0.209.1 --org-mode --enabled-tools "sharepoint\|site\|login\|logout"` |
+
+- Resend sends email from a domain the company verified there. An agent's account of its own is its own API key,
+  or its own sign-in, and its name is the address it sends from (`Sales <sales@kopi.example>`).
+- The two Microsoft ones are one open-source program that runs on the computer and needs Node.js 20 or later.
+  Outlook is mail, calendar and contacts. SharePoint is sites, lists and pages, and needs a work or school account.
+  A personal Outlook.com account needs `MS365_MCP_TENANT_ID=consumers` under Keys and settings.
+- **A program that signs in by itself.** The app calls the program's tool `login` and reads the answer: when it is
+  JSON with `success` true, somebody is signed in already. Otherwise the link is the first address in it that starts
+  with `https://`, and the code is the word of 6 to 12 capital letters and digits after the word `code`. The tool
+  `verify-login` says who is signed in: JSON with `success` true and the name in `userData.userPrincipalName`, else
+  `userData.displayName`. `logout` signs out. Agents never get these tools, nor `list-accounts`, `select-account`
+  and `remove-account`.
+- **Sign in** opens the link and shows "Open <link> and type the code <code>. Then press Check." It stands on the
+  connector's card and in its editor for the company's account, and in the member editor for an agent's own.
+- Each connector and each account keeps its sign-in in a folder of its own in the app's data
+  (`MS365_MCP_TOKEN_CACHE_PATH`, `MS365_MCP_SELECTED_ACCOUNT_PATH`), so two agents never share one: LahLah OPC uses
+  `connector-accounts/<connector id>/company` and `connector-accounts/<connector id>/<member id>`. The token is the
+  program's, encrypted by the program in that folder. The app keeps only who is signed in. The app also sets
+  `MS365_MCP_USE_KEYTAR=0`: with the system keychain every copy of the program would share one sign-in. The program is never
+  told which account to expect (`MS365_MCP_EXPECTED_USERNAME`): it would refuse to start before the first sign-in.
+- **Check** keeps the sign-in when somebody is signed in, and says "Signed in as <who>." With nobody: "Nobody is
+  signed in yet. Open the link, type the code there, then press Check again." For an account of its own whose name
+  is an email address it must be that address, whatever the case of its letters; otherwise it says "Signed in as
+  <who>, but this account is <account>. Sign in again as <account>, or change the account's name.", signs the
+  program out and keeps nothing.
+- **Sign out** signs the program out and removes that folder.
+- Until somebody is signed in, an agent does not get the connector: `Connector "Microsoft Outlook" needs a sign-in`,
+  and the connector's card says Finish, not Connected.
+
+### Test vectors
+
+- An agent with the connectors `c1` (Gmail) and `c2` (`account:Microsoft 365`), and accounts
+  `{"c1": "  sales@kopi.example ", "c2": "x", "c9": "y", "c1b": 5}` → `{"c1": "sales@kopi.example"}`. A name of 130
+  characters is cut to 120. The same on a person → no accounts. `{"c1": "  "}` → no accounts, and the field is left out.
+- Taking `c1` from the agent, or deleting the connector `c1`, leaves the agent without accounts.
+- Ming has the account `sales@kopi.example` for Gmail. The key is on the device → its own account. Not on the device,
+  while the company is signed in to Gmail and Ming works on a Claude subscription whose account has Gmail → the step
+  `Connector "Gmail" needs a sign-in`, and no Gmail tool.
+- Ming and Hui each have an account of their own for Gmail and work on one task: two connections. Two agents
+  without one: one connection.
+- The question for Ming's `create_draft`: connector `Gmail (sales@kopi.example)`.
+- Ming's prompt has `## Your accounts`, the line above, and `- Gmail: sales@kopi.example`. With Gmail switched off
+  for Ming, or without accounts, it has no such part.
+- `{"error":"device_code_required","message":"To sign in, use a web browser to open the page https://login.microsoft.com/device and enter the code C3DMCHRKJ to authenticate."}`
+  → link `https://login.microsoft.com/device`, code `C3DMCHRKJ`.
+- `{"success":true,"message":"Login successful","userData":{"displayName":"Sales","userPrincipalName":"sales@kopi.example"}}`
+  → signed in as `sales@kopi.example`. `{"success":false,"message":"Login failed: No valid token found"}` → not signed in.
+- Checked for the account `Sales@Kopi.example`: kept. For `finance@kopi.example`: not kept, with the sentence above.
+  For the account `Sales desk` (no address): kept.
+- A company with Notion only: Ready to add starts with Gmail, Resend, Microsoft Outlook, then Google Calendar.
+- "Go to https://example.com/x. and type the code AB12CD." → link `https://example.com/x`, code `AB12CD`.
+- `Sales <sales@kopi.example>` → the address `sales@kopi.example`; Google is opened with `login_hint=sales@kopi.example`.
+- A key for Ming's own Resend account is refused while Ming has no account there, kept once the name is saved, and
+  gone when Resend is taken from Ming or Ming is terminated. The company's key stays.
+
+**TIA LahLah OPC.** A remote connector takes a key, not a sign-in in the browser, also for an account of an agent's
+own. Gmail is part of Google Workspace (`mac://google`): an agent's own Google sign-in uses the company's Google
+client and is kept for the address it was made for, so a changed name asks for a new sign-in. GitHub, Company
+systems and a connector of Claude Code have no account of an agent's own. Ready to add starts with Resend and
+Microsoft Outlook. From the library is on the Mac only. It keeps a program's folders under
+`Application Support/Planner/Accounts/`.
