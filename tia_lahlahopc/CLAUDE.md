@@ -426,6 +426,12 @@ Spec sections 25 to 28. Checks: `scripts/test-workforce.swift` (551) and the new
   beside Telegram and WhatsApp. **Not tried against the live services yet**: only what they send was tested, from
   their documented shapes. Services that need a public webhook (LINE, Teams, Google Chat…) are listed as not possible.
 
+## 4.34: the chat box is one card, with a model menu
+
+Spec section 44 ("The box", "Model menu"). `WFAssistantChatView` draws the card; `WFAssistant.modelChoices` and `picking`
+are in `PlannerApp/Workforce/WorkforceAssistant.swift` and tested in `scripts/test-workforce.swift`. A pick changes the
+agent's model everywhere, as on its profile.
+
 ## 4.33: a memory is in four parts
 
 Spec section 48. Checks: `scripts/test-workforce.swift` (866).
