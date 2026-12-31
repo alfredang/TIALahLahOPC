@@ -86,17 +86,23 @@ final class WorkforceTests: XCTestCase {
         let think = element(app, "workforce.member.group.think")
         XCTAssertTrue(think.waitForExistence(timeout: 5))
         think.tap()
-        let parts = element(app, "workforce.memory.part.instruction")
-        for _ in 0..<12 where !(parts.exists && parts.isHittable) { app.swipeUp() }
+        // Short drags: a full swipe throws the tabs past the top of an iPad's sheet.
+        let parts = scroll(app, to: "workforce.memory.part.instruction")
         XCTAssertTrue(parts.isHittable, "the tabs of the memory")
         XCTAssertTrue(parts.isSelected)
-        XCTAssertTrue(app.staticTexts["Keep reports to one page"].exists)
+        // An iPad shows the page as a shorter sheet: bring the entries and the box onto it, with the tabs still in view.
+        let rule = app.staticTexts["Keep reports to one page"]
+        for _ in 0..<6 where !rule.exists {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6))
+                .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45)))
+        }
+        XCTAssertTrue(rule.exists)
         XCTAssertFalse(app.staticTexts["I like short emails"].exists)
         shot(app, "memory-instructions")
         element(app, "workforce.memory.part.preference").tap()
         XCTAssertTrue(app.staticTexts["I like short emails"].waitForExistence(timeout: 3))
         XCTAssertFalse(app.staticTexts["Keep reports to one page"].exists)
-        let box = element(app, "workforce.member.memory.new")
+        let box = scroll(app, to: "workforce.member.memory.new")
         box.tap()
         box.typeText("Call me before noon")
         element(app, "workforce.member.memory.add").tap()

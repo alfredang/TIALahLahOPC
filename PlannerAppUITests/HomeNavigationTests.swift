@@ -148,7 +148,10 @@ final class HomeNavigationTests: XCTestCase {
         let role = element(app, "workforce.member.role")
         XCTAssertTrue(role.waitForExistence(timeout: 5))
         XCTAssertEqual(role.value as? String, "Chief of Staff")
-        XCTAssertTrue(text(app, containing: "Owns the schedule and the morning brief.").exists)
+        // The tabs take a row at the top, so on the iPad's shorter sheet the summary can start below the fold.
+        let summary = text(app, containing: "Owns the schedule and the morning brief.")
+        scroll(app, until: summary)
+        XCTAssertTrue(summary.waitForExistence(timeout: 5))
         shoot("agent-config-top")
         // The iPad shows the page as a shorter sheet, so the instructions start below the fold.
         let instructions = text(app, containing: "Keep the owner's week clear.")
