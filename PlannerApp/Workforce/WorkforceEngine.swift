@@ -58,6 +58,12 @@ final class WFRunContext {
     var request = ""
     /// Started by the owner or by a schedule the owner wrote: agents may keep a skill from it.
     var mayLearn = false
+    /// What the CEO attached to the chat (spec section 57); nil outside a chat. With nothing in it the agent says how to attach.
+    var files: WFFileSpace?
+    /// An agent on a subscription may use the shell itself here.
+    var shell = false
+    /// The files the agents saved, by their names in the chat.
+    var saved: [String] = []
     /// The team the task is for (nil: the whole company) and the structure picked for this task alone.
     var teamId: String?
     var mode: WFMode?
@@ -128,9 +134,11 @@ final class WorkforceEngine {
 
     /// Starts a run in the background and returns its id straight away.
     @discardableResult
-    func start(_ member: WFMember, input: String, origin: String, team: String? = nil, mode: WFMode? = nil, item: String? = nil, project: String? = nil, job: String? = nil) -> String {
+    func start(_ member: WFMember, input: String, origin: String, team: String? = nil, mode: WFMode? = nil, item: String? = nil, project: String? = nil, job: String? = nil,
+               files: WFFileSpace? = nil, shell: Bool = false) -> String {
         let id = UUID().uuidString.lowercased()
         let context = newContext(input: input, origin: origin)
+        (context.files, context.shell) = (files, shell)
         (context.teamId, context.mode, context.itemId, context.projectId) = (team, mode, item, store.doc.project(project)?.id)
         tasks[id] = Task { [weak self] in
             _ = await self?.run(member, input: input, origin: origin, context: context, runID: id, job: job)
@@ -683,7 +691,10 @@ final class WorkforceEngine {
         }
 
         var opened: [String] = []
-        defer { for token in opened { localConnectors?.close(token) } }
+        defer {
+            for token in opened { localConnectors?.close(token) }
+            context.files?.ended(run: run.id)
+        }
         /// Where a connector answers, and its token. One that runs on this device is opened first.
         func reach(_ connector: WFConnector) async throws -> (connector: WFConnector, token: String) {
             guard connector.isLocal || localConnectors?.proxies(connector) == true else { return (connector, store.secrets.secret(WFSecretKey.connector(connector.id))) }
@@ -711,9 +722,13 @@ final class WorkforceEngine {
             let work = WFWork(doc, teamId: context.teamId, mode: context.mode, projectId: context.projectId)
             var system = systemPrompt(for: member, doc: doc, request: depth > 0 ? context.request : "", work: work)
             if reports, let flow = run.flow { system += "\n\n" + WFWorkflow.prompt(flow) }
+            let attached = context.files?.attached ?? []
+            if !attached.isEmpty { system += "\n\n" + WFFiles.prompt(attached, paths: external != nil && context.shell) }
+            else if context.files != nil, depth == 0, !(external != nil && context.shell) { system += "\n\n" + WFFiles.nothingAttached }
             // A review only touches the agent's own memory and skills: no team, no board, no connectors.
             var tools = (reviewing ? [] : builtinTools(for: member, doc: doc, work: work)) + WorkforceEngine.memoryTools + (member.knowledge.isEmpty ? [] : WorkforceEngine.knowledgeTools) + (doc.ontology.isEmpty ? [] : WorkforceEngine.ontologyTools)
             if reports { tools.append(WFWorkflow.tool(steps: run.flow?.count ?? 0)) }
+            tools += WFFiles.tools(attached)
             let connectorIds = reviewing ? [] : member.connectorIds
 
             func callBuiltin(_ call: WFToolCall) async -> WFToolResult {
@@ -730,7 +745,8 @@ final class WorkforceEngine {
                 let result = await self.runTool(call, member: member, run: run, depth: depth, context: context) { kind, title, detail in
                     note(kind, title, detail)
                 }
-                note(.tool, call.name, "\(call.input.text())\n→ \(result.text)")
+                if depth == 0, !context.saved.isEmpty { run.saved = context.saved }
+                note(.tool, WFFiles.stepTitle(call, result) ?? call.name, "\(call.input.text())\n→ \(result.text)")
                 return result
             }
 
@@ -779,7 +795,8 @@ final class WorkforceEngine {
                 var finished = false
                 // A turn that only says which step the job is at is not one of the calls the agent has for its work.
                 var turns = 0, free = 2 * (run.flow?.count ?? 0)
-                while turns < WorkforceEngine.maxModelCalls {
+                let most = attached.isEmpty ? WorkforceEngine.maxModelCalls : WFFiles.modelCalls
+                while turns < most {
                     try Task.checkCancellation()
                     turns += 1
                     switch try await conversation.next() {
@@ -816,7 +833,7 @@ final class WorkforceEngine {
                     if finished { break }
                 }
                 if !finished {
-                    run.output = (lastText.isEmpty ? "" : lastText + "\n\n") + "(stopped after \(WorkforceEngine.maxModelCalls) steps)"
+                    run.output = (lastText.isEmpty ? "" : lastText + "\n\n") + "(stopped after \(most) steps)"
                 }
             }
             run.status = .succeeded
@@ -1004,6 +1021,32 @@ final class WorkforceEngine {
                                        depth: depth + 1, parent: run, context: context)
             if child.status == .failed { return fail("\(target.displayName) could not finish: \(child.error)") }
             return ok(child.output.isEmpty ? "\(target.displayName) finished without a reply." : child.output)
+
+        case WFFiles.listTool.name, WFFiles.readTool.name, WFFiles.writeTool.name:
+            guard let files = context.files, WFFiles.tools(files.attached).contains(where: { $0.name == call.name }) else { return fail("Nothing is attached to this chat.") }
+            do {
+                switch call.name {
+                case WFFiles.listTool.name: return ok(try await files.list(argument("path")))
+                case WFFiles.readTool.name:
+                    let found = try await files.read(argument("path"), from: call.input["from"].intValue ?? 1)
+                    return WFToolResult(call: call, text: found.text, picture: found.picture)
+                default:
+                    guard !argument("path").isEmpty else { return fail("Give the file a name, such as outputs/report.md.") }
+                    guard let text = call.input["text"].stringValue else { return fail("Give the whole text of the file.") }
+                    let done = try await files.write(argument("path"), text: text) { name in
+                        step(.note, "Waits for your yes: replace \(name)", "")
+                        return await files.ask(agent: member.displayName, name: name, text: text, run: run.id)
+                    }
+                    switch done {
+                    case .saved(let name, let line):
+                        if !context.saved.contains(name) { context.saved.append(name) }
+                        return ok(line)
+                    case .refused(.no): return fail("The owner said no. Nothing was done. Do not try this again; say in your answer what you wanted to do.")
+                    case .refused(.late): return fail("The owner did not answer within 10 minutes. Nothing was done. Say in your answer what is waiting for their yes.")
+                    case .refused: return fail("The task was stopped. Nothing was done.")
+                    }
+                }
+            } catch { return fail(WorkforceEngine.text(of: error)) }
 
         case "board_list":
             let wanted = WFCardStatus(rawValue: argument("status").lowercased())

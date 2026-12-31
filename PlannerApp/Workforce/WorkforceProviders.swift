@@ -231,6 +231,8 @@ struct WFToolResult: Sendable {
     var call: WFToolCall
     var text: String
     var isError = false
+    /// A picture the agent asked to see (spec section 57).
+    var picture: WFPicture?
 }
 
 enum WFTurn: Equatable, Sendable {
@@ -339,6 +341,9 @@ final class OpenAIConversation: WFConversation {
     private let http: WFHTTP
     private var messages: [JSONValue]
     private var pending: [WFToolCall] = []
+    /// Where the messages that carry pictures are, and whether the model refused them. A tool's message can hold only text.
+    private var pictures: [Int] = []
+    private var noPictures = false
 
     init(_ request: WFModelRequest, http: WFHTTP) {
         self.request = request
@@ -374,6 +379,13 @@ final class OpenAIConversation: WFConversation {
                                                                      apiKey: request.apiKey, http: http)
             if (200..<300).contains(response.statusCode) { messages = stripped }
         }
+        // Not every model can look at a picture: ask once more without them.
+        if (400..<500).contains(response.statusCode), ![401, 403, 408, 429].contains(response.statusCode), !pictures.isEmpty, !noPictures {
+            noPictures = true
+            for index in pictures { messages[index] = ["role": "user", "content": .string(WFFiles.noPictures)] }
+            (json, response, data) = try await WFProviderClient.post(url, body: body(messages), provider: request.provider,
+                                                                     apiKey: request.apiKey, http: http)
+        }
         try WFProviderClient.check(request.provider, data, response)
         let message = json["choices"].arrayValue?.first?["message"] ?? .null
         guard message.objectValue != nil else {
@@ -402,6 +414,13 @@ final class OpenAIConversation: WFConversation {
     func addToolResults(_ results: [WFToolResult]) {
         for result in results {
             messages.append(["role": "tool", "tool_call_id": .string(result.call.id), "content": .string(result.text)])
+        }
+        let shown = results.compactMap { result in result.picture.map { (result.text, $0) } }
+        if !shown.isEmpty {
+            if !noPictures { pictures.append(messages.count) }
+            messages.append(["role": "user", "content": noPictures ? .string(WFFiles.noPictures) : .array(shown.flatMap { text, picture -> [JSONValue] in
+                [["type": "text", "text": .string(text)], ["type": "image_url", "image_url": ["url": .string("data:\(picture.mime);base64,\(picture.data)")]]]
+            })])
         }
         pending = []
     }
@@ -463,8 +482,12 @@ final class AnthropicConversation: WFConversation {
 
     func addToolResults(_ results: [WFToolResult]) {
         // Every result for one assistant turn goes back in a single user message.
-        messages.append(["role": "user", "content": .array(results.map {
-            ["type": "tool_result", "tool_use_id": .string($0.call.id), "content": .string($0.text), "is_error": .bool($0.isError)]
+        messages.append(["role": "user", "content": .array(results.map { result -> JSONValue in
+            let content: JSONValue = result.picture.map { picture in
+                [["type": "text", "text": .string(result.text)],
+                 ["type": "image", "source": ["type": "base64", "media_type": .string(picture.mime), "data": .string(picture.data)]]]
+            } ?? .string(result.text)
+            return ["type": "tool_result", "tool_use_id": .string(result.call.id), "content": content, "is_error": .bool(result.isError)]
         })])
     }
 }

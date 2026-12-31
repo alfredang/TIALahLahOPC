@@ -191,7 +191,9 @@ final class WFToolBridge {
             let call = WFToolCall(id: UUID().uuidString, name: params["name"].stringValue ?? "",
                                   input: params["arguments"].objectValue == nil ? [:] : params["arguments"])
             let answer = await session.call(call)
-            return result(["content": [["type": "text", "text": .string(answer.text)]], "isError": .bool(answer.isError)])
+            var content: [JSONValue] = [["type": "text", "text": .string(answer.text)]]
+            if let picture = answer.picture { content.append(["type": "image", "data": .string(picture.data), "mimeType": .string(picture.mime)]) }
+            return result(["content": .array(content), "isError": .bool(answer.isError)])
         default:
             return .json(["jsonrpc": "2.0", "id": id, "error": ["code": -32601, "message": "Method not found"]])
         }
@@ -272,7 +274,7 @@ final class WFClaudeCodeRunner: WFExternalRunner {
             if !account.isEmpty { OwnerAsks.shared.end(token) }
         }
 
-        var servers: [String: JSONValue] = ["team": ["type": "http", "url": .string(session.url)]]
+        var servers: [String: JSONValue] = ["team": ["type": "http", "url": .string(session.url), "alwaysLoad": true]]
         for entry in connectors {
             var server: JSONValue = ["type": "http", "url": .string(entry.connector.url)]
             if !entry.token.isEmpty { server["headers"] = ["Authorization": .string("Bearer \(entry.token)")] }
@@ -291,7 +293,9 @@ final class WFClaudeCodeRunner: WFExternalRunner {
                                                      account: account, others: MacConnectors.shared.claudeOthers(than: account))
         // A hand-over to another agent, or a question to the owner, can take minutes.
         let known = WFClaudeCodeRunner.reported(connectors.map(\.connector))
-        var environment = ["MCP_TOOL_TIMEOUT": "\(MacJobAccess.toolSeconds * 1_000)"]
+        // Claude Code before 2.1.221 starts its first turn without waiting for the team's tools, and the agent then has none
+        // (spec section 15). One part of a file is at most 20,000 characters: Chinese can take more tokens than the usual limit.
+        var environment = ["MCP_TOOL_TIMEOUT": "\(MacJobAccess.toolSeconds * 1_000)", "MCP_CONNECTION_NONBLOCKING": "0", "MAX_MCP_OUTPUT_TOKENS": "50000"]
         // The account's connectors have hundreds of tools: Claude Code looks one up when it needs it, instead of reading them all first.
         if !account.isEmpty { environment["ENABLE_TOOL_SEARCH"] = "true" }
         let output = try await WFCommandLine.run("claude", arguments: arguments, input: input, environment: environment, folder: MacJobs.access?.folder) { line in
@@ -921,6 +925,24 @@ extension WorkforceMacSupport {
             }
             if UserDefaults.standard.bool(forKey: "connectorTest") {
                 report["connectors"] = await MacConnectors.shared.selfTest()
+                report["finished"] = true
+                NSApp.terminate(nil)
+                return
+            }
+
+            // The attached folder (spec section 57), on both subscriptions: `-filesTest <a folder with notes.md>`.
+            if let folder = UserDefaults.standard.string(forKey: "filesTest") {
+                ChatFiles.shared.add([URL(fileURLWithPath: folder)])
+                report["attached"] = .strings(ChatFiles.shared.attached.map(\.name) + [ChatFiles.shared.problem ?? ""])
+                for name in ["Atlas", "Nova"] {
+                    guard let member = store.doc.members.first(where: { $0.name == name }) else { continue }
+                    let id = workforce.engine.start(member, input: "Read notes.md in the attached folder. Then save a file outputs/\(name).md with one line that has the code word of the notes, and answer with that word.",
+                                                    origin: WFAssistant.origin, files: ChatFiles.shared)
+                    while workforce.engine.isActive(id) { try? await Task.sleep(for: .milliseconds(300)) }
+                    let run = store.run(id)
+                    report[name] = ["status": .string(run?.status.rawValue ?? ""), "output": .string(run?.output ?? ""), "error": .string(run?.error ?? ""),
+                                    "saved": .strings(run?.saved ?? []), "steps": .strings(run?.steps.map(\.title) ?? [])]
+                }
                 report["finished"] = true
                 NSApp.terminate(nil)
                 return

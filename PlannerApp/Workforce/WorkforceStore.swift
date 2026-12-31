@@ -49,6 +49,8 @@ struct WFRun: Hashable, Sendable, Codable, Identifiable {
     var flow: [WFFlowState]?
     /// A program gathered facts before this run started.
     var collected: Bool?
+    /// The files its agents saved in the attached folders, by their names in the chat (spec section 57). Nil when there are none.
+    var saved: [String]?
 
     var id8: String { String(id.prefix(8)) }
 }

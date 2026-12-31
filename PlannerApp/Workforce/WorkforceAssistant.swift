@@ -12,6 +12,8 @@ enum WFAssistant {
         var text: String
         /// A run that failed or was stopped: shown in red and left out of the next input.
         var failed = false
+        /// The names of what was newly attached with a message, and of the files saved for an answer (spec section 57).
+        var files: [String]?
     }
 
     static let title = "What should the team work on?"
@@ -142,8 +144,8 @@ extension WorkforceEngine {
     /// A message to a team: one run of the team's lead, with the team and its structure, as a task given to
     /// the team starts. Nil when the team has no lead.
     @discardableResult
-    func chat(_ input: String, with team: WFTeam) -> String? {
+    func chat(_ input: String, with team: WFTeam, files: WFFileSpace? = nil, shell: Bool = false) -> String? {
         guard let lead = store.doc.chatLead(of: team) else { return nil }
-        return start(lead, input: input, origin: WFAssistant.origin, team: team.storedID, mode: WFAssistant.mode(of: team))
+        return start(lead, input: input, origin: WFAssistant.origin, team: team.storedID, mode: WFAssistant.mode(of: team), files: files, shell: shell)
     }
 }

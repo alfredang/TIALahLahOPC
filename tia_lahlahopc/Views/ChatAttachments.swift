@@ -16,11 +16,12 @@ final class ChatAttachments: ObservableObject {
 
     static var folder: URL { HermesBridge.workspaceURL.appendingPathComponent("attachments", isDirectory: true) }
 
-    func choose() {
+    func choose(folder: Bool) {
         let panel = NSOpenPanel()
-        panel.allowsMultipleSelection = true
-        panel.canChooseDirectories = false
-        panel.message = "Choose images or files for the agent to read"
+        panel.allowsMultipleSelection = !folder
+        panel.canChooseDirectories = folder
+        panel.canChooseFiles = !folder
+        panel.message = folder ? "Choose a folder for the agent to work with" : "Choose images or files for the agent to read"
         panel.prompt = "Attach"
         if panel.runModal() == .OK { add(panel.urls) }
     }
@@ -42,7 +43,10 @@ final class ChatAttachments: ObservableObject {
 
     func remove(_ url: URL) {
         files.removeAll { $0 == url }
-        try? FileManager.default.removeItem(at: url.deletingLastPathComponent())
+        // Only the copy the app made goes. A folder is the owner's own, by its path, and is never touched.
+        let place = url.deletingLastPathComponent().standardizedFileURL
+        guard place.deletingLastPathComponent().path == Self.folder.standardizedFileURL.path else { return }
+        try? FileManager.default.removeItem(at: place)
     }
 
     /// The message with its attachments; the box is empty afterwards.
@@ -66,11 +70,11 @@ final class ChatAttachments: ObservableObject {
     }
 
     /// Copies a file into the workspace, in a form the agents can open: an iPhone photo becomes a JPEG,
-    /// and a Word document gets its plain text beside it.
+    /// and a Word document gets its plain text beside it. A folder is not copied: the agent works in it.
     static func keep(_ url: URL) throws -> URL {
         let values = try url.resourceValues(forKeys: [.fileSizeKey, .isDirectoryKey])
         let name = url.lastPathComponent
-        guard values.isDirectory != true else { throw WFRunError.message("\(name) is a folder. Attach the files in it.") }
+        if values.isDirectory == true { return url.standardizedFileURL }
         guard (values.fileSize ?? 0) <= sizeLimit else { throw WFRunError.message("\(name) is larger than 50 MB.") }
         let place = folder.appendingPathComponent(UUID().uuidString.lowercased(), isDirectory: true)
         try FileManager.default.createDirectory(at: place, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
@@ -123,7 +127,7 @@ struct AttachmentChips: View {
                                 if ChatAttachments.isImage(file), let image = NSImage(contentsOf: file) {
                                     Image(nsImage: image).resizable().scaledToFill().frame(width: 28, height: 28).clipShape(RoundedRectangle(cornerRadius: 5))
                                 } else {
-                                    Image(systemName: "doc").font(.system(size: 13)).foregroundStyle(LL.muted).frame(width: 20, height: 28)
+                                    Image(systemName: file.hasDirectoryPath ? "folder" : "doc").font(.system(size: 13)).foregroundStyle(LL.muted).frame(width: 20, height: 28)
                                 }
                                 Text(ChatAttachments.title(file)).font(.ll(size: 12)).foregroundStyle(LL.ink).lineLimit(1).truncationMode(.middle).frame(maxWidth: 150)
                             }
@@ -146,17 +150,81 @@ struct AttachmentChips: View {
     }
 }
 
+/// The round + of a chat box and its menu (spec section 57): files and photos, or a folder.
+struct AttachMenu: View {
+    var choose: (_ folder: Bool) -> Void
+
+    var body: some View {
+        Menu {
+            Section(WFFiles.menuHeading) {
+                Button { choose(false) } label: { Label(WFFiles.filesItem, systemImage: "doc") }
+                Button { choose(true) } label: { Label(WFFiles.folderItem, systemImage: "folder") }
+            }
+        } label: {
+            Image(systemName: "plus").font(.system(size: 14, weight: .semibold)).foregroundStyle(LL.ink)
+                .frame(width: 32, height: 32)
+                .background(LL.card, in: Circle())
+                .overlay(Circle().strokeBorder(LL.hairlineStrong))
+                .contentShape(Circle())
+        }
+        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+        .help("\(WFFiles.buttonLabel). You can also drop them here, or paste a picture.")
+        .accessibilityLabel(WFFiles.buttonLabel)
+        .accessibilityIdentifier("chat.attach")
+    }
+}
+
 struct AttachButton: View {
     @ObservedObject var attachments: ChatAttachments
+    var body: some View { AttachMenu { attachments.choose(folder: $0) } }
+}
+
+/// A row of names: what is attached to the assistant's chat, or what an agent saved.
+struct FileChips: View {
+    struct Chip: Identifiable { var id: String; var name: String; var icon: String }
+    var chips: [Chip]
+    var open: ((Chip) -> Void)?
+    var remove: ((Chip) -> Void)?
+    /// With the owner's own message, which is on the right.
+    var trailing = false
+
     var body: some View {
-        Button { attachments.choose() } label: {
-            Image(systemName: "paperclip").font(.system(size: 14, weight: .semibold)).foregroundStyle(LL.ink)
-                .frame(width: 32, height: 32).contentShape(Rectangle())
+        ViewThatFits(in: .horizontal) {
+            row.frame(maxWidth: .infinity, alignment: trailing ? .trailing : .leading)
+            ScrollView(.horizontal, showsIndicators: false) { row }
         }
-        .buttonStyle(.plain)
-        .help("Attach images or files. You can also drop them here, or paste a screenshot.")
-        .accessibilityLabel("Attach images or files")
-        .accessibilityIdentifier("chat.attach")
+    }
+
+    private var row: some View {
+        HStack(spacing: 6) {
+            ForEach(chips) { chip in
+                HStack(spacing: 6) {
+                    if let open {
+                        Button { open(chip) } label: { label(chip) }.buttonStyle(.plain).help("Open \(chip.name)")
+                    } else { label(chip).help(chip.name) }
+                    if let remove {
+                        Button { remove(chip) } label: { Image(systemName: "xmark").font(.system(size: 9, weight: .bold)).foregroundStyle(LL.muted).frame(width: 18, height: 24).contentShape(Rectangle()) }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("Take off \(chip.name)")
+                    }
+                }
+                .padding(.horizontal, 8).padding(.vertical, 2)
+                .background(LL.card, in: RoundedRectangle(cornerRadius: 8))
+                .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(LL.hairlineStrong))
+            }
+        }
+    }
+
+    /// A long name keeps its start and its end, where the file's own name is.
+    private static func short(_ name: String) -> String { name.count <= 42 ? name : "\(name.prefix(14))…\(name.suffix(27))" }
+
+    private func label(_ chip: Chip) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: chip.icon).font(.system(size: 12)).foregroundStyle(LL.muted)
+            Text(Self.short(chip.name)).font(.ll(size: 12)).foregroundStyle(LL.ink).lineLimit(1).fixedSize()
+        }
+        .frame(height: 24)
+        .contentShape(Rectangle())
     }
 }
 

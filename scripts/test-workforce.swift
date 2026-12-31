@@ -1,7 +1,7 @@
 // Tests for the Workforce engine (docs/WORKFORCE-SPEC.md, section 10): schedules, the org chart,
 // the team file, iCloud merge, the model wire formats, the MCP client and the agent run loop,
 // against a scripted network. Nothing here calls a real provider.
-// Run: xcrun swiftc -D DEBUG -parse-as-library PlannerApp/Workforce/Workforce{JSON,Models,Schedule,Providers,MCP,Store,Engine,Roster,Live,Flow,Samples,Teams,Goals,Assistant}.swift scripts/test-workforce.swift -o /tmp/lahlah-workforce-tests && /tmp/lahlah-workforce-tests   (prints "OK: N checks passed")
+// Run: xcrun swiftc -D DEBUG -parse-as-library PlannerApp/Workforce/Workforce{JSON,Models,Schedule,Providers,MCP,Store,Engine,Roster,Live,Flow,Samples,Teams,Goals,Assistant,Files,Readable}.swift scripts/test-workforce.swift -o /tmp/lahlah-workforce-tests && /tmp/lahlah-workforce-tests   (prints "OK: N checks passed")
 import Foundation
 
 /// A network that answers from a script and remembers what it was sent.
@@ -1522,6 +1522,7 @@ struct WorkforceTests {
         live()
         chartDrops()
         cardDrops()
+        do { try await testChatFiles() } catch { check(false, "files: \(error)") }
         print(failures == 0 ? "OK: \(checks) checks passed" : "\(failures) of \(checks) checks FAILED")
         exit(failures == 0 ? 0 : 1)
     }
@@ -2610,5 +2611,121 @@ struct WorkforceTests {
         var taker = WFMember(); taker.kind = .agent; taker.name = "Atlas"
         doc.members.append(taker)
         equal(doc.resolve("Atlas", among: doc.members)?.id, taker.id, "names: a name in use wins over a former one")
+    }
+
+    // MARK: Files and folders in the chat (spec section 57)
+
+    @MainActor
+    final class FakeFiles: WFFileSpace {
+        var attached: [WFFiles.Attached]
+        var asked: [String] = [], endedRuns = 0, answer = WFReplaceAnswer.yes
+        init(_ attached: [WFFiles.Attached]) { self.attached = attached }
+        func list(_ path: String) async throws -> String { "kopi-kaki/\nkopi-kaki/menu.csv (2 KB)" }
+        func read(_ path: String, from: Int) async throws -> (text: String, picture: WFPicture?) {
+            if path.hasSuffix(".png") { return ("The picture \(path) (10 × 10).", WFPicture(mime: "image/png", data: "QUJD")) }
+            if path == "gone.md" { throw WFFileProblem("There is no \"gone.md\". Use files_list to see what is there.") }
+            return ("item,price", nil)
+        }
+        func write(_ path: String, text: String, replace: @MainActor (String) async -> WFReplaceAnswer) async throws -> WFWritten {
+            if path == "menu.csv" {
+                let said = await replace("kopi-kaki/menu.csv")
+                guard said == .yes else { return .refused(said) }
+            }
+            return .saved(name: "kopi-kaki/\(path)", text: "Saved kopi-kaki/\(path) (4 B).")
+        }
+        func ask(agent: String, name: String, text: String, run: String) async -> WFReplaceAnswer { asked.append("\(agent): \(name)"); return answer }
+        func ended(run: String) { endedRuns += 1 }
+    }
+
+    @MainActor
+    static func testChatFiles() async throws {
+        let folder = WFFiles.Attached(name: "kopi-kaki", kind: .folder, path: "/u/kopi-kaki"), brief = WFFiles.Attached(name: "brief.md", kind: .file, path: "/u/docs/brief.md")
+        let both = [folder, brief]
+        func place(_ name: String, writing: Bool = false) -> String { ((try? WFFiles.places(both, name, writing: writing))?.first).map { "\($0.at.name)|\($0.parts.joined(separator: "/"))" } ?? "refused" }
+        for name in ["brief.md", "Brief.MD", "/u/docs/brief.md"] { equal(place(name), "brief.md|", "files: \(name) is the attached file") }
+        for name in ["kopi-kaki/menu.csv", "menu.csv", ".\\menu.csv", "/u/kopi-kaki/menu.csv"] { equal(place(name), "kopi-kaki|menu.csv", "files: \(name) is in the folder") }
+        equal(place("kopi-kaki"), "kopi-kaki|", "files: the folder itself")
+        for name in ["../x", "kopi-kaki/../x", ".env", "a/.git/config", "/etc/passwd", "/u/kopi-kaki-old/x", "C:\\Users\\Sam\\x"] { equal(place(name), "refused", "files: \(name) is refused") }
+        for name in ["a:b.md", "con.txt", "end.", "a/end /x", "what?.md"] { equal(place(name, writing: true), "refused", "files: \(name) cannot be written") }
+        func new(_ name: String, _ attached: [WFFiles.Attached]) -> String {
+            do { return try WFFiles.newPlace(WFFiles.places(attached, name, writing: true), name).name } catch { return WorkforceEngine.text(of: error) }
+        }
+        equal(new("brief.md", both), "brief.md is attached by itself. Save in an attached folder, under another name.", "files: a file attached by itself is not written")
+        equal(new("outputs/a.md", both), "kopi-kaki/outputs/a.md", "files: a new file goes in the folder")
+        equal(new("kopi-kaki", both), "Give the file a name, such as outputs/report.md.", "files: a folder's name is not a file's")
+        let two = [folder, WFFiles.Attached(name: "lab", kind: .folder, path: "/u/lab")]
+        equal(new("a.md", two), "Say which folder: kopi-kaki/… or lab/….", "files: two folders, say which")
+        equal(new("lab/a.md", two), "lab/a.md", "files: the folder is named")
+        equal(new("/u/lab/a.md", two), "lab/a.md", "files: a full path says which")
+        var names: [String] = []
+        for name in ["notes.md", "notes.md", "Notes.md", "lab", "lab"] { names.append(WFFiles.uniqueName(name, taken: names)) }
+        equal(names, ["notes.md", "notes (2).md", "Notes (3).md", "lab", "lab (2)"], "files: names are told apart")
+        equal([900, 2_048, 1_572_864, 2 << 20].map(WFFiles.sizeText), ["900 B", "2 KB", "1.5 MB", "2 MB"], "files: sizes")
+        let long = String(repeating: "x", count: 45_000)
+        check(try WFFiles.partOf(long).hasSuffix("(Characters 1 to 20,000 of 45,000. Read on with from: 20001.)"), "files: the first part")
+        check(try WFFiles.partOf(long, from: 40_001).hasSuffix("(Characters 40,001 to 45,000 of 45,000.)"), "files: the last part has nothing to read on")
+        do { _ = try WFFiles.partOf(long, from: 50_000); check(false, "files: past the end") } catch { equal(WorkforceEngine.text(of: error), "The file has 45,000 characters.", "files: past the end") }
+        check(WFFiles.prompt(both).hasSuffix("- kopi-kaki (folder)\n- brief.md") && !WFFiles.prompt(both).contains("/u/"), "files: the prompt has names, not paths")
+        check(WFFiles.prompt(both, paths: true).contains("- kopi-kaki (folder): /u/kopi-kaki"), "files: with the shell it has the paths")
+        check(!WFFiles.prompt([brief]).contains("file_write") && WFFiles.tools([brief]).map(\.name) == ["files_list", "file_read"] && WFFiles.tools([]).isEmpty, "files: nothing to save in without a folder")
+        check(WFFiles.opens("a/index.HTML") && !WFFiles.opens("run.sh") && !WFFiles.opens("Makefile"), "files: which kinds are opened")
+
+        // The chat.
+        equal(WFAssistant.message("  ", attached: true), "Look at what I attached.", "files: an empty box with something attached")
+        equal(WFAssistant.message(" ", attached: false), nil, "files: nothing to send")
+        equal(WFAssistant.newlyAttached(both, [.init(owner: true, text: "a", files: ["brief.md"])]), ["kopi-kaki"], "files: only what is new goes with a message")
+        let older = try JSONDecoder().decode([WFAssistant.Turn].self, from: Data(#"[{"owner":true,"text":"a","failed":false}]"#.utf8))
+        equal(older.first?.files, nil, "files: a chat of an older version still opens")
+
+        // A run.
+        let store = makeStore(), http = FakeHTTP(), engine = WorkforceEngine(store: store, http: http)
+        let lead = store.doc.assistants[0], files = FakeFiles(both)
+        func call(_ id: String, _ name: String, _ input: JSONValue) -> JSONValue { ["id": .string(id), "type": "function", "function": ["name": .string(name), "arguments": .string(input.text())]] }
+        func says(_ message: JSONValue) -> FakeHTTP.Answer { FakeHTTP.Answer(body: (["choices": [["message": message]]] as JSONValue).text()) }
+        http.handler = { _, index in
+            switch index {
+            case 0: return says(["role": "assistant", "content": "", "tool_calls": [call("1", "file_read", ["path": "menu.csv"]), call("2", "file_read", ["path": "logo.png"]), call("3", "file_read", ["path": "gone.md"])]])
+            case 1: return FakeHTTP.Answer(status: 400, body: #"{"error":{"message":"image input is not supported"}}"#)
+            case 2: return says(["role": "assistant", "content": "", "tool_calls": [call("4", "file_write", ["path": "outputs/index.html", "text": "<p>"]), call("5", "file_write", ["path": "menu.csv", "text": "new"])]])
+            default: return says(["role": "assistant", "content": "Done."])
+            }
+        }
+        func finished(_ id: String) async -> WFRun { while engine.isActive(id) { try? await Task.sleep(for: .milliseconds(5)) }; return store.runs.first { $0.id == id }! }
+        var run = await finished(engine.start(lead, input: "Build it", origin: WFAssistant.origin, files: files))
+        equal(run.output, "Done.", "files: the run ends (\(run.error))")
+        let system = http.body(0)["messages"].arrayValue?.first?["content"].stringValue ?? ""
+        check(system.contains("## Attached files") && !system.contains("/u/kopi-kaki"), "files: the agent is told what is attached, by name")
+        let tools = http.body(0)["tools"].arrayValue?.compactMap { $0["function"]["name"].stringValue } ?? []
+        check(["files_list", "file_read", "file_write"].allSatisfy(tools.contains), "files: the three tools are offered")
+        let sent = http.body(1)["messages"].arrayValue ?? [], again = http.body(2)["messages"].arrayValue ?? []
+        check(sent.last?["role"].stringValue == "user" && sent.last?["content"].arrayValue?.last?["image_url"]["url"].stringValue == "data:image/png;base64,QUJD", "files: a picture follows the tool results")
+        equal(again.last?["content"].stringValue, "(This model cannot look at pictures.)", "files: a model that refuses it is asked once more without")
+        check(sent.contains { $0["content"].stringValue?.hasPrefix("There is no \"gone.md\"") == true }, "files: a problem is told in its own words")
+        equal(run.saved, ["kopi-kaki/outputs/index.html", "kopi-kaki/menu.csv"], "files: the run keeps what was saved")
+        equal(files.asked, ["\(lead.displayName): kopi-kaki/menu.csv"], "files: replacing asks the owner")
+        check(run.steps.contains { $0.title == "Read menu.csv" } && run.steps.contains { $0.title == "Saved kopi-kaki/outputs/index.html" } && run.steps.contains { $0.title == "Waits for your yes: replace kopi-kaki/menu.csv" }, "files: the steps say what was done")
+        equal(files.endedRuns, 1, "files: an open question ends with the run")
+
+        files.answer = .no
+        http.requests = []
+        http.handler = { _, index in index == 0 ? says(["role": "assistant", "content": "", "tool_calls": [call("1", "file_write", ["path": "menu.csv", "text": "new"])]]) : says(["role": "assistant", "content": "Not saved."]) }
+        run = await finished(engine.start(lead, input: "Change it", origin: WFAssistant.origin, files: files))
+        check(run.saved == nil && http.body(1)["messages"].arrayValue?.last?["content"].stringValue?.hasPrefix("The owner said no.") == true, "files: no is no")
+
+        http.requests = []
+        http.handler = { _, _ in says(["role": "assistant", "content": "Hi."]) }
+        _ = await finished(engine.start(lead, input: "Read C:\\lab", origin: WFAssistant.origin, files: FakeFiles([])))
+        check(http.body(0)["messages"].arrayValue?.first?["content"].stringValue?.hasSuffix(WFFiles.nothingAttached) == true, "files: with nothing attached the agent says how to attach")
+        http.requests = []
+        _ = await finished(engine.start(lead, input: "Hi", origin: "task"))
+        check(http.body(0)["messages"].arrayValue?.first?["content"].stringValue?.contains("press +") == false, "files: a task outside the chat says nothing of it")
+
+        // Claude takes a picture inside the tool's result.
+        let claude = AnthropicConversation(WFModelRequest(provider: .anthropic, model: "claude-haiku-5-5", effort: "", baseURL: "https://api.anthropic.com", apiKey: "k", system: "s", input: "i", tools: []), http: http)
+        claude.addToolResults([WFToolResult(call: WFToolCall(id: "t", name: "file_read", input: [:]), text: "The picture", picture: WFPicture(mime: "image/png", data: "QUJD"))])
+        http.requests = []
+        http.handler = { _, _ in FakeHTTP.Answer(body: #"{"content":[{"type":"text","text":"ok"}],"stop_reason":"end_turn"}"#) }
+        _ = try await claude.next()
+        equal(http.body(0)["messages"].arrayValue?.last?["content"].arrayValue?.first?["content"].arrayValue?.last?["source"]["data"].stringValue, "QUJD", "files: Claude gets the picture in the tool's result")
     }
 }

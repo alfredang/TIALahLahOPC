@@ -182,9 +182,9 @@ struct PanelChatView: View {
                     .accessibilityLabel("Message to \(chat.agent.title)")
             }
             HStack(spacing: 6) {
+                AttachButton(attachments: attachments)
                 PanelChatMenus(chat: chat)
                 Spacer(minLength: 0)
-                AttachButton(attachments: attachments)
                 mic
                 sendButton
             }

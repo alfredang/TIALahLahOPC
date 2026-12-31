@@ -13,6 +13,7 @@ enum WFAssistantPanel {
         let defaults = UserDefaults.standard
         let next = WFAssistant.opened(choice, from: defaults.string(forKey: choiceKey) ?? "", busy: busy)
         if next.fresh {
+            if defaults.data(forKey: turnsKey).flatMap({ try? JSONDecoder().decode([WFAssistant.Turn].self, from: $0) })?.isEmpty == false { ChatFiles.shared.clear() }
             defaults.removeObject(forKey: whoKey)
             defaults.removeObject(forKey: turnsKey)
             defaults.set(next.choice, forKey: choiceKey)
@@ -34,7 +35,9 @@ struct WFAssistantChatView: View {
     @State private var text = ""
     @State private var runID: String?
     @State private var showingConsent = false
+    @State private var dropping = false
     @FocusState private var focused: Bool
+    private var files: ChatFiles { .shared }
     @ObservedObject private var voice = LahLahVoiceLink.shared
 
     private static let turnsKey = WFAssistantPanel.turnsKey, whoKey = WFAssistantPanel.whoKey
@@ -62,8 +65,24 @@ struct WFAssistantChatView: View {
             box
         }
         .background(LL.panel)
+        .dropDestination(for: URL.self) { urls, _ in
+            files.add(urls.filter(\.isFileURL))
+            return true
+        } isTargeted: { dropping = $0 }
+        .background(PicturePaste(active: focused) { files.paste() })
         .sheet(isPresented: $showingConsent) { WFConsentSheet { send() } }
-        .onAppear(perform: load)
+        .onAppear {
+            load()
+            #if DEBUG
+            // `-debugAttach <file or folder>` on sample data: a short chat with it, for pictures.
+            if HermesBridge.isSampleRun, let path = UserDefaults.standard.string(forKey: "debugAttach"), files.attached.isEmpty {
+                files.add([URL(fileURLWithPath: path)])
+                let name = files.attached.first?.name ?? "folder"
+                turns = [.init(owner: true, text: "Build the one-page website from website-brief.md.", files: [name]),
+                         .init(owner: false, text: "The page is built and saved. Every price matches the menu file.", files: ["\(name)/outputs/website/index.html"])]
+            }
+            #endif
+        }
         .onDisappear { WFAssistantPanel.busy = false }
         .onChange(of: runID) { WFAssistantPanel.busy = runID != nil }
         .onChange(of: fresh) { newChat() }
@@ -94,6 +113,9 @@ struct WFAssistantChatView: View {
 
     @ViewBuilder private func turn(_ turn: WFAssistant.Turn) -> some View {
         if turn.owner {
+            if let names = turn.files, !names.isEmpty {
+                FileChips(chips: names.map { .init(id: $0, name: $0, icon: "paperclip") }, trailing: true)
+            }
             Text(turn.text).font(.ll(.body)).foregroundStyle(LL.ink).textSelection(.enabled)
                 .padding(.horizontal, 12).padding(.vertical, 8)
                 .background(LL.ember.opacity(0.14), in: RoundedRectangle(cornerRadius: 12))
@@ -102,6 +124,9 @@ struct WFAssistantChatView: View {
             Text(Self.rich(turn.text)).font(.ll(.body)).foregroundStyle(turn.failed ? SwiftUI.Color(red: 0.6, green: 0.1, blue: 0.1) : LL.ink)
                 .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
+            if let names = turn.files, !names.isEmpty {
+                FileChips(chips: names.map { .init(id: $0, name: $0, icon: "doc.text") }, open: { files.open($0.name) })
+            }
         }
     }
 
@@ -117,14 +142,22 @@ struct WFAssistantChatView: View {
 
     /// The same box as the Claude Code and Codex chat: the text on top, then the mic and Send (spec section 44).
     private var box: some View {
-        let lit = focused || voice.state == .listening
+        let lit = focused || dropping || voice.state == .listening
         return VStack(spacing: 4) {
+            if !files.attached.isEmpty {
+                FileChips(chips: files.attached.map { .init(id: $0.id, name: $0.name, icon: $0.kind == .folder ? "folder" : "doc") }, remove: { files.remove($0.id) })
+                    .accessibilityIdentifier("assistant.attached")
+            }
+            if let problem = files.problem {
+                Text(problem).font(.ll(size: 12)).foregroundStyle(LL.danger).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
+            }
             TextField(team.map { WFAssistant.teamHint($0.name) } ?? "Ask \(member.name). Enter sends, Shift+Enter makes a new line.", text: $text, axis: .vertical)
                 .textFieldStyle(.plain).font(.ll(size: 13.5)).lineLimit(2...7).focused($focused)
                 .padding(.horizontal, 4)
                 .onSubmit(send)
                 .accessibilityIdentifier("assistant.box")
             HStack(spacing: 6) {
+                AttachMenu { files.choose(folder: $0) }
                 modelMenu
                 Spacer(minLength: 0)
                 WFVoiceButton { focused = true }
@@ -161,26 +194,28 @@ struct WFAssistantChatView: View {
         .accessibilityIdentifier("assistant.model")
     }
 
-    private var canSend: Bool { runID == nil && !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    private var canSend: Bool { runID == nil && WFAssistant.message(text, attached: !files.attached.isEmpty) != nil }
 
     private func send() {
-        let typed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard runID == nil, !typed.isEmpty else { return }
+        guard runID == nil, let typed = WFAssistant.message(text, attached: !files.attached.isEmpty) else { return }
         // Nothing is sent before the AI data notice is accepted; agreeing there sends it.
         guard workforce.store.settings.consented else { showingConsent = true; return }
         let input = WFAssistant.input(typed, earlier: turns)
-        turns = WFAssistant.keep(turns + [WFAssistant.Turn(owner: true, text: typed)])
-        text = ""
+        let new = WFAssistant.newlyAttached(files.attached, turns)
+        turns = WFAssistant.keep(turns + [WFAssistant.Turn(owner: true, text: typed, files: new.isEmpty ? nil : new)])
+        (text, files.problem) = ("", nil)
+        let shell = workforce.store.settings.claudeCodeFullAccess
         save()
         // A team: its lead's run, with the team and its structure (spec section 44).
-        runID = team.flatMap { workforce.engine.chat(input, with: $0) } ?? workforce.engine.start(member, input: input, origin: WFAssistant.origin)
+        runID = team.flatMap { workforce.engine.chat(input, with: $0, files: files, shell: shell) }
+            ?? workforce.engine.start(member, input: input, origin: WFAssistant.origin, files: files, shell: shell)
     }
 
     private func finish() {
         guard let run, run.status != .running else { return }
         let ok = run.status == .succeeded
         let said = ok ? run.output : (run.error.isEmpty ? "The task did not finish." : run.error)
-        turns = WFAssistant.keep(turns + [WFAssistant.Turn(owner: false, text: said, failed: !ok)])
+        turns = WFAssistant.keep(turns + [WFAssistant.Turn(owner: false, text: said, failed: !ok, files: run.saved)])
         runID = nil
         save()
     }
@@ -188,6 +223,7 @@ struct WFAssistantChatView: View {
     private func newChat() {
         if let runID { workforce.engine.stop(runID) }
         (turns, runID, text) = ([], nil, "")
+        files.clear()
         save()
         focused = true
     }
@@ -196,7 +232,12 @@ struct WFAssistantChatView: View {
     private func load() {
         let defaults = UserDefaults.standard
         if defaults.string(forKey: Self.whoKey) == who.choice, let data = defaults.data(forKey: Self.turnsKey),
-           let saved = try? JSONDecoder().decode([WFAssistant.Turn].self, from: data) { turns = saved } else { turns = []; save() }
+           let saved = try? JSONDecoder().decode([WFAssistant.Turn].self, from: data) { turns = saved } else {
+            // What is attached goes with the chat it was attached to, unless nothing was said there yet.
+            if let data = defaults.data(forKey: Self.turnsKey), (try? JSONDecoder().decode([WFAssistant.Turn].self, from: data))?.isEmpty == false { files.clear() }
+            turns = []
+            save()
+        }
         focused = true
     }
 
