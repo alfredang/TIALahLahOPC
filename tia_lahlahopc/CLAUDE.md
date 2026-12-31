@@ -922,9 +922,10 @@ Spec section 29. Checks: `scripts/test-workforce.swift` (565).
   opens to Workflow and Execution). Schedules keeps Appointments, Today, Calendar and Archive.
 - The phone app (4.3) has six tabs (Workflows after Schedules) and the same status and onboarding: see `PlannerApp/CLAUDE.md`.
 
-## 4.36: an agent's page in five groups with Add tool…, group chat, connectors in groups, Light theme first
+## 4.37: an agent's page in five groups, connectors in groups, Light theme first; with the work of four other branches
 
-Spec sections 60 to 63. Checks: `scripts/test-workforce.swift` (998).
+Spec sections 61 to 63, on top of 52 to 56 (accounts of the AI plan, a report in points, own accounts, one theme, memory rules and the
+allow list) and 57 to 60 (4.36). Checks: `scripts/test-workforce.swift` (1395).
 
 - **Agent editor** (`WFMemberEditor` in `PlannerApp/Workforce/WorkforceTeamViews.swift`, parts in `WorkforceAgentPage.swift`): tabs
   Who am I, How I think, My capabilities, My channels, My routines (`WFAgentGroup`). New on a member: `style` (`WFStyle`, a
@@ -932,12 +933,13 @@ Spec sections 60 to 63. Checks: `scripts/test-workforce.swift` (998).
   `tokensIn`/`tokensOut` (`WFUsageCount`; API providers, Claude Code and Codex), drawn by `WFUsage` as 14 days of bars and a pie by agent.
   What only this Mac knows (channels, scheduled jobs, subscriptions) comes through `WFLocalFacts`, supplied by
   `Services/MacAgentFacts.swift`; the phone has none and says so.
-- **Group chat** (`WFAssistant` in `WorkforceAssistant.swift`; `WFGroupChatSheet`, `WFPartBubble` in `Views/WFAssistantChatView.swift`):
-  the assistant's menu ends with New group chat…, which makes a team of the CEO's own. An answer shows each agent that was handed a part.
+- **My capabilities** is the allow list of section 56 (switches, Add to the list). There is no separate Add tool menu.
 - **Connectors** (`WFConnectorGroup`, `WFCatalog` in `WorkforceMCP.swift`; `readyCards` in `Views/WFCompanyViews.swift`): Ready to connect
-  is in groups. This app has no browser sign-in, so a `browser` card reads the owner's Claude connectors. LahLah Voice, Drama and Video are
-  Download cards (Installed and Open when the bundle id is found).
-- **Theme**: Dark, Light, System in this order; Light until the owner chooses.
+  is in groups. The key cards are `WFReadyConnector.all` and the Microsoft programs `WFReadyConnector.programs` (section 54); `WFCatalog.added`
+  holds only the cards section 63 adds. A connector that only an AI account has goes to the group of its name, else to Other. This app
+  has no browser sign-in, so a `browser` card reads the owner's Claude connectors. LahLah Voice, Drama and Video are Download cards
+  (Installed and Open when the bundle id is found).
+- **Theme**: Dark, Light, System in this order; Light until the owner chooses. The top bar switch of section 55 sets the same setting.
 - Pictures: `-debugSidebar agent -debugAgentEdit YES -debugAgentGroup <who|think|capabilities|channels|routines>`;
   `-debugSidebar teams -hermesPanelVisible YES -debugAssistantAgent YES -debugGroupTurns YES`; `-debugGroupChat YES`; `-debugSidebar connectors`.
   Run them with `CFFIXED_USER_HOME=<empty folder>` so the app's own settings are not touched.

@@ -129,7 +129,7 @@ CloudKit sync with the Mac edition; Mac notes are in `../tia_lahlahopc/CLAUDE.md
   picture and video tools and `file_open` (section 58) need a folder attached to a chat, and the phone has no + button and
   no chat panel (section 57 is for the Mac); for the same reason there is no group chat (section 60), though a team made on
   the Mac syncs here like any other. An agent's own `skill_install` and `page_open` need the ask box, which only the Mac has.
-- Tests: `scripts/test-workforce.swift` (run line at its top, 1180 checks, no simulator),
+- Tests: `scripts/test-workforce.swift` (run line at its top, 1395 checks, no simulator),
   `PlannerAppUITests/WorkforceTests.swift` and `HomeNavigationTests.swift` (tabs, Home, Projects,
   More menu; it saves screenshots to `$SHOT_DIR` when run with `TEST_RUNNER_SHOT_DIR=<dir>`).
 - **Memory rules and the allow list** (spec section 56, `WorkforceMemoryRules.swift`): the phone has Keep, an agent's own
