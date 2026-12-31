@@ -292,6 +292,14 @@ the workspace `memory/` folder.
   then refuses to start before the first sign-in. A ready-made program is not handed to every agent by `link()`.
   Not in this app: a browser sign-in for a remote server (a key only), and an own account for GitHub, Company systems and
   a connector of Claude Code (`mac://claude/…`).
+
+- **A report in points, and a link that opens the email** (spec section 53, after 4.32): the rule the agents get is `WFLinks.rule` in
+  `PlannerApp/Workforce/WorkforceLive.swift`, added to a job's task in `MacJobs.runAgent` after the rule for the `CEO:` lines. `WFLinks.rich`
+  shows a report: `Word (https://…)` becomes a link on the word, any other `https` address a link named by its site, and no other kind
+  of link opens. `MacUpdatesPane.rich` and the phone's `WFCEOLineView` use it. Company-only: the Google helper
+  (`Resources/google-workspace/workspace/services.py`, `mail_url`) gives each email's `webUrl` with `authuser=<the signed-in mailbox>`,
+  never `/mail/u/0/`, which opens whichever account the browser has first. The live job instructions (`Application Support/Planner/Jobs/*.md`)
+  say the same shape in their "Your answer" part; they are the owner's files and are not in this repository.
 - **The agent's own AI account first** (spec section 52, after 4.32): the rules are in `PlannerApp/Workforce/WorkforceAccounts.swift`
   (`WFAccounts`: which door a connector uses, which tool names only read), with test vectors in `scripts/test-workforce.swift`.
   `MacConnectors.account(_:for:)` decides per run: the app's own connection first (`ownConnected`: a program, the Google

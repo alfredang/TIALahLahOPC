@@ -267,10 +267,8 @@ struct MacUpdatesPane: View {
         }
     }
 
-    /// The answer with its bold and links shown, line breaks kept.
-    static func rich(_ text: String) -> AttributedString {
-        (try? AttributedString(markdown: text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(text)
-    }
+    /// The answer with its bold shown and every address a link that opens (spec section 53), line breaks kept.
+    static func rich(_ text: String) -> AttributedString { WFLinks.rich(text) }
 
     private func row(_ report: AgentBrowser.Report) -> some View {
         let isOpen = reading == .page(report.file)

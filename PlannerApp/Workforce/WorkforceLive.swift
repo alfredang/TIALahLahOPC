@@ -83,8 +83,7 @@ struct WFUpdate: Identifiable, Equatable {
     var summary: String {
         guard source.isEmpty else { return "" }
         // A link shows its words only: cut in the middle of its address it would show as code.
-        let plain = WFHeadline.linkless(text)
-        let lines = plain.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        let lines = text.split(whereSeparator: \.isNewline).map { WFHeadline.linkless(WFLinks.linked(WFLinks.withoutLast(String($0)))).trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
         let two = lines.prefix(2).joined(separator: " ")
         return two.count > 240 ? two.prefix(240) + "…" : two
     }
@@ -352,6 +351,59 @@ enum WFWeekday {
     }
 }
 
+/// The shape of a report and the links in it (spec section 53).
+enum WFLinks {
+    /// Goes with a job's instructions when its reports show in CEO Update, after the rule for the `CEO:` lines.
+    static let rule = "Write the full report so that the CEO can act from it, without headings, in this shape. First one point for each thing that needs somebody to act, the most urgent first. A point starts with `• `, then the thing in bold with a colon (who or what, in a few words), then when it is due in bold when it has a time (`**Today.**`, `**As soon as possible.**`, `**By Mon 4 Jan.**`), then in one or two sentences what happened and who does what next. Then one short paragraph for what is settled or only to know. Then one last paragraph on the CEO's own day: what is on, and what to check before it. A point or a sentence that comes from an email ends with `Email`, a space and the email's address in round brackets. The address is the one the tool gave for that email. When the tool gave none it is `https://mail.google.com/mail/u/?authuser=<the mailbox the email is in, with %40 for @>#all/<the id of the email or of its thread>`. Use only an id and a mailbox that a tool gave you; without them leave the link out. Never write `/mail/u/0/`. For example: `• **Hall booking:** **Today.** The venue holds Friday only with the deposit; Finance pays it and sends the slip. Email (https://mail.google.com/mail/u/?authuser=office%40example.com#all/18c2f0a1b2c3d4e5)`. This goes before what the job's instructions say about the shape of the answer. What they say about content, sources and files still holds."
+
+    private static let address = #"[\x21\x23-\x27\x2A-\x3B\x3D\x3F-\x7E]"#
+    private static let word = #"[^\s()\[\]{}（）.,;:!?。，；：！？、]+"#
+    /// 1: what stays as it is. 2 and 3: a word and its address in brackets. 4: any other address.
+    private static let found = try! NSRegularExpression(pattern:
+        #"(`[^`\n]*`|\[[^\]\n]+\]\([^)\s]*\)|<https?://[^>\s]+>)"#
+        + "|(\(word)) ?[(（](https://\(address)+(?:\\(\(address)*\\)\(address)*)*)[)）]"
+        + #"|(https://[\x21\x23-\x3B\x3D\x3F-\x7E]+)"#)
+    private static let last = try! NSRegularExpression(pattern: "\\s*\(word) ?[(（]https://[^\\s（）]*[)）]\\s*$")
+
+    /// The report as Markdown in which every address is a link.
+    static func linked(_ text: String) -> String {
+        let whole = text as NSString
+        var out = "", at = 0
+        for match in found.matches(in: text, range: NSRange(location: 0, length: whole.length)) {
+            func part(_ index: Int) -> String? { match.range(at: index).location == NSNotFound ? nil : whole.substring(with: match.range(at: index)) }
+            out += whole.substring(with: NSRange(location: at, length: match.range.location - at))
+            at = match.range.location + match.range.length
+            if let word = part(2), let address = part(3) {
+                out += "[\(word)](\(safe(address)))"
+            } else if let all = part(4) {
+                var address = all
+                while let end = address.last, ".,;:!?'\"".contains(end) || (end == ")" && address.filter { $0 == ")" }.count > address.filter { $0 == "(" }.count) { address.removeLast() }
+                let site = URLComponents(string: address)?.host.map { $0.hasPrefix("www.") ? String($0.dropFirst(4)) : $0 } ?? ""
+                out += site.isEmpty ? all : "[\(site)](\(safe(address)))" + all.dropFirst(address.count)
+            } else {
+                out += whole.substring(with: match.range)
+            }
+        }
+        return out + whole.substring(from: at)
+    }
+    private static func safe(_ address: String) -> String { address.replacingOccurrences(of: "(", with: "%28").replacingOccurrences(of: ")", with: "%29") }
+
+    /// A line without the `Word (address)` at its end: in a title that is a source, not part of the sentence.
+    static func withoutLast(_ line: String) -> String {
+        last.stringByReplacingMatches(in: line, range: NSRange(location: 0, length: (line as NSString).length), withTemplate: "")
+    }
+
+    /// Only `https` links open. An agent's report is material: it cannot start another program or open a file.
+    static func opens(_ link: URL) -> Bool { link.scheme?.lowercased() == "https" }
+
+    /// The report to show: bold and links, line breaks kept. A link that does not open shows its words only.
+    static func rich(_ text: String) -> AttributedString {
+        guard var shown = try? AttributedString(markdown: linked(text), options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)) else { return AttributedString(text) }
+        for range in shown.runs.filter({ $0.link.map { !opens($0) } == true }).map(\.range) { shown[range].link = nil }
+        return shown
+    }
+}
+
 /// The title of a report that has no `CEO:` lines (spec section 39): its first finding.
 enum WFHeadline {
     static let limit = 140
@@ -363,9 +415,9 @@ enum WFHeadline {
 
     /// A line without its Markdown marks, list mark and sources.
     static func plain(_ line: String) -> String {
-        let bare = line.replacingOccurrences(of: #"\s*\(\[[^\]\n]+\]\([^)\s]*\)\)"#, with: "", options: .regularExpression)
+        let bare = WFLinks.withoutLast(line).replacingOccurrences(of: #"\s*\(\[[^\]\n]+\]\([^)\s]*\)\)"#, with: "", options: .regularExpression)
             .replacingOccurrences(of: #"^\s*(?:[-*•]|\d+[.)])\s+"#, with: "", options: .regularExpression)
-        return linkless(bare).filter { $0 != "*" && $0 != "`" }.trimmingCharacters(in: CharacterSet(charactersIn: "_ \t"))
+        return linkless(WFLinks.linked(bare)).filter { $0 != "*" && $0 != "`" }.trimmingCharacters(in: CharacterSet(charactersIn: "_ \t"))
     }
 
     private static func mark(_ line: Substring) -> String? {
