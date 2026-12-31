@@ -19,7 +19,7 @@ CloudKit sync with the Mac edition; Mac notes are in `../tia_lahlahopc/CLAUDE.md
   `AboutView`, `RemindersSettingsView`. Changes there must still build for macOS: keep
   UIKit-only code behind `#if os(iOS)` and check the Mac build too.
 - `MARKETING_VERSION` / `CURRENT_PROJECT_VERSION` live in `project.yml` `settings.base`
-  (currently 4.4 / 60 in the source, with Lock with Face ID and the update notice, not yet uploaded; 4.4 (59) was submitted to App Review on 30 Dec 2026; 4.3 (58) was released on 30 Dec 2026). The Mac target overrides its own build number. iOS 3.0 actually shipped
+  (currently 4.5 / 61, with the agent page in five groups, the allow list, memory rules and Lock with Face ID; 4.4 (59) was released on 31 Dec 2026). The Mac target overrides its own build number. iOS 3.0 actually shipped
   as build **2611121139** (the upload script's old timestamp default), so any further 3.0 upload
   needs a higher number; later versions went back to small numbers (3.1 = 49, 3.2 = 50, 4.0 = 51). The project's `upload_binary.sh` now defaults to
   the `project.yml` number.

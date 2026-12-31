@@ -12,7 +12,7 @@ projects**. On iPhone and iPad they sync through your private iCloud.
 | App | Latest version | Where |
 |---|---|---|
 | TIA LahLah OPC (native Mac, our company's own) | **4.37** (build 120, 1 Jan 2027) | `tia_lahlahopc/` here; not offered for download |
-| LahLah OPC for iPhone and iPad | **4.3** on the App Store; 4.4 (build 60) in App Review since 31 Dec 2026 | `PlannerApp/` here |
+| LahLah OPC for iPhone and iPad | **4.4** on the App Store; 4.5 (build 61) sent to App Review on 1 Jan 2027 | `PlannerApp/` here |
 | LahLah OPC for Windows and Mac | **4.28.0** (1 Jan 2027) | [lahlahopc](https://github.com/alfredang/lahlahopc) |
 
 The two apps are kept in step: a feature added to one is added to the other.

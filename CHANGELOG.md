@@ -1,11 +1,25 @@
 # Changelog
 
+## [4.5] — 2027-01-01
+
+iPhone and iPad.
+
+- **An agent's page in five groups**: Who am I, How I think, My capabilities, My channels and My routines
+- **Conversational style**: choose how an agent talks, from concise or technical to teacher, Shakespeare or noir
+- **Tokens used**: a chart of tokens per day for one agent or all of them, and the share of each agent
+- **An allow list for each agent**: choose the tools and skills an agent may use, and switch each one on or off
+- **Rules for the memory**: say how long an agent keeps a kind of note, and keep an entry for good
+- **memory.md**: export an agent's memory as one text file and import it into another agent or device
+- **Skills from skills.sh**: on the Skills page, add a skill from a repository. Only its text is read
+- **CEO Update**: a report is shown in points, with a link that opens the email it is about
+- **Lock with Face ID**: turn it on in Settings and LahLah OPC asks for your face, finger or passcode before it opens and each time you come back to it
+- Settings and About show the app's version, and tell you when a newer version is in the App Store
+- **Theme**: Dark, Light or System in Settings
+
 ## [4.4] — 2026-12-30
 
 iPhone and iPad.
 
-- **Lock with Face ID**: turn it on in Settings and LahLah OPC asks for your face, finger or passcode before it opens and each time you come back to it
-- Settings and About show the app's version, and tell you when a newer version is in the App Store
 - **Calendar** is now on the **Company** tab, beside CEO Update and CEO Notes: it is your own diary. **Schedules** holds the scheduled jobs
 - **Revenue model** on Company Profile, after Vision: how the company earns. Your agents read it before each task
 - A ready-made role is named by its role only: Finance, Marketing, Sales. You name the agent yourself
