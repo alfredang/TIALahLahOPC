@@ -5,7 +5,7 @@ import SwiftUI
 /// Stored as a raw string in `appearanceMode` AppStorage — this is the *default* the app
 /// starts in; the toolbar toggle can flip Light/Dark for the current session on top of it.
 enum AppearanceMode: String, CaseIterable, Identifiable {
-    case system, light, dark
+    case dark, light, system
 
     static let storageKey = "appearanceMode"
 
@@ -30,7 +30,7 @@ enum AppearanceMode: String, CaseIterable, Identifiable {
 
     /// The saved default (Settings ▸ Appearance).
     static var savedDefault: AppearanceMode {
-        UserDefaults.standard.string(forKey: storageKey).flatMap(AppearanceMode.init) ?? .system
+        UserDefaults.standard.string(forKey: storageKey).flatMap(AppearanceMode.init) ?? .light
     }
 }
 

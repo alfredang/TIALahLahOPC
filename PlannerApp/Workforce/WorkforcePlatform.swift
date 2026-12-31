@@ -162,6 +162,8 @@ final class Workforce {
     /// A run the Work screen should open, set when one starts.
     var openRunID: String?
     @ObservationIgnored private var planner: WFSwiftDataPlanner?
+    /// What only this device knows about an agent: its channels, its scheduled jobs, the subscriptions (spec section 61).
+    @ObservationIgnored var localFacts: WFLocalFacts?
 
     /// Screenshot and test runs keep everything in memory: no iCloud, no Keychain, no saved files.
     static var isDemo: Bool {

@@ -81,6 +81,13 @@ struct WFAssistantChatView: View {
                 turns = [.init(owner: true, text: "Build the one-page website from website-brief.md.", files: [name]),
                          .init(owner: false, text: "The page is built and saved. Every price matches the menu file.", files: ["\(name)/outputs/website/index.html"])]
             }
+            // `-debugGroupTurns YES` on sample data: an answer with the parts two agents were handed, for a picture.
+            if HermesBridge.isSampleRun, UserDefaults.standard.bool(forKey: "debugGroupTurns") {
+                let others = workforce.store.doc.assistants.filter { $0.id != member.id }.prefix(2)
+                turns = [.init(owner: true, text: "Plan the launch of the new drink.")]
+                    + others.enumerated().map { .init(owner: false, text: $0.offset == 0 ? "Three ideas for the launch week, with what each costs." : "The prices checked against the menu: all three fit.", memberId: $0.element.id, name: $0.element.name, part: true) }
+                    + [.init(owner: false, text: "The launch plan, in five steps, with the ideas and the checked prices.", memberId: member.id, name: member.name)]
+            }
             #endif
         }
         .onDisappear { WFAssistantPanel.busy = false }
@@ -121,9 +128,15 @@ struct WFAssistantChatView: View {
                 .background(LL.ember.opacity(0.14), in: RoundedRectangle(cornerRadius: 12))
                 .frame(maxWidth: .infinity, alignment: .trailing)
         } else {
-            Text(Self.rich(turn.text)).font(.ll(.body)).foregroundStyle(turn.failed ? SwiftUI.Color(red: 0.6, green: 0.1, blue: 0.1) : LL.ink)
-                .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            if turn.part == true {
+                WFPartBubble(turn: turn, member: turn.memberId.flatMap { workforce.store.doc.member($0) })
+            } else {
+                // The lead's name, when someone else answered too (spec section 60).
+                if let name = turn.name { WFPartBubble.who(name, turn.memberId.flatMap { workforce.store.doc.member($0) }) }
+                Text(Self.rich(turn.text)).font(.ll(.body)).foregroundStyle(turn.failed ? SwiftUI.Color(red: 0.6, green: 0.1, blue: 0.1) : LL.ink)
+                    .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
             if let names = turn.files, !names.isEmpty {
                 FileChips(chips: names.map { .init(id: $0, name: $0, icon: "doc.text") }, open: { files.open($0.name) })
             }
@@ -133,7 +146,7 @@ struct WFAssistantChatView: View {
     private var working: some View {
         HStack(spacing: 8) {
             ProgressView().controlSize(.small)
-            Text(run?.steps.last?.title.isEmpty == false ? run!.steps.last!.title : "\(member.name) is working…")
+            Text(WFAssistant.workingLine(workforce.store.runs, run, lead: member.name) { workforce.store.doc.member($0)?.name })
                 .font(.ll(.footnote)).foregroundStyle(LL.muted).lineLimit(2)
             Spacer(minLength: 0)
             Button("Stop") { if let runID { workforce.engine.stop(runID) } }.llButton().controlSize(.small)
@@ -213,9 +226,9 @@ struct WFAssistantChatView: View {
 
     private func finish() {
         guard let run, run.status != .running else { return }
-        let ok = run.status == .succeeded
-        let said = ok ? run.output : (run.error.isEmpty ? "The task did not finish." : run.error)
-        turns = WFAssistant.keep(turns + [WFAssistant.Turn(owner: false, text: said, failed: !ok, files: run.saved)])
+        // Every agent that was handed a part and answered, then the answer itself (spec section 60).
+        let doc = workforce.store.doc
+        turns = WFAssistant.keep(turns + WFAssistant.answerTurns(workforce.store.runs, run) { doc.member($0)?.name })
         runID = nil
         save()
     }
@@ -247,13 +260,91 @@ struct WFAssistantChatView: View {
     }
 
     /// Headings, lists, bold, code and links, with the line breaks kept.
-    private static func rich(_ text: String) -> AttributedString {
+    static func rich(_ text: String) -> AttributedString {
         (try? AttributedString(markdown: text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(text)
     }
 }
 
 /// The microphone of a chat box (spec section 44): LahLah Voice. `focus` puts the keyboard in the box, where
 /// LahLah Voice pastes the words; a second press ends the dictation. Nothing is sent by speaking.
+/// What an agent that was handed a part answered: its avatar and name, then the text, folded after 600 characters (spec section 60).
+struct WFPartBubble: View {
+    var turn: WFAssistant.Turn
+    var member: WFMember?
+    @State private var whole = false
+
+    var body: some View {
+        let shown = WFAssistant.bubble(turn.text, whole: whole)
+        VStack(alignment: .leading, spacing: 6) {
+            Self.who(turn.name ?? "", member)
+            Text(WFAssistantChatView.rich(shown.text)).font(.ll(.body)).foregroundStyle(LL.ink)
+                .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+            if shown.more {
+                Button(whole ? "Show less" : "Show more") { whole.toggle() }
+                    .buttonStyle(.plain).font(.ll(.footnote, .semibold)).foregroundStyle(LL.ember)
+            }
+        }
+        .padding(.horizontal, 12).padding(.vertical, 9)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(LL.card, in: RoundedRectangle(cornerRadius: 12))
+        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(LL.hairline))
+        .accessibilityIdentifier("assistant.part")
+    }
+
+    /// The avatar and the name above an answer.
+    static func who(_ name: String, _ member: WFMember?) -> some View {
+        HStack(spacing: 6) {
+            if let member { WFAvatar(member: member, size: 20) }
+            Text(name).font(.ll(.footnote, .semibold)).foregroundStyle(LL.muted)
+        }
+    }
+}
+
+/// The dialog New group chat (spec section 60): a name, the agents and the lead. It makes a team of the CEO's own.
+struct WFGroupChatSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    private var workforce: Workforce { .shared }
+    @State private var name = ""
+    @State private var ticked: [String] = []
+    @State private var chosen = ""
+    @State private var problem: String?
+    var started: (String) -> Void
+
+    var body: some View {
+        let doc = workforce.store.doc, agents = doc.assistants
+        let lead = WFAssistant.groupLead(ticked, chosen: chosen)
+        WFSheet(title: "New group chat", saveTitle: WFAssistant.groupStart, canSave: true, height: 520, save: {
+            problem = WFAssistant.groupChatCheck(name: name, ticked: ticked)
+            guard problem == nil else { return }
+            let record = WFAssistant.groupChat(name: name, ticked: ticked, chosen: chosen)
+            problem = workforce.store.save(record)
+            guard problem == nil else { return }
+            dismiss()
+            started(WFAssistant.teamPrefix + record.id)
+        }) {
+            Section {
+                TextField("Name", text: $name).accessibilityIdentifier("group.name")
+            } footer: { if let problem { Text(problem).foregroundStyle(LL.danger).accessibilityIdentifier("group.problem") } }
+            Section("Agents") {
+                ForEach(agents) { agent in
+                    Toggle(isOn: Binding(get: { ticked.contains(agent.id) }, set: { on in
+                        ticked.removeAll { $0 == agent.id }
+                        if on { ticked.append(agent.id) }
+                        problem = nil
+                    })) { Text(WorkforceEngine.label(agent)) }
+                }
+            }
+            Section {
+                Picker("Lead", selection: Binding(get: { lead }, set: { chosen = $0 })) {
+                    if ticked.isEmpty { Text("Tick the agents first").tag("") }
+                    ForEach(agents.filter { ticked.contains($0.id) }) { Text($0.name).tag($0.id) }
+                }
+            } footer: { Text("The lead answers and hands parts to the others. The group chat is a team on the Teams page, to change or delete.") }
+        }
+        .onAppear { name = WFAssistant.groupChatName(taken: doc.allTeams.map(\.name)) }
+    }
+}
+
 struct WFVoiceButton: View {
     var size: CGFloat = 32
     var focus: () -> Void

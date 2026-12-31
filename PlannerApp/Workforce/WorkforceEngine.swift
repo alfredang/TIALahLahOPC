@@ -365,6 +365,7 @@ final class WorkforceEngine {
         if !about.isEmpty { parts.append("## About the company\n\(about)") }
         let soul = member.soul.trimmingCharacters(in: .whitespacesAndNewlines)
         if !soul.isEmpty { parts.append("## Your soul\n\(soul)") }
+        if let style = WFStyle.prompt(member.style) { parts.append(style) }
         let own = member.systemPrompt.trimmingCharacters(in: .whitespacesAndNewlines)
         // Its own instructions first; else the Claude Code agent file (Mac), else the copy of it in the team file.
         let instructions = own.isEmpty ? (linkedPrompt?(member) ?? member.mirroredPrompt) : own
@@ -759,11 +760,15 @@ final class WorkforceEngine {
                         note(.note, "Connector \(connector.name) is not available", WorkforceEngine.text(of: error))
                     }
                 }
-                run.output = try await WorkforceEngine.$isReviewing.withValue(reviewing) {
-                    try await external.run(member: member, system: system, input: input, tools: tools, connectors: connectors, callTool: callBuiltin) { title, detail in
-                        note(.tool, title, detail)
+                let counted = WFUsageCount()
+                run.output = try await WorkforceEngine.$usage.withValue(counted) {
+                    try await WorkforceEngine.$isReviewing.withValue(reviewing) {
+                        try await external.run(member: member, system: system, input: input, tools: tools, connectors: connectors, callTool: callBuiltin) { title, detail in
+                            note(.tool, title, detail)
+                        }
                     }
                 }
+                counted.keep(in: &run)
             } else {
                 guard let provider = WFProvider(rawValue: member.model.provider) else {
                     throw WFRunError.message("\(member.displayName) uses a model provider this app does not know (\(member.model.provider)).")
@@ -799,7 +804,9 @@ final class WorkforceEngine {
                 while turns < most {
                     try Task.checkCancellation()
                     turns += 1
-                    switch try await conversation.next() {
+                    let turn = try await conversation.next()
+                    conversation.usage.keep(in: &run)
+                    switch turn {
                     case .answer(let text):
                         run.output = text
                         finished = true
@@ -885,6 +892,8 @@ final class WorkforceEngine {
     static let reviewsPerDay = 10
     /// True while a review runs, so a subscription app gets no shell or file access for it.
     @TaskLocal static var isReviewing = false
+    /// Where a subscription app puts the tokens of the run it is doing (spec section 61).
+    @TaskLocal static var usage: WFUsageCount?
 
     /// A task is worth a review when the CEO guided or corrected the agent, when it took real work, or
     /// when ten tasks went by without one.

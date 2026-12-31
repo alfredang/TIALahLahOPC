@@ -243,6 +243,8 @@ enum WFTurn: Equatable, Sendable {
 /// One conversation with a model, in that provider's own message format. The engine asks for the
 /// next turn, runs any tool calls, hands the results back, and repeats.
 protocol WFConversation: AnyObject {
+    /// The tokens of the turns so far.
+    var usage: WFUsageCount { get }
     func next() async throws -> WFTurn
     func addToolResults(_ results: [WFToolResult])
 }
@@ -256,6 +258,38 @@ struct WFModelRequest: Sendable {
     var system: String
     var input: String
     var tools: [WFToolSpec]
+}
+
+/// The tokens one run used, added up over its calls to the model (spec section 61).
+final class WFUsageCount: @unchecked Sendable {
+    private(set) var tokensIn = 0, tokensOut = 0
+    private(set) var reported = false
+
+    func add(in input: Int, out output: Int) {
+        tokensIn += max(0, input)
+        tokensOut += max(0, output)
+        reported = true
+    }
+
+    /// Claude's `usage`: what was written to and read from the cache is input too.
+    func add(claude usage: JSONValue) {
+        guard usage.objectValue != nil else { return }
+        add(in: ["input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"].reduce(0) { $0 + (usage[$1].intValue ?? 0) },
+            out: usage["output_tokens"].intValue ?? 0)
+    }
+
+    /// The `usage` of an OpenAI-style answer. Codex names the two as Claude does.
+    func add(openAI usage: JSONValue) {
+        guard usage.objectValue != nil else { return }
+        add(in: usage["prompt_tokens"].intValue ?? usage["input_tokens"].intValue ?? 0,
+            out: usage["completion_tokens"].intValue ?? usage["output_tokens"].intValue ?? 0)
+    }
+
+    func keep(in run: inout WFRun) {
+        guard reported else { return }
+        run.tokensIn = tokensIn
+        run.tokensOut = tokensOut
+    }
 }
 
 enum WFProviderClient {
@@ -344,6 +378,7 @@ final class OpenAIConversation: WFConversation {
     /// Where the messages that carry pictures are, and whether the model refused them. A tool's message can hold only text.
     private var pictures: [Int] = []
     private var noPictures = false
+    let usage = WFUsageCount()
 
     init(_ request: WFModelRequest, http: WFHTTP) {
         self.request = request
@@ -387,6 +422,7 @@ final class OpenAIConversation: WFConversation {
                                                                      apiKey: request.apiKey, http: http)
         }
         try WFProviderClient.check(request.provider, data, response)
+        usage.add(openAI: json["usage"])
         let message = json["choices"].arrayValue?.first?["message"] ?? .null
         guard message.objectValue != nil else {
             throw WFRunError.message("\(request.provider.title) sent an answer this app could not read.")
@@ -431,6 +467,7 @@ final class AnthropicConversation: WFConversation {
     private let request: WFModelRequest
     private let http: WFHTTP
     private var messages: [JSONValue]
+    let usage = WFUsageCount()
 
     init(_ request: WFModelRequest, http: WFHTTP) {
         self.request = request
@@ -459,6 +496,7 @@ final class AnthropicConversation: WFConversation {
         let (json, response, data) = try await WFProviderClient.post(url, body: body, provider: .anthropic,
                                                                      apiKey: request.apiKey, headers: headers, http: http)
         try WFProviderClient.check(.anthropic, data, response)
+        usage.add(claude: json["usage"])
         let content = json["content"].arrayValue ?? []
         let text = content.filter { $0["type"].stringValue == "text" }.compactMap { $0["text"].stringValue }
             .filter { !$0.isEmpty }.joined(separator: "\n\n")

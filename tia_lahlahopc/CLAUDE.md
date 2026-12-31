@@ -824,3 +824,23 @@ Spec section 29. Checks: `scripts/test-workforce.swift` (565).
 - The sidebar has a **Workflows** part after Schedules; it holds Agentic workflows (the list of scheduled workflows; each
   opens to Workflow and Execution). Schedules keeps Appointments, Today, Calendar and Archive.
 - The phone app (4.3) has six tabs (Workflows after Schedules) and the same status and onboarding: see `PlannerApp/CLAUDE.md`.
+
+## 4.36: an agent's page in five groups with Add tool…, group chat, connectors in groups, Light theme first
+
+Spec sections 60 to 63. Checks: `scripts/test-workforce.swift` (998).
+
+- **Agent editor** (`WFMemberEditor` in `PlannerApp/Workforce/WorkforceTeamViews.swift`, parts in `WorkforceAgentPage.swift`): tabs
+  Who am I, How I think, My capabilities, My channels, My routines (`WFAgentGroup`). New on a member: `style` (`WFStyle`, a
+  `## How you talk` block in the prompt after the soul) and `voice` (`WFVoice`, saved only: nothing speaks yet). A run keeps
+  `tokensIn`/`tokensOut` (`WFUsageCount`; API providers, Claude Code and Codex), drawn by `WFUsage` as 14 days of bars and a pie by agent.
+  What only this Mac knows (channels, scheduled jobs, subscriptions) comes through `WFLocalFacts`, supplied by
+  `Services/MacAgentFacts.swift`; the phone has none and says so.
+- **Group chat** (`WFAssistant` in `WorkforceAssistant.swift`; `WFGroupChatSheet`, `WFPartBubble` in `Views/WFAssistantChatView.swift`):
+  the assistant's menu ends with New group chat…, which makes a team of the CEO's own. An answer shows each agent that was handed a part.
+- **Connectors** (`WFConnectorGroup`, `WFCatalog` in `WorkforceMCP.swift`; `readyCards` in `Views/WFCompanyViews.swift`): Ready to connect
+  is in groups. This app has no browser sign-in, so a `browser` card reads the owner's Claude connectors. LahLah Voice, Drama and Video are
+  Download cards (Installed and Open when the bundle id is found).
+- **Theme**: Dark, Light, System in this order; Light until the owner chooses.
+- Pictures: `-debugSidebar agent -debugAgentEdit YES -debugAgentGroup <who|think|capabilities|channels|routines>`;
+  `-debugSidebar teams -hermesPanelVisible YES -debugAssistantAgent YES -debugGroupTurns YES`; `-debugGroupChat YES`; `-debugSidebar connectors`.
+  Run them with `CFFIXED_USER_HOME=<empty folder>` so the app's own settings are not touched.

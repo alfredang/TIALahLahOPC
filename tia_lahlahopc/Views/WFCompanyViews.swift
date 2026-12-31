@@ -113,35 +113,20 @@ struct WFConnectorsView: View {
             }
             .accessibilityIdentifier("workforce.connected")
 
+            // What is ready to connect, in groups (spec section 63).
             WFPageHeader("Ready to connect")
-            LazyVGrid(columns: Self.threeCards, alignment: .leading, spacing: 10) {
-                ready("Google Workspace", "Gmail, Calendar, Drive, Docs, Sheets and Contacts, with your own Google sign-in.", connected: showsGoogle) {
-                    if google.hasClient { Task { await google.signIn() } } else { settingUpGoogle = true }
-                }
-                ready("GitHub", "Repositories, issues, pull requests and code search.", connected: gitHubLink != nil) { mac.link(restore: true) }
-                ready("Notion", "Pages and databases of your workspace. Needs a Notion integration token.", connected: programs.contains { $0.name == "Notion" }) {
-                    program = MacProgram(id: "", title: "Notion", command: ["npx", "-y", "@notionhq/notion-mcp-server"])
-                }
-                ForEach(WFReadyConnector.all) { item in
-                    ready(item.name, item.about, connected: remote.contains { $0.url == item.url }, manage: remote.first { $0.url == item.url }) {
-                        var connector = WFConnector()
-                        connector.name = item.name
-                        connector.url = item.url
-                        editing = connector
+            VStack(alignment: .leading, spacing: 14) {
+                let cards = readyCards(showsGoogle: showsGoogle, gitHub: gitHubLink != nil, programs: programs, claude: claude, remote: remote)
+                ForEach(WFConnectorGroup.allCases) { group in
+                    let mine = cards.filter { $0.group == group }
+                    if !mine.isEmpty {
+                        Text(group.title.uppercased()).font(.ll(size: 11, weight: .bold)).kerning(0.8).foregroundStyle(LL.muted)
+                            .accessibilityIdentifier("workforce.group.\(group.rawValue)")
+                        LazyVGrid(columns: Self.threeCards, alignment: .leading, spacing: 10) {
+                            ForEach(mine) { $0.view }
+                        }
                     }
                 }
-                ForEach(mac.claudeServers.filter { server in server.connected && !claude.contains { $0.claudeServer == server.server } }) { server in
-                    ready(server.title, "From your Claude account, for agents on the Claude plan.", connected: false) { mac.add(server) }
-                }
-                ready("From your Claude account", "Connectors you signed in to in Claude, such as Microsoft 365, Google Sheets or Higgsfield.",
-                      connected: false, button: mac.readingClaude ? "Reading…" : "Read from Claude", id: "workforce.readClaudeConnectors") {
-                    Task { await mac.readClaude() }
-                }
-                .disabled(mac.readingClaude)
-                ready("A program on this Mac", "An MCP server you start with a command, such as npx or uvx.", connected: false, button: "Add program", id: "workforce.addProgram") {
-                    program = MacProgram(id: "", title: "", command: [])
-                }
-                ready("Your own", "Any MCP server by its address.", connected: false, button: "Add your own", id: "workforce.addOwnConnector") { editing = WFConnector() }
             }
             .accessibilityIdentifier("workforce.readyToConnect")
         }
@@ -163,13 +148,89 @@ struct WFConnectorsView: View {
         } message: { Text(deleting?.isLocal == true ? "Agents that use it lose its tools. The program itself stays on this Mac." : "Agents that use it lose its tools. Its token is removed from this Mac.") }
     }
 
+    /// One card under "Ready to connect", with the group it is in.
+    private struct ReadyCard: Identifiable {
+        var id: String
+        var group: WFConnectorGroup
+        var place: Int
+        var view: AnyView
+    }
+
+    /// Every card of "Ready to connect", in the order of its group (spec section 63). No card is there twice.
+    private func readyCards(showsGoogle: Bool, gitHub: Bool, programs: [WFConnector], claude: [WFConnector], remote: [WFConnector]) -> [ReadyCard] {
+        var cards: [ReadyCard] = []
+        func add<V: View>(_ name: String, group: WFConnectorGroup? = nil, _ view: V) {
+            guard !cards.contains(where: { $0.id == name }) else { return }
+            cards.append(ReadyCard(id: name, group: group ?? WFCatalog.group(name), place: group == nil ? WFCatalog.place(name) : cards.count, view: AnyView(view)))
+        }
+        add("Google Workspace", ready("Google Workspace", "Gmail, Calendar, Drive, Docs, Sheets and Contacts, with your own Google sign-in.", connected: showsGoogle) {
+            if google.hasClient { Task { await google.signIn() } } else { settingUpGoogle = true }
+        })
+        add("GitHub", ready("GitHub", "Repositories, issues, pull requests and code search.", connected: gitHub) { mac.link(restore: true) })
+        add("Notion", ready("Notion", "Pages and databases of your workspace. Needs a Notion integration token.", connected: programs.contains { $0.name == "Notion" }) {
+            program = MacProgram(id: "", title: "Notion", command: ["npx", "-y", "@notionhq/notion-mcp-server"])
+        })
+        for item in WFReadyConnector.all {
+            add(item.name, ready(item.name, item.about, connected: remote.contains { $0.url == item.url }, manage: remote.first { $0.url == item.url }) {
+                var connector = WFConnector()
+                (connector.name, connector.url) = (item.name, item.url)
+                editing = connector
+            })
+        }
+        // Signed in to in Claude and not added yet: a card to add, in the group of its name.
+        let waiting = mac.claudeServers.filter { server in server.connected && !claude.contains { $0.claudeServer == server.server } }
+        for server in waiting where WFCatalog.group(server.title) != .other {
+            add(server.title, ready(server.title, "From your Claude account, for agents on the Claude plan.", connected: false) { mac.add(server) })
+        }
+        for card in WFCatalog.added {
+            switch card.way {
+            case .key, .none:
+                add(card.name, ready(card.name, card.about, connected: remote.contains { $0.url == card.url }, manage: remote.first { $0.url == card.url }) {
+                    var connector = WFConnector()
+                    (connector.name, connector.url) = (card.name, card.url)
+                    editing = connector
+                })
+            case .browser:
+                // This app does not sign in in the browser: the owner's Claude account does.
+                add(card.name, ready(card.name, card.about + " " + WFCatalog.claudeFirst, connected: claude.contains { $0.name == card.name },
+                                     button: mac.readingClaude ? "Reading…" : "Read from Claude", id: "workforce.connect.\(card.name)") { Task { await mac.readClaude() } }
+                    .disabled(mac.readingClaude))
+            case .app:
+                let installed = NSWorkspace.shared.urlForApplication(withBundleIdentifier: card.bundleId)
+                add(card.name, ready(card.name, card.about, connected: installed != nil, button: "Download", id: "workforce.download.\(card.name)", tag: "Installed",
+                                     open: installed.map { url in { NSWorkspace.shared.open(url) } }) {
+                    if let page = URL(string: card.download) { NSWorkspace.shared.open(page) }
+                })
+            }
+        }
+        if !cards.contains(where: { $0.id == "Canva" }) {
+            add("Canva", ready("Canva", "Finds, creates and exports your Canva designs. " + WFCatalog.claudeFirst, connected: claude.contains { $0.name == "Canva" },
+                               button: mac.readingClaude ? "Reading…" : "Read from Claude", id: "workforce.connect.Canva") { Task { await mac.readClaude() } }
+                .disabled(mac.readingClaude))
+        }
+        for server in waiting {
+            add(server.title, group: .other, ready(server.title, "From your Claude account, for agents on the Claude plan.", connected: false) { mac.add(server) })
+        }
+        add("From your Claude account", group: .other, ready("From your Claude account", "Connectors you signed in to in Claude, such as Microsoft 365, Google Sheets or Higgsfield.",
+              connected: false, button: mac.readingClaude ? "Reading…" : "Read from Claude", id: "workforce.readClaudeConnectors") {
+            Task { await mac.readClaude() }
+        }
+        .disabled(mac.readingClaude))
+        add("A program on this Mac", group: .other, ready("A program on this Mac", "An MCP server you start with a command, such as npx or uvx.", connected: false, button: "Add program", id: "workforce.addProgram") {
+            program = MacProgram(id: "", title: "", command: [])
+        })
+        add("Your own", group: .other, ready("Your own", "Any MCP server by its address.", connected: false, button: "Add your own", id: "workforce.addOwnConnector") { editing = WFConnector() })
+        return cards.enumerated().sorted { ($0.element.place, $0.offset) < ($1.element.place, $1.offset) }.map(\.element)
+    }
+
     /// Three cards in a row, each as wide as the others.
     private static let threeCards = Array(repeating: GridItem(.flexible(minimum: 180), spacing: 10, alignment: .top), count: 3)
     private static let cardHeight: CGFloat = 132
 
     /// One card of "Ready to connect": icon and name, what it does, then Connect or a Connected tag at the foot.
     /// `manage` is the connected connector of this card: the card then has Change… and Disconnect, so it can be pressed again.
-    private func ready(_ name: String, _ about: String, connected: Bool, button: String = "Connect", id: String = "", manage: WFConnector? = nil, action: @escaping () -> Void) -> some View {
+    private func ready(_ name: String, _ about: String, connected: Bool, button: String = "Connect", id: String = "", manage: WFConnector? = nil,
+                       tag: String = "Connected", open: (() -> Void)? = nil, action: @escaping () -> Void) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
                 LLIcon("cable", size: 18).foregroundStyle(LL.emberInk)
@@ -180,8 +241,9 @@ struct WFConnectorsView: View {
             HStack {
                 Spacer(minLength: 0)
                 if connected {
-                    Text("Connected").font(.ll(.caption2, .semibold)).foregroundStyle(LL.ok).fixedSize()
+                    Text(tag).font(.ll(.caption2, .semibold)).foregroundStyle(LL.ok).fixedSize()
                         .padding(.horizontal, 8).padding(.vertical, 2).overlay(Capsule().strokeBorder(LL.ok.opacity(0.5)))
+                    if let open { Button("Open", action: open).llButton().fixedSize().accessibilityLabel("Open \(name)") }
                     if let manage {
                         Button("Change…") { editing = manage }.llButton().fixedSize()
                             .help("Change the API key or the address").accessibilityLabel("Change \(name)")

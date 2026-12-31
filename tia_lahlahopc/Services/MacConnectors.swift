@@ -743,22 +743,7 @@ struct WFReadyConnector: Identifiable {
     var about: String
     var id: String { url }
 
-    static let firecrawl = WFReadyConnector(name: "Firecrawl", url: "https://mcp.firecrawl.dev/v2/mcp", key: "A Firecrawl API key, optional",
-                                            about: "Searches the web and turns pages into clean text.")
-    static let all = [
-        firecrawl,
-        WFReadyConnector(name: "Exa", url: "https://mcp.exa.ai/mcp", key: "An Exa API key, optional", about: "Searches the web by meaning, for research."),
-        WFReadyConnector(name: "Context7", url: "https://mcp.context7.com/mcp", key: "", about: "Up-to-date documentation for code libraries."),
-        WFReadyConnector(name: "Hugging Face", url: "https://huggingface.co/mcp", key: "A Hugging Face token, optional", about: "Finds AI models, datasets and papers."),
-        WFReadyConnector(name: "Stripe", url: "https://mcp.stripe.com", key: "A Stripe restricted API key", about: "Customers, payments and invoices in your Stripe account."),
-        WFReadyConnector(name: "LahLah Post", url: "https://lahlahpost.tertiaryinfotech.com/api/mcp", key: "A LahLah Post API key, from its API keys page",
-                         about: "Writes, schedules and publishes social media posts."),
-        WFReadyConnector(name: "Neon", url: "https://mcp.neon.tech/mcp", key: "A Neon API key", about: "Postgres databases: projects, branches and queries."),
-        WFReadyConnector(name: "Supabase", url: "https://mcp.supabase.com/mcp", key: "A Supabase access token", about: "Databases, sign-in and storage for your apps."),
-        WFReadyConnector(name: "Apify", url: "https://mcp.apify.com", key: "An Apify API token", about: "Ready-made scrapers for websites and social media."),
-        // LahLah OPC signs in to these three in the browser; this app takes a key as the bearer token.
-        WFReadyConnector(name: "Tavily", url: "https://mcp.tavily.com/mcp/", key: "A Tavily API key", about: "Searches the web and reads pages."),
-        WFReadyConnector(name: "Linear", url: "https://mcp.linear.app/mcp", key: "A Linear API key", about: "Works with your Linear issues, projects and comments."),
-        WFReadyConnector(name: "Airtable", url: "https://mcp.airtable.com/mcp", key: "An Airtable personal access token", about: "Reads and changes the records in your Airtable bases."),
-    ]
+    /// The list is the shared one, so Add tool… in an agent's editor offers the same cards (spec sections 61 and 63).
+    static let all = WFCatalog.ready.map { WFReadyConnector(name: $0.name, url: $0.url, key: $0.key, about: $0.about) }
+    static let firecrawl = all[0]
 }

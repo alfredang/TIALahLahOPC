@@ -254,6 +254,7 @@ struct MacTerminalPanel: View {
     /// Claude Code answers.
     @AppStorage(WFAssistantPanel.choiceKey) private var memberID = ""
     @State private var freshChat = 0
+    @State private var groupChat = false
     /// The panel sits outside the pages' environment.
     private var workforce: Workforce { Workforce.shared }
 
@@ -293,6 +294,8 @@ struct MacTerminalPanel: View {
             #if DEBUG
             // `-debugAssistantAgent YES` picks the first company agent, for a picture.
             if UserDefaults.standard.bool(forKey: "debugAssistantAgent") { memberID = workforce.store.doc.assistants.first?.id ?? "" }
+            // `-debugGroupChat YES` opens the New group chat dialog, for a picture.
+            if HermesBridge.isSampleRun, UserDefaults.standard.bool(forKey: "debugGroupChat") { groupChat = true }
             #endif
             // 4.25, once: the panel is the chat again, on the new default models. The terminal button still switches.
             if !UserDefaults.standard.bool(forKey: "assistant.look425") {
@@ -396,6 +399,10 @@ struct MacTerminalPanel: View {
                     }
                 }
             }
+            if agents.count >= 2 {
+                Divider()
+                Button(WFAssistant.groupNew) { groupChat = true }.disabled(busy || WFAssistantPanel.busy)
+            }
         } label: {
             HStack(spacing: 6) {
                 Text(who.map(Self.label) ?? tabs.selectedTerminal.title)
@@ -410,6 +417,7 @@ struct MacTerminalPanel: View {
         .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
         .help("Who answers: Codex, Claude Code, one of your agents or a team")
         .accessibilityIdentifier("assistant.who")
+        .sheet(isPresented: $groupChat) { WFGroupChatSheet { WFAssistantPanel.open($0) } }
     }
 
     /// The segmented control. Like the old tabs, only the agent in front runs.

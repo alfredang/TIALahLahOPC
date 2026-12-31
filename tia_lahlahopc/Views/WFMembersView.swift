@@ -60,6 +60,9 @@ struct WFMembersView: View {
         }
         .llPage(only?.name ?? (kind == .agent ? "Agent" : "Human")) { bar }
         .sheet(item: $editing) { WFMemberEditor(member: $0) }
+        #if DEBUG
+        .onAppear { if kind == .agent, UserDefaults.standard.bool(forKey: "debugAgentEdit") { editing = doc.members.first(where: \.isAgent) } }
+        #endif
         .sheet(isPresented: $importingAgents) { WFClaudeAgentImportView() }
         .wfConfirmRemoval($deleting)
         .confirmationDialog("Delete the group \(deletingGroup?.name ?? "")?", isPresented: Binding(get: { deletingGroup != nil }, set: { if !$0 { deletingGroup = nil } }),

@@ -15,7 +15,7 @@ struct MacSettingsPane: View {
     /// Whose queue the smart views show (shared with the iPhone app's key).
     @AppStorage("ownerName") private var ownerName = "Alfred"
 
-    @AppStorage(AppearanceMode.storageKey) private var appearanceModeRaw = AppearanceMode.system.rawValue
+    @AppStorage(AppearanceMode.storageKey) private var appearanceModeRaw = AppearanceMode.light.rawValue
     @AppStorage(WeekStart.storageKey) private var weekStartRaw = WeekStart.defaultValue.rawValue
 
     @AppStorage(WhatsAppReminders.enabledKey) private var remindersEnabled = false

@@ -2460,12 +2460,26 @@ saved file joins the run's `saved`, so it is a chip under the answer.
 - `picture_write {path, html, width?, height?}`: a `.png` of a page. `html` is a whole page, or a part of one that the app puts in a page
   without margins. Each side is 200 to 2160 pixels; 1080 × 1080 when none is given. The file has exactly that many pixels, on a
   Retina screen too. It answers `Saved kopi-kaki/outputs/social/post.png (1080 × 1080, 212 KB).`
-- `video_write {path, scenes: [{html, seconds}], width?, height?}`: a `.mp4`, H.264, 30 pictures a second, without sound. 1 to 20
+- `video_write {path, scenes: [{html, seconds, voice?}], music?, width?, height?}`: a `.mp4`, H.264, 30 pictures a second, with sound (from 4.27.0). 1 to 20
   scenes, each 1 to 15 seconds (tenths count), 90 seconds in all at most; 1080 × 1920 when no size is given; an odd side is made even.
   Each scene is drawn once, exactly as `picture_write` draws a page, and shown with a slow zoom from 100% to 104%. The last 0.4 seconds
   of a scene fade into the next one. A computer that cannot make H.264 makes VP9 in a `.webm` file with the same name, and the answer
   starts with "This computer cannot make H.264 video, so it is a WebM file." It answers
-  `Saved kopi-kaki/outputs/video/launch.mp4 (1080 × 1920, 12 seconds, 1.4 MB).`
+  `Saved kopi-kaki/outputs/video/launch.mp4 (1080 × 1920, 12 seconds, with a voice, 1.4 MB).`
+  - **The words.** `voice` is what is said while a scene shows, at most 400 characters. The computer's own voice says it: `say` on a
+    Mac, the speech engine of Windows. No key, and nothing goes to the web. The words are given to the voice in a file, never on a
+    command line. A voice says about 2.3 words a second (a character of Chinese, Japanese or Korean counts as half a word), so a
+    scene must last the time its words take and 0.3 seconds before and after, rounded up to a tenth: 10 words need 5 seconds.
+    A scene too short for its words is refused before anything is drawn. The words start 0.3 seconds after the scene does, and
+    never sooner than 0.15 seconds after the words of the scene before.
+  - **The music.** `music` is `calm` (when none is given), `upbeat` or `none`. The app makes it itself, sample by sample: four chords
+    that go round, a plucked note on every half beat, and a drum on the beat when it is upbeat. No file is loaded. It is quieter
+    while somebody speaks, comes in over 0.4 seconds and goes out over the last second.
+  - **The file.** One track of sound, two channels, 48,000 samples a second: AAC in an `.mp4`, Opus in a `.webm`, and Opus in an
+    `.mp4` on a computer that makes no AAC. The answer says `with a voice`, `with music` or `without sound`.
+  - A computer that cannot say the words still makes the video, and the answer starts with "This computer could not say the words,
+    so the video has music only." (with `music: none`: "…so the video has no sound."). A computer that encodes no sound: "This
+    computer cannot put sound in a video, so it has none."
 - `file_open {path}`: opens a file that is attached, or in an attached folder, with its own app: a page in the browser, a deck in
   PowerPoint. Only the kinds a chip opens (section 57), and `mp4`, `webm` and `mov` are among them now. Only the agent the CEO
   wrote to has it, in a task that came from the CEO's own words, never an agent that was handed a part. It answers `Opened kopi-kaki/outputs/deck/kopi-kaki.pptx.`
@@ -2479,6 +2493,13 @@ saved file joins the run's `saved`, so it is a chip under the answer.
   the page by the app before it is drawn. One that names anything on the web is refused before anything is drawn:
   `A page cannot load anything from the web: "https://example.com/logo.png". Use a picture from an attached folder, or draw it with CSS or SVG.`
 - The HTML is at most 500,000 characters. A page that is not drawn in 20 seconds: "The page could not be drawn. Make it simpler."
+- `page_open {url}` (from 4.27.0): opens a page on the web in the CEO's browser, when the CEO asks to see a site or a social network.
+  Only an https address; a bare name such as `linkedin.com/feed` gets `https://` in front. Refused: any other scheme, a name and
+  password in the address, a name without a dot, a number address, more than 2,000 characters: "Give the page as an https address,
+  such as https://www.linkedin.com/." Only the agent the CEO wrote to has it, in a task from the CEO's own words, and never while it
+  looks back. The CEO is asked each time, without "Always allow": "<Agent> wants to open <host>", "The page opens in your browser.
+  Nothing is sent to it but its address.", the address under **The page**, and the buttons **Open page** and **No**. It answers
+  "Opened https://linkedin.com/feed in the browser." A file the agent made is opened with `file_open`, never with this.
 - A video is put together in a second window of that session, with the app's own script and still no network: each picture of the film is
   drawn on a canvas and encoded as it is drawn, so a 90 second video does not take 90 seconds.
 
@@ -2502,6 +2523,8 @@ before. A picture that is gone is the chip again. Every other kind keeps its chi
 - "A video needs at least one scene." "A video has at most 20 scenes: this one has 24." "Scene 2 needs its html."
   "Scene 2: a scene lasts from 1 to 15 seconds." "A video is at most 90 seconds long: these scenes add up to 120."
 - "This computer cannot make a video." when it encodes neither H.264 nor VP9.
+- "The music is calm, upbeat or none." "Scene 2: the words are at most 400 characters."
+  "Scene 2: its words take about 5.9 seconds to say. Give the scene 5.9 seconds or more, or fewer words."
 
 ### Test vectors
 - Names: `deck.PPTX` is a deck's name; `deck.ppt`, `deck` and `deck.pptx.txt` are not. `post.png` yes, `post.jpg` no. `launch.mp4` yes, `launch.mov` no.
@@ -2540,8 +2563,18 @@ An owner is letters, digits and `-`, at most 39; a repository is letters, digits
 - The app downloads `https://codeload.github.com/<owner>/<repo>/zip/HEAD` in the main process: https only, that host only, no
   redirect to another host followed, at most 30 MB, 20 seconds. No sign-in and no GitHub API, so there is no hourly limit.
 - It reads every `SKILL.md` in the zip (section on Skills: name and description from the frontmatter, the folder's name when it has
-  none), at most 1 MB each, and nothing else. **Nothing in the repository is run or kept.** A `SKILL.md` that cannot be read is left out.
-- The skills are in the order of their names, at most 50. Two with the same name: the first one, by its path.
+  none), at most 1 MB each. **Nothing in the repository is run.** A `SKILL.md` that cannot be read is left out.
+- **The files of a skill (from 4.27.0).** The text files in the skill's own folder are kept with it, as `files: [{path, text}]` on the
+  skill, the path from the skill's folder (`references/command.md`): `.md .mdx .txt .json .yaml .yml .csv .tsv .html .htm .css .xml
+  .svg .toml .js .mjs .cjs .ts .tsx .jsx .py .sh .rb .go .sql`. Left out: `SKILL.md` itself, a licence file, a hidden file, anything
+  in `node_modules`, a file of more than 100,000 characters, an empty one, one with a zero byte in it. At most 40 files and 600,000
+  characters for one skill, in the order of their paths. A script among them is text to read: it is never run. A `SKILL.md` at the
+  top of a repository has the whole repository beside it, so that skill keeps no files.
+- `skill_read {name, file?}`: without `file` it answers with the instructions, and for a skill with files a last line
+  "Files of this skill, as text (open one with skill_read and \`file\`; a script in them is to read, it is never run): a, b".
+  With `file` it answers with that file's text: by its path, without case, or by its last part alone. "Web design has no file called
+  nope.md. It has: references/command.md, templates/page.html." "Web design has no files: its instructions are all of it."
+- The skills are in the order of their names, at most 300. Two with the same name: the first one, by its path.
 - With a skill's name given, only that one is listed: by its name or its folder's name, without case.
 - "No public repository owner/repo was found on GitHub. Check the name." (404) · "owner/repo is larger than 30 MB, too large to look through." ·
   "owner/repo has no SKILL.md in it, so there is no skill to add." · "owner/repo has no skill called x. It has: a, b, c." ·
@@ -2549,7 +2582,7 @@ An owner is letters, digits and `-`, at most 39; a repository is letters, digits
 
 ### The Skills page
 - A button **Add from skills.sh…** beside **Add from library**. It opens the dialog **Skills from skills.sh**: the field
-  **Skill or repository**, the button **Find skills**, and under it "Only the SKILL.md text of each skill is read. Nothing in the repository is run."
+  **Skill or repository**, the button **Find skills**, and under it "Only text is read: each skill's SKILL.md and the text files in its folder. Nothing in the repository is run."
 - The skills found are listed with name and description, each with **Add**, and **Add all** above them when there is more than one. One that is
   there already (an imported skill with that name) shows **Added**.
 - An added skill is a skill like any other, with `source: "imported"`: the CEO can change it and gives it to agents in the member editor.
@@ -2604,3 +2637,184 @@ sees what each agent answered.
 - Ticked Mia then Rafi → lead Mia. Lead Rafi chosen, Rafi unticked → lead Mia. One ticked → "Choose at least two agents." A name of spaces → "Give the group chat a name."
 - A run of Mia with the runs Rafi (succeeded, "Three ideas"), Lin (failed) and Rafi's own hand-off to Farah (succeeded, "Checked") gives the bubbles Rafi, Farah, then Mia's answer with her name. Without hand-offs Mia's answer has no name.
 - A text of 600 characters is shown whole; one of 601 is cut at 600 with **Show more**.
+
+## 61. An agent's page in five groups
+
+The editor of an AI agent sorts what it shows into five groups, as tabs in this order. It opens on the first. A person's
+editor does not change.
+
+| Group | What is in it, in this order |
+|---|---|
+| `Who am I` | Name, Avatar, and the agent's place in the team (role, responsibilities, reports to, group, department, Active, onboarding); Persona; System prompt; Conversational style; Voice |
+| `How I think` | Model; Agent memory; Company memory; Project memory; Knowledge base; Usage; Providers |
+| `My capabilities` | Connected tools; Skills |
+| `My channels` | The chat services this agent can be reached on; Webhooks |
+| `My routines` | Its schedules, and the scheduled jobs it does |
+
+Save and Cancel are for the whole editor, whichever tab is open.
+
+### Who am I
+- **Persona** is the soul of section 11, under this title: "Who this agent is: its character, values and voice. Kept as its
+  soul.md." The field stays `soul`, and the prompt part stays `## Your soul`.
+- **System prompt** is the agent's instructions (`systemPrompt`), under this title. Desktop adds **Import instruction.md…**
+  and **Export instruction.md…**, with the rules of soul.md (a text file of up to 64 KB; the export is named
+  `<name>-instruction.md`).
+- **Conversational style** is how the agent words what it says. `style` on the member is one of the ids below. `default` is
+  left out of the file, and an id the app does not know is kept and counts as `default`.
+
+  | Id | Title | The line in the prompt |
+  |---|---|---|
+  | `default` | Default | (none) |
+  | `helpful` | Helpful | Be warm and helpful. Offer the next step when there is one. |
+  | `concise` | Concise | Be brief. Give the answer first, and leave out what was not asked. |
+  | `technical` | Technical | Be exact and technical. Use the proper terms, and give figures, names and steps. |
+  | `creative` | Creative | Be imaginative. Offer fresh angles and vivid wording. |
+  | `teacher` | Teacher | Explain like a patient teacher: step by step, with a small example. |
+  | `kawaii` | Kawaii | Talk in a cute, cheerful kawaii way, with a kaomoji now and then. |
+  | `catgirl` | Catgirl | Talk like a playful catgirl, with a "nya" now and then. |
+  | `shakespeare` | Shakespeare | Talk in the manner of Shakespeare: thee, thou and a flourish. |
+  | `surfer` | Surfer | Talk like a laid-back surfer: easy, sunny and relaxed. |
+  | `noir` | Noir | Talk like the narrator of a noir film: dry, short and moody. |
+  | `uwu` | Uwu | Tawk in uwu speak, soft and siwwy. |
+  | `philosopher` | Philosopher | Talk like a philosopher: weigh the question, then answer it. |
+  | `hype` | Hype | Talk with high energy and excitement, like a hype person. |
+
+  With a style other than `default`, the prompt has one more part, straight after the soul:
+  `## How you talk` and, on the next line, the style's line followed by
+  ` This changes your wording only: the facts, the figures and what a task asks you to write stay exact.`
+- **Voice** is the voice the agent speaks with. `voice` on the member is `gpt-live` (shown as "GPT-Live") or left out
+  ("No voice"). An id the app does not know is kept. The choice is saved with the agent; it changes nothing in a task.
+
+### How I think
+- **Model** is the choice of sections 12 and 15: a subscription (desktop) or a provider with a key, and its model.
+- **Agent memory** is the agent's own memory in the four parts of section 48, with **Export memory.md…** and
+  **Import memory.md…** on a desktop: the file and the rules of section 48.
+- **Company memory** shows the memory every agent shares (the `everyone` level of section 20): the count of each part and
+  the newest five entries. It is changed in Company ▸ Memory.
+- **Project memory** shows each project this agent is a member of (section 34), with the number of entries and the newest
+  three. A project with no assignee has everyone as a member. With no project: "Not in a project yet."
+- **Usage** shows tokens. A run keeps `tokensIn` and `tokensOut`: the sum over its own calls to the model of what the
+  provider reported (for Claude, input includes the tokens written to and read from the cache). The runs of the agents it
+  handed work to keep their own. A run that reported nothing keeps neither. Runs are kept on the device, so the page says
+  "On this device".
+  - A switch: `This agent` (the default) or `All agents`.
+  - A bar chart of the tokens (in plus out) of each of the last 14 days, today last. A run counts on the day it started.
+  - A pie chart of those 14 days by agent: the five agents with the most tokens, the largest first, and one slice
+    `Others` for the rest. Agents with no tokens are left out. With `This agent`, the chart is the same and the agent's own
+    slice is named in the line under it.
+  - Under them: the total, as `1.2M tokens in 14 days` (`0` to `999` as they are, then `1.2k`, `15k`, `1.2M`, with one
+    decimal below 10 and none from 10 up). With nothing counted: "No tokens counted yet."
+- **Providers** lists, read only, every subscription (desktop: whether it is signed in) and every API provider with
+  `Key saved` or `No key`. They are changed in Settings.
+
+### My capabilities
+- **Connected tools** are the built-in tools and the connectors of the agent (the Tools of section 15), and **Skills** its
+  skills. Each has a switch: on, this agent can use it. A switch changes this agent only.
+- **Add tool…** is at the end of Connected tools. Its menu lists the cards of Ready to connect (section 63) that are not connected
+  and that this app can connect in a dialog (the ways `key` and `none`), under their group headings in the order of section 63, and
+  last **Your own…**. A choice opens the connector dialog with the name and the address filled in. When the connector is saved it
+  is in the list with its switch on for this agent, and it is a connector of the company like any other: the other agents have
+  it switched off. Closing the dialog without saving adds nothing.
+- Under the list: "Add tool… connects a service and switches it on for this agent. The other ways to connect are in Plugins ▸ Connectors."
+
+### My channels
+- One row for each chat service (Telegram, WhatsApp and those of section 28) with `Connected` or `Not connected` for this
+  agent. They are set up in Plugins ▸ Channels. An app without channels says so in one line.
+- The agent's webhooks follow.
+
+### My routines
+- The agent's own schedules, added and changed here as before.
+- The scheduled jobs of section 27 whose agent it is, read only: name, when, the next time and `Off` when it is off.
+  They are changed in Schedules ▸ Scheduled jobs.
+
+### Test vectors
+- The groups are `Who am I`, `How I think`, `My capabilities`, `My channels`, `My routines`.
+- A member with `style: "default"` or no style is written without `style`, and its prompt has no `## How you talk`.
+- `style: "concise"` adds, straight after the soul, `## How you talk` and
+  `Be brief. Give the answer first, and leave out what was not asked. This changes your wording only: the facts, the figures and what a task asks you to write stay exact.`
+- `style: "pirate"` is written back as `pirate` and adds nothing to the prompt.
+- `voice: "gpt-live"` is written back; a member without a voice is written without `voice`.
+- Add tool… with nothing connected starts Communication: Resend, LahLah Post; Productivity: Linear. With the address of Resend
+  connected, Communication is LahLah Post only. A card of the ways `browser` and `app` is never in the menu.
+- Tokens are shown as `0`, `999`, `1.2k` (1 234), `15k` (15 499), `1.2M` (1 234 567) and `12M` (12 300 000).
+- Runs of agent A on 30 Dec (100 in, 50 out) and on 31 Dec (10 in, 5 out), and of agent B on 31 Dec (1 000 in, 0 out), seen
+  on 31 Dec: the last two bars of `All agents` are 150 and 1 015; of A, 150 and 15. The pie is B 1 000, then A 165.
+- A run without `tokensIn` and `tokensOut` adds nothing, and a run 14 days old or older is not in the charts.
+- Seven agents with 7, 6, 5, 4, 3, 2 and 1 tokens make six slices: 7, 6, 5, 4, 3 and `Others` 3.
+- Claude reports `input_tokens: 10, cache_creation_input_tokens: 20, cache_read_input_tokens: 30, output_tokens: 5`: the
+  run keeps 60 in and 5 out. An OpenAI-style provider reports `prompt_tokens: 12, completion_tokens: 3`: 12 in and 3 out.
+- A memory with the instruction "Short reports" and the facts "Office in Singapore" and "Closed on Sunday" for Atlas exports as
+  the file of section 48: `# Memory of Atlas`, then the four headings, with Preferences and Commitments empty.
+
+## 62. The theme: Dark, Light or System, and Light at first
+
+- Settings ▸ General (section 50; on the phone, Settings) has **Theme** with three choices in this order: `Dark`, `Light`, `System`. System follows the
+  device's own appearance.
+- The app starts in **Light** until the owner chooses. An app that had nothing saved is Light too.
+- The choice is a device setting: it is never in the team file, and loading or clearing a sample does not touch it.
+
+### Test vectors
+- Nothing saved reads as `light`. A saved `system`, `light` or `dark` reads as it is, and anything else as `light`.
+
+## 63. Connectors in groups
+
+The Connectors page keeps what is connected at the top, as before. Under **Ready to connect** the cards are sorted into groups, each
+with its heading, in this order. A group without a card is left out.
+
+| Group | Its cards, in this order |
+|---|---|
+| `Google` | The app's own Google cards (Google Workspace; or Gmail, Google Calendar, Google Drive) |
+| `Microsoft` | Microsoft 365 |
+| `Communication` | Resend, LahLah Post, LahLah Voice |
+| `Productivity` | Linear, Jira, ClickUp, Asana, Todoist |
+| `Documents and files` | Notion, Airtable, Confluence, Box, Dropbox, PandaDoc |
+| `Design` | Canva, Higgsfield, LahLah Drama, LahLah Video |
+| `Payments` | Stripe, Shopify, Plaid |
+| `Research and web` | Firecrawl, Exa, Tavily, Apify, Context7, Hugging Face |
+| `Developer and data` | GitHub, Neon, Supabase |
+| `Other` | Every other card of the app, then the cards that add something of the owner's own (a program, an address, from a Claude account) |
+
+A card the app already had keeps its words, its address and its way to connect. The new cards:
+
+| Card | Way | Address | What the card says |
+|---|---|---|---|
+| Microsoft 365 | `browser` | `https://workiq.svc.cloud.microsoft/mcp` | Outlook mail and calendar, Teams and SharePoint. Your Microsoft 365 administrator must allow it first. |
+| Resend | `key` | `https://mcp.resend.com/mcp` | Sends email from your own domain, and reads what came back. Needs a Resend API key. |
+| Jira | `browser` | `https://mcp.atlassian.com/v2/mcp` | Finds, creates and updates your Jira issues. |
+| ClickUp | `browser` | `https://mcp.clickup.com/mcp` | Works with your ClickUp tasks, lists and docs. |
+| Asana | `browser` | `https://mcp.asana.com/v2/mcp` | Works with your Asana tasks and projects. Asana must know the app first: an app registered in its developer console. |
+| Todoist | `browser` | `https://ai.todoist.net/mcp` | Reads and adds your Todoist tasks. |
+| Confluence | `browser` | `https://mcp.atlassian.com/v2/mcp` | Finds, reads and writes your Confluence pages. |
+| Box | `browser` | `https://mcp.box.com` | Finds and reads the files in your Box. Your Box administrator must allow it first. |
+| Dropbox | `browser` | `https://mcp.dropbox.com/mcp` | Finds and reads the files in your Dropbox. Dropbox must know the app first. |
+| PandaDoc | `browser` | `https://mcp.pandadoc.com/v1/mcp` | Makes, sends and tracks documents for signing. |
+| Higgsfield | `browser` | `https://mcp.higgsfield.ai/mcp` | Makes pictures and videos with AI. |
+| Shopify | `none` | `https://mcp.shopify.com` | Sets up a new Shopify store. It does not open a store you already have. |
+| Plaid | `browser` | `https://api.dashboard.plaid.com/mcp/` | Checks how your Plaid integration is doing. It does not read bank accounts. |
+| LahLah Voice | `app` | | Speak instead of typing: your words are typed into the chat. |
+| LahLah Drama | `app` | | Makes short drama videos on this computer. |
+| LahLah Video | `app` | | Makes and edits videos on this computer. |
+
+### The ways to connect
+- `key`: the dialog with the address filled in and the field for the key. The key is kept in secure storage, as every key is.
+- `none`: the same dialog; the key is optional.
+- `browser`: the service's own sign-in in the browser. An app that cannot sign in in the browser (TIA LahLah OPC) shows the button
+  **Read from Claude** on such a card, and under the card's words: "Sign in to it in Claude first." The button reads the connectors of the
+  owner's Claude account, as the card **From your Claude account** does; the one with this name is then a card to add.
+- `app`: a LahLah app the owner downloads. The button is **Download**; it opens the app's download page in the browser. Where the app
+  can tell that it is installed, the card has the tag **Installed** and the button **Open** instead. Nothing is installed by this app.
+
+| App | Download page | On a Mac it is |
+|---|---|---|
+| LahLah Voice | `https://alfredang.github.io/lahlahvoiceapp/` | `com.tertiaryinfotech.novavoice.mac` |
+| LahLah Drama | `https://github.com/alfredang/LahLahDrama/releases/latest` | `com.tertiaryinfotech.lahlahdrama` |
+| LahLah Video | `https://github.com/alfredang/LahLahVideo/releases/latest` | `com.tertiaryinfotech.lahlahvideo` |
+
+- Jira and Confluence are one connection at one address: when one is connected both cards say **Connected**.
+- A card is **Connected** when a connector with its address is in the team file, as before.
+
+### Test vectors
+- The groups in order: Google, Microsoft, Communication, Productivity, Documents and files, Design, Payments, Research and web, Developer and data, Other.
+- Productivity is Linear, Jira, ClickUp, Asana, Todoist. Design is Canva, Higgsfield, LahLah Drama, LahLah Video. Payments is Stripe, Shopify, Plaid.
+- Resend → Communication, `key`. Confluence → Documents and files, the address of Jira. LahLah Voice → `app`, no address. A name the table does not have → Other.
+- No card twice in one app, and every address of the new cards starts with `https://`.

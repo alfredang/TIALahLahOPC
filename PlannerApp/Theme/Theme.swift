@@ -105,7 +105,7 @@ enum AccentTheme: String, CaseIterable, Identifiable {
 /// Light / Dark / System choice for the iPhone app. Light is the default (the app's
 /// original look); System follows the phone's setting.
 enum AppearanceChoice: String, CaseIterable, Identifiable {
-    case system, light, dark
+    case dark, light, system
 
     static let storageKey = "iosAppearance"
 

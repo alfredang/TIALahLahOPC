@@ -14,6 +14,11 @@ enum WFAssistant {
         var failed = false
         /// The names of what was newly attached with a message, and of the files saved for an answer (spec section 57).
         var files: [String]?
+        /// Who answered, when more than one agent did (spec section 60): the name is the one it had then.
+        var memberId: String?
+        var name: String?
+        /// The answer of an agent that was handed a part. It is shown, and not sent again with the next message.
+        var part: Bool?
     }
 
     static let title = "What should the team work on?"
@@ -34,7 +39,7 @@ enum WFAssistant {
 
     /// The message, then what was said before in the form a chat app's messages have.
     static func input(_ text: String, earlier: [Turn]) -> String {
-        let lines = earlier.filter { !$0.failed }.suffix(sent).map { "\($0.owner ? "Owner" : "You"): \($0.text)" }
+        let lines = earlier.filter { !$0.failed && $0.part != true }.suffix(sent).map { "\($0.owner ? "Owner" : "You"): \($0.text)" }
         return lines.isEmpty ? text : text + WorkforceEngine.earlierMark + lines.joined(separator: "\n\n")
     }
 }
@@ -105,6 +110,92 @@ extension WFAssistant {
     /// being made the press changes nothing.
     static func opened(_ wanted: String, from current: String, busy: Bool) -> (choice: String, fresh: Bool) {
         busy || wanted == current ? (current, false) : (wanted, true)
+    }
+}
+
+// MARK: A group chat (spec section 60)
+
+extension WFAssistant {
+    static let groupChat = "Group chat", groupNew = "New group chat…", groupStart = "Start chat"
+    static let groupTwo = "Choose at least two agents.", groupName = "Give the group chat a name."
+    /// The most of a hand-off answer that is shown before Show more.
+    static let bubbleMax = 600
+
+    /// "Group chat", then "Group chat 2": the first that no team has, without case.
+    static func groupChatName(taken: [String]) -> String {
+        let used = Set(taken.map { $0.trimmingCharacters(in: .whitespaces).lowercased() })
+        var n = 1
+        while true {
+            let name = n == 1 ? groupChat : "\(groupChat) \(n)"
+            if !used.contains(name.lowercased()) { return name }
+            n += 1
+        }
+    }
+
+    /// The lead is the first one ticked until another is chosen; a lead that is unticked gives way to the next.
+    static func groupLead(_ ticked: [String], chosen: String) -> String { ticked.contains(chosen) ? chosen : ticked.first ?? "" }
+
+    /// What stops Start chat; nil when nothing does.
+    static func groupChatCheck(name: String, ticked: [String]) -> String? {
+        name.trimmingCharacters(in: .whitespaces).isEmpty ? groupName : ticked.count < 2 ? groupTwo : nil
+    }
+
+    /// The team a group chat is: those members, that lead, hub and spoke.
+    static func groupChat(name: String, ticked: [String], chosen: String) -> WFTeamRecord {
+        WFTeamRecord(name: name.trimmingCharacters(in: .whitespaces), memberIds: ticked, leadId: groupLead(ticked, chosen: chosen), mode: .hub)
+    }
+
+    /// What a bubble shows, and whether it has Show more.
+    static func bubble(_ text: String, whole: Bool) -> (text: String, more: Bool) {
+        text.count > bubbleMax ? (whole ? text : String(text.prefix(bubbleMax)) + "…", true) : (text, false)
+    }
+
+    /// The runs under one run, at any depth, in the order they started; a run before the runs it started. Looking back is left out.
+    static func runsUnder(_ runs: [WFRun], _ top: WFRun) -> [WFRun] {
+        let by = Dictionary(runs.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        func depth(_ run: WFRun) -> Int {
+            var at: WFRun? = run, n = 0
+            while let now = at, n <= 20 {
+                if now.id == top.id { return n }
+                at = now.parentRunId.flatMap { by[$0] }
+                n += 1
+            }
+            return -1
+        }
+        var found: [(run: WFRun, depth: Int)] = []
+        for run in runs where run.origin != WorkforceEngine.reviewOrigin {
+            let deep = depth(run)
+            if deep > 0 { found.append((run, deep)) }
+        }
+        found.sort { (a: (run: WFRun, depth: Int), b: (run: WFRun, depth: Int)) -> Bool in
+            if a.run.startedAt != b.run.startedAt { return a.run.startedAt < b.run.startedAt }
+            return a.depth < b.depth
+        }
+        return found.map { $0.run }
+    }
+
+    /// What the chat gains when a run ends: the answer of every agent that was handed a part and finished, then the answer
+    /// of the agent the CEO wrote to, with its name when someone else answered too. `name` gives an agent's name now.
+    static func answerTurns(_ runs: [WFRun], _ top: WFRun, name: (String) -> String?) -> [Turn] {
+        guard top.status == .succeeded else {
+            return [Turn(owner: false, text: top.error.isEmpty ? "The task did not finish." : top.error, failed: true, files: top.saved)]
+        }
+        func clean(_ text: String) -> String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
+        let parts = runsUnder(runs, top).compactMap { run -> Turn? in
+            guard run.status == .succeeded, !clean(run.output).isEmpty, let who = name(run.memberId), !who.isEmpty else { return nil }
+            return Turn(owner: false, text: clean(run.output), memberId: run.memberId, name: who, part: true)
+        }
+        var last = Turn(owner: false, text: clean(top.output).isEmpty ? "(No answer.)" : clean(top.output), files: top.saved)
+        if !parts.isEmpty, let who = name(top.memberId), !who.isEmpty { (last.memberId, last.name) = (top.memberId, who) }
+        return parts + [last]
+    }
+
+    /// The line under the chat while the answer is made: who works now, or the last step of the agent the CEO wrote to.
+    static func workingLine(_ runs: [WFRun], _ top: WFRun?, lead: String, name: (String) -> String?) -> String {
+        if let top, let busy = runsUnder(runs, top).last(where: { $0.status == .running && name($0.memberId)?.isEmpty == false }),
+           let who = name(busy.memberId) { return "\(who) is working…" }
+        if let step = top?.steps.last?.title, !step.isEmpty { return step }
+        return "\(lead) is working…"
     }
 }
 

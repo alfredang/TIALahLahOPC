@@ -51,6 +51,9 @@ struct WFRun: Hashable, Sendable, Codable, Identifiable {
     var collected: Bool?
     /// The files its agents saved in the attached folders, by their names in the chat (spec section 57). Nil when there are none.
     var saved: [String]?
+    /// The tokens of this run's own calls to the model, as the provider reported them (spec section 61). Nil when it reported none.
+    var tokensIn: Int?
+    var tokensOut: Int?
 
     var id8: String { String(id.prefix(8)) }
 }
@@ -439,6 +442,9 @@ final class WorkforceStore {
         }
         if let openedMemory, let stored = doc.member(member.id) {
             member.memory = WFMember.mergedMemory(stored: stored.memory, opened: openedMemory, edited: member.memory)
+            // The agent may have confirmed its onboarding while the editor was open (spec section 29).
+            member.onboardedAt = stored.onboardedAt
+            member.onboardingNote = stored.onboardingNote
         }
         if let stored = doc.member(member.id) { member.keepFormerName(stored.name) }
         member.updatedAt = Date()

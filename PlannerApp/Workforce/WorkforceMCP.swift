@@ -153,3 +153,123 @@ final class WFMCPClient {
         return (parts.joined(separator: "\n"), result["isError"].boolValue ?? false)
     }
 }
+
+// MARK: Connectors in groups (spec section 63)
+
+/// The groups under "Ready to connect", in order.
+enum WFConnectorGroup: String, CaseIterable, Identifiable, Sendable {
+    case google, microsoft, communication, productivity, documents, design, payments, research, developer, other
+
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .google: "Google"
+        case .microsoft: "Microsoft"
+        case .communication: "Communication"
+        case .productivity: "Productivity"
+        case .documents: "Documents and files"
+        case .design: "Design"
+        case .payments: "Payments"
+        case .research: "Research and web"
+        case .developer: "Developer and data"
+        case .other: "Other"
+        }
+    }
+
+    /// Its cards by name, in the order they are shown.
+    var names: [String] {
+        switch self {
+        case .google: ["Google Workspace", "Gmail", "Google Calendar", "Google Drive"]
+        case .microsoft: ["Microsoft 365"]
+        case .communication: ["Resend", "LahLah Post", "LahLah Voice"]
+        case .productivity: ["Linear", "Jira", "ClickUp", "Asana", "Todoist"]
+        case .documents: ["Notion", "Airtable", "Confluence", "Box", "Dropbox", "PandaDoc"]
+        case .design: ["Canva", "Higgsfield", "LahLah Drama", "LahLah Video"]
+        case .payments: ["Stripe", "Shopify", "Plaid"]
+        case .research: ["Firecrawl", "Exa", "Tavily", "Apify", "Context7", "Hugging Face"]
+        case .developer: ["GitHub", "Neon", "Supabase"]
+        case .other: []
+        }
+    }
+}
+
+/// The cards section 63 adds, and where every card goes.
+enum WFCatalog {
+    enum Way: String, Sendable { case key, none, browser, app }
+
+    struct Card: Identifiable, Sendable {
+        var name: String
+        var way: Way
+        var url = ""
+        var about: String
+        /// What goes in the key field, in a few words.
+        var key = ""
+        /// An app: where it is downloaded, and what it is on a Mac.
+        var download = ""
+        var bundleId = ""
+        var id: String { name }
+        var group: WFConnectorGroup { WFCatalog.group(name) }
+    }
+
+    static let claudeFirst = "Sign in to it in Claude first."
+
+    static let added: [Card] = [
+        Card(name: "Microsoft 365", way: .browser, url: "https://workiq.svc.cloud.microsoft/mcp", about: "Outlook mail and calendar, Teams and SharePoint. Your Microsoft 365 administrator must allow it first."),
+        Card(name: "Resend", way: .key, url: "https://mcp.resend.com/mcp", about: "Sends email from your own domain, and reads what came back. Needs a Resend API key.", key: "A Resend API key"),
+        Card(name: "Jira", way: .browser, url: "https://mcp.atlassian.com/v2/mcp", about: "Finds, creates and updates your Jira issues."),
+        Card(name: "ClickUp", way: .browser, url: "https://mcp.clickup.com/mcp", about: "Works with your ClickUp tasks, lists and docs."),
+        Card(name: "Asana", way: .browser, url: "https://mcp.asana.com/v2/mcp", about: "Works with your Asana tasks and projects. Asana must know the app first: an app registered in its developer console."),
+        Card(name: "Todoist", way: .browser, url: "https://ai.todoist.net/mcp", about: "Reads and adds your Todoist tasks."),
+        Card(name: "Confluence", way: .browser, url: "https://mcp.atlassian.com/v2/mcp", about: "Finds, reads and writes your Confluence pages."),
+        Card(name: "Box", way: .browser, url: "https://mcp.box.com", about: "Finds and reads the files in your Box. Your Box administrator must allow it first."),
+        Card(name: "Dropbox", way: .browser, url: "https://mcp.dropbox.com/mcp", about: "Finds and reads the files in your Dropbox. Dropbox must know the app first."),
+        Card(name: "PandaDoc", way: .browser, url: "https://mcp.pandadoc.com/v1/mcp", about: "Makes, sends and tracks documents for signing."),
+        Card(name: "Higgsfield", way: .browser, url: "https://mcp.higgsfield.ai/mcp", about: "Makes pictures and videos with AI."),
+        Card(name: "Shopify", way: .none, url: "https://mcp.shopify.com", about: "Sets up a new Shopify store. It does not open a store you already have."),
+        Card(name: "Plaid", way: .browser, url: "https://api.dashboard.plaid.com/mcp/", about: "Checks how your Plaid integration is doing. It does not read bank accounts."),
+        Card(name: "LahLah Voice", way: .app, about: "Speak instead of typing: your words are typed into the chat.",
+             download: "https://alfredang.github.io/lahlahvoiceapp/", bundleId: "com.tertiaryinfotech.novavoice.mac"),
+        Card(name: "LahLah Drama", way: .app, about: "Makes short drama videos on this computer.",
+             download: "https://github.com/alfredang/LahLahDrama/releases/latest", bundleId: "com.tertiaryinfotech.lahlahdrama"),
+        Card(name: "LahLah Video", way: .app, about: "Makes and edits videos on this computer.",
+             download: "https://github.com/alfredang/LahLahVideo/releases/latest", bundleId: "com.tertiaryinfotech.lahlahvideo"),
+    ]
+
+    /// The cards the apps had before section 63 that take a key, or work without one.
+    static let ready: [Card] = [
+        Card(name: "Firecrawl", way: .none, url: "https://mcp.firecrawl.dev/v2/mcp", about: "Searches the web and turns pages into clean text.", key: "A Firecrawl API key, optional"),
+        Card(name: "Exa", way: .none, url: "https://mcp.exa.ai/mcp", about: "Searches the web by meaning, for research.", key: "An Exa API key, optional"),
+        Card(name: "Context7", way: .none, url: "https://mcp.context7.com/mcp", about: "Up-to-date documentation for code libraries."),
+        Card(name: "Hugging Face", way: .none, url: "https://huggingface.co/mcp", about: "Finds AI models, datasets and papers.", key: "A Hugging Face token, optional"),
+        Card(name: "Stripe", way: .key, url: "https://mcp.stripe.com", about: "Customers, payments and invoices in your Stripe account.", key: "A Stripe restricted API key"),
+        Card(name: "LahLah Post", way: .key, url: "https://lahlahpost.tertiaryinfotech.com/api/mcp", about: "Writes, schedules and publishes social media posts.", key: "A LahLah Post API key, from its API keys page"),
+        Card(name: "Neon", way: .key, url: "https://mcp.neon.tech/mcp", about: "Postgres databases: projects, branches and queries.", key: "A Neon API key"),
+        Card(name: "Supabase", way: .key, url: "https://mcp.supabase.com/mcp", about: "Databases, sign-in and storage for your apps.", key: "A Supabase access token"),
+        Card(name: "Apify", way: .key, url: "https://mcp.apify.com", about: "Ready-made scrapers for websites and social media.", key: "An Apify API token"),
+        Card(name: "Tavily", way: .key, url: "https://mcp.tavily.com/mcp/", about: "Searches the web and reads pages.", key: "A Tavily API key"),
+        Card(name: "Linear", way: .key, url: "https://mcp.linear.app/mcp", about: "Works with your Linear issues, projects and comments.", key: "A Linear API key"),
+        Card(name: "Airtable", way: .key, url: "https://mcp.airtable.com/mcp", about: "Reads and changes the records in your Airtable bases.", key: "An Airtable personal access token"),
+    ]
+
+    static func card(_ name: String) -> Card? { added.first { $0.name == name } }
+
+    /// What Add tool… offers (spec section 61): the cards a dialog can connect that are not connected, by group, in the order of section 63.
+    static func addable(connected urls: [String]) -> [(group: WFConnectorGroup, cards: [Card])] {
+        let open = (ready + added).filter { ($0.way == .key || $0.way == .none) && !urls.contains($0.url) }
+        return WFConnectorGroup.allCases.compactMap { group in
+            let cards = open.filter { $0.group == group }.sorted { place($0.name) < place($1.name) }
+            return cards.isEmpty ? nil : (group, cards)
+        }
+    }
+
+    /// The group of a card by its name; one the table does not have is in Other.
+    static func group(_ name: String) -> WFConnectorGroup {
+        WFConnectorGroup.allCases.first { $0.names.contains(name) } ?? .other
+    }
+
+    /// Where a card stands in its group; a name the group does not list comes after the listed ones.
+    static func place(_ name: String) -> Int {
+        let names = group(name).names
+        return names.firstIndex(of: name) ?? names.count
+    }
+}

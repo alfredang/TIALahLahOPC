@@ -282,6 +282,12 @@ struct WorkforceTests {
         edited.role = "Analyst"
         try? memoryStore.save(edited, openedMemory: [])
         check(memoryStore.doc.members[2].role == "Analyst" && memoryStore.doc.members[2].memory.map(\.text) == ["saved during the edit"], "a save from the editor does not drop the agent's note")
+        var confirmed = memoryStore.doc.members[2]
+        confirmed.onboardedAt = at("2026-12-31T01:00:00Z"); confirmed.onboardingNote = "I will ask first."
+        try? memoryStore.save(confirmed)
+        edited.role = "Editor"
+        try? memoryStore.save(edited, openedMemory: [])
+        check(memoryStore.doc.members[2].role == "Editor" && memoryStore.doc.members[2].onboardedAt == confirmed.onboardedAt && memoryStore.doc.members[2].onboardingNote == "I will ask first.", "29: a save from the editor keeps the confirmation")
 
         // Company teams and role templates.
         let mixed = WorkforceDoc.companyTeam()
@@ -936,6 +942,72 @@ struct WorkforceTests {
             equal(WFAssistant.teamIntro("Marketing", lead: "Nova"), "Ask the Marketing team. Nova answers and can hand parts to the team.", "44: the empty chat of a team")
             equal(WFAssistant.teamHint("Marketing"), "Ask the Marketing team.", "44: the box's hint")
 
+            // Section 63: connectors in groups.
+            equal(WFConnectorGroup.allCases.map(\.title), ["Google", "Microsoft", "Communication", "Productivity", "Documents and files", "Design", "Payments", "Research and web", "Developer and data", "Other"], "63: the groups in order")
+            equal(WFConnectorGroup.productivity.names, ["Linear", "Jira", "ClickUp", "Asana", "Todoist"], "63: Productivity")
+            equal(WFConnectorGroup.design.names, ["Canva", "Higgsfield", "LahLah Drama", "LahLah Video"], "63: Design")
+            equal(WFConnectorGroup.payments.names, ["Stripe", "Shopify", "Plaid"], "63: Payments")
+            equal(WFCatalog.group("Resend"), .communication, "63: Resend is in Communication")
+            equal(WFCatalog.card("Resend")?.way, .key, "63: Resend takes a key")
+            equal(WFCatalog.group("Confluence"), .documents, "63: Confluence is in Documents and files")
+            equal(WFCatalog.card("Confluence")?.url, WFCatalog.card("Jira")?.url, "63: Confluence has the address of Jira")
+            equal([WFCatalog.card("LahLah Voice")?.way.rawValue ?? "", WFCatalog.card("LahLah Voice")?.url ?? "-"], ["app", ""], "63: LahLah Voice is an app, without an address")
+            equal(WFCatalog.group("Something else"), .other, "63: a name the table does not have is in Other")
+            equal(Set(WFCatalog.added.map(\.name)).count, WFCatalog.added.count, "63: no card twice")
+            check(WFCatalog.added.allSatisfy { $0.way == .app ? $0.url.isEmpty && $0.download.hasPrefix("https://") : $0.url.hasPrefix("https://") }, "63: every address is https")
+            check(WFCatalog.added.allSatisfy { WFCatalog.group($0.name) != .other }, "63: every new card has its group")
+            equal(Set(WFConnectorGroup.allCases.flatMap(\.names)).count, WFConnectorGroup.allCases.flatMap(\.names).count, "63: no name in two groups")
+            check(WFCatalog.place("Jira") < WFCatalog.place("Asana") && WFCatalog.place("Unknown") == 0, "63: the order inside a group")
+
+            // Section 61: Add tool… in an agent's editor.
+            let offered = WFCatalog.addable(connected: [])
+            equal(offered.first?.group, .communication, "61: Add tool starts with the first group that has a card a dialog can connect")
+            equal(offered.first?.cards.map(\.name), ["Resend", "LahLah Post"], "61: Communication, in the order of section 63")
+            equal(offered.first { $0.group == .productivity }?.cards.map(\.name), ["Linear"], "61: Productivity has Linear only: the others sign in in the browser")
+            equal(WFCatalog.addable(connected: ["https://mcp.resend.com/mcp"]).first?.cards.map(\.name), ["LahLah Post"], "61: a connected card is not offered")
+            check(offered.flatMap(\.cards).allSatisfy { $0.way == .key || $0.way == .none }, "61: no browser or app card in the menu")
+            equal(Set((WFCatalog.ready + WFCatalog.added).map(\.name)).count, WFCatalog.ready.count + WFCatalog.added.count, "63: no card twice in the two lists")
+
+            // Section 60: a group chat.
+            equal(WFAssistant.groupChatName(taken: ["Marketing"]), "Group chat", "60: the first name")
+            equal(WFAssistant.groupChatName(taken: ["Group chat", "group chat 2"]), "Group chat 3", "60: the first name no team has, without case")
+            equal(WFAssistant.groupLead(["mia", "rafi"], chosen: ""), "mia", "60: the first one ticked leads")
+            equal(WFAssistant.groupLead(["mia"], chosen: "rafi"), "mia", "60: an unticked lead gives way to the next")
+            equal(WFAssistant.groupLead(["mia", "rafi"], chosen: "rafi"), "rafi", "60: a chosen lead stays")
+            equal(WFAssistant.groupChatCheck(name: "Group chat", ticked: ["mia"]), "Choose at least two agents.", "60: one agent is not a group")
+            equal(WFAssistant.groupChatCheck(name: "   ", ticked: ["mia", "rafi"]), "Give the group chat a name.", "60: a name of spaces")
+            check(WFAssistant.groupChatCheck(name: "Group chat", ticked: ["mia", "rafi"]) == nil, "60: a name and two agents start it")
+            let group = WFAssistant.groupChat(name: " Launch ", ticked: ["mia", "rafi"], chosen: "rafi")
+            equal([group.name, group.leadId ?? "", group.mode.rawValue] + group.memberIds, ["Launch", "rafi", "hub", "mia", "rafi"], "60: the team a group chat is")
+            do {
+                let names = ["mia": "Mia", "rafi": "Rafi", "lin": "Lin", "farah": "Farah"]
+                func made(_ id: String, _ member: String, parent: String?, at: Double, _ status: WFRun.Status = .succeeded, _ output: String = "", origin: String = "delegation") -> WFRun {
+                    var run = WFRun()
+                    (run.id, run.memberId, run.parentRunId, run.status, run.output, run.origin) = (id, member, parent, status, output, origin)
+                    run.startedAt = Date(timeIntervalSince1970: at)
+                    return run
+                }
+                let top = made("top", "mia", parent: nil, at: 0, .succeeded, "The plan.", origin: WFAssistant.origin)
+                let all = [made("f", "farah", parent: "r", at: 3, .succeeded, "Checked"), top, made("l", "lin", parent: "top", at: 2, .failed),
+                           made("r", "rafi", parent: "top", at: 1, .succeeded, "Three ideas"),
+                           made("v", "rafi", parent: "top", at: 4, .succeeded, "Looking back", origin: WorkforceEngine.reviewOrigin)]
+                let turns = WFAssistant.answerTurns(all, top) { names[$0] }
+                equal(turns.map { "\($0.name ?? "-"):\($0.text)" }, ["Rafi:Three ideas", "Farah:Checked", "Mia:The plan."], "60: who said what, in the order they started")
+                equal(turns.map { $0.part == true }, [true, true, false], "60: the handed parts are marked")
+                equal(WFAssistant.answerTurns([top], top) { names[$0] }.map(\.name), [nil], "60: without hand-offs the answer has no name")
+                check(!WFAssistant.input("Next", earlier: turns).contains("Three ideas"), "60: a part is not sent again")
+                check(WFAssistant.input("Next", earlier: turns).contains("The plan."), "60: the lead's answer is")
+                equal(WFAssistant.workingLine(all + [made("w", "lin", parent: "top", at: 5, .running)], top, lead: "Mia") { names[$0] }, "Lin is working…", "60: who is working")
+                equal(WFAssistant.workingLine([top], top, lead: "Mia") { names[$0] }, "Mia is working…", "60: no one else and no step yet")
+                var failedTop = top
+                (failedTop.status, failedTop.error) = (.failed, "No key.")
+                equal(WFAssistant.answerTurns(all, failedTop) { names[$0] }.map(\.text), ["No key."], "60: a failed run is its error only")
+                let long = String(repeating: "a", count: 601)
+                equal(WFAssistant.bubble(String(long.dropLast()), whole: false).more, false, "60: 600 characters are shown whole")
+                equal(WFAssistant.bubble(long, whole: false).text.count, 601, "60: 601 are cut at 600, with the dots")
+                check(WFAssistant.bubble(long, whole: false).more && WFAssistant.bubble(long, whole: true).text == long, "60: Show more gives the whole text")
+            }
+
             let http = FakeHTTP()
             let engine = WorkforceEngine(store: store, http: http)
             http.handler = { _, _ in chat("Here.") }
@@ -1186,7 +1258,7 @@ struct WorkforceTests {
                                   ("Tue 29 Dec, Wed 30 Dec 2026, Fri 1 Jan", "Tue 29 Dec, Wed 30 Dec 2026, Fri 1 Jan"), ("Sun 2\u{2013}3 Jan, Mon Jan 2027", "Sun 2\u{2013}3 Jan, Mon Jan 2027")] {
                 equal(WFWeekday.corrected(said, at: reportDay), right, "39: weekday, \(said)")
             }
-            do { // spec section 49
+            do { // spec section 61
                 let now = clockStart.addingTimeInterval(7_200)
                 func told(_ id: String, _ hoursAgo: Double, _ title: String, _ topics: [WFTopic]) -> WFUpdate {
                     WFUpdate(id: id, runId: id, at: now.addingTimeInterval(-hoursAgo * 3_600), name: "Atlas", title: title, source: "Alerts", text: "**\(title)** </script> & more", topics: topics)
@@ -1512,6 +1584,7 @@ struct WorkforceTests {
         roster()
         taskPage()
         projectMembers()
+        agentPage()
         await version41()
         await version42()
         await version46()
@@ -2727,5 +2800,85 @@ struct WorkforceTests {
         http.handler = { _, _ in FakeHTTP.Answer(body: #"{"content":[{"type":"text","text":"ok"}],"stop_reason":"end_turn"}"#) }
         _ = try await claude.next()
         equal(http.body(0)["messages"].arrayValue?.last?["content"].arrayValue?.first?["content"].arrayValue?.last?["source"]["data"].stringValue, "QUJD", "files: Claude gets the picture in the tool's result")
+    }
+
+    /// Spec section 61: an agent's page in five groups.
+    @MainActor
+    static func agentPage() {
+        equal(WFAgentGroup.allCases.map(\.title), ["Who am I", "How I think", "My capabilities", "My channels", "My routines"], "agent page: the five groups")
+
+        let store = makeStore()
+        let engine = WorkforceEngine(store: store, http: FakeHTTP())
+        var atlas = store.doc.members[1]
+        atlas.soul = "Calm and direct."
+        atlas.style = "default"
+        var read = WFMember(json: atlas.json)
+        check(atlas.json.objectValue?["style"] == nil && read.style.isEmpty, "agent page: the default style is left out of the file")
+        check(!engine.systemPrompt(for: read, doc: store.doc).contains(WFStyle.heading), "agent page: the default style adds nothing to the prompt")
+        atlas.style = "concise"
+        read = WFMember(json: atlas.json)
+        equal(read.style, "concise", "agent page: a style is written back")
+        let line = "## Your soul\nCalm and direct.\n\n## How you talk\nBe brief. Give the answer first, and leave out what was not asked. This changes your wording only: the facts, the figures and what a task asks you to write stay exact."
+        check(engine.systemPrompt(for: read, doc: store.doc).contains(line), "agent page: a style is one part of the prompt, straight after the soul")
+        atlas.style = "pirate"
+        read = WFMember(json: atlas.json)
+        check(read.style == "pirate" && !engine.systemPrompt(for: read, doc: store.doc).contains(WFStyle.heading), "agent page: an unknown style is kept and adds nothing")
+        equal(WFStyle.allCases.map(\.rawValue), ["default", "helpful", "concise", "technical", "creative", "teacher", "kawaii", "catgirl", "shakespeare", "surfer", "noir", "uwu", "philosopher", "hype"], "agent page: the styles")
+        equal(WFStyle.catgirl.title, "Catgirl", "agent page: a style's title")
+
+        check(atlas.json.objectValue?["voice"] == nil, "agent page: no voice is left out of the file")
+        atlas.voice = "gpt-live"
+        equal(WFMember(json: atlas.json).voice, "gpt-live", "agent page: a voice is written back")
+        equal(WFVoice.title("gpt-live") + "/" + WFVoice.title(""), "GPT-Live/No voice", "agent page: the names of the voices")
+
+        equal([0, 999, 1_234, 15_499, 1_234_567, 12_300_000].map(WFUsage.short), ["0", "999", "1.2k", "15k", "1.2M", "12M"], "usage: tokens in short")
+
+        func run(_ member: String, _ day: String, _ tokensIn: Int?, _ tokensOut: Int?) -> WFRun {
+            var run = WFRun()
+            run.memberId = member; run.memberName = member.uppercased(); run.startedAt = at("\(day)T03:00:00Z")
+            run.tokensIn = tokensIn; run.tokensOut = tokensOut
+            return run
+        }
+        let now = at("2026-12-31T04:00:00Z")
+        let runs = [run("a", "2026-12-30", 100, 50), run("a", "2026-12-31", 10, 5), run("b", "2026-12-31", 1_000, 0),
+                    run("a", "2026-12-31", nil, nil), run("b", "2026-12-17", 9_000, 9_000)]
+        let all = WFUsage.byDay(runs, now: now, calendar: singapore), own = WFUsage.byDay(runs, member: "a", now: now, calendar: singapore)
+        check(all.count == 14 && all.suffix(2).map(\.tokens) == [150, 1_015], "usage: the last two days of all agents")
+        equal(own.suffix(2).map(\.tokens), [150, 15], "usage: the last two days of one agent")
+        equal(all.first?.day, at("2026-12-17T16:00:00Z"), "usage: fourteen days, today last")
+        equal(WFUsage.byAgent(runs, now: now, calendar: singapore).map { "\($0.name) \($0.tokens)" }, ["B 1000", "A 165"], "usage: by agent, the largest first, without what is 14 days old")
+        equal(WFUsage.total(own), "165 tokens in 14 days", "usage: the total")
+        equal(WFUsage.total(WFUsage.byDay([], now: now, calendar: singapore)), "No tokens counted yet.", "usage: nothing counted")
+        let seven = (1...7).map { (n: Int) in run("m\(n)", "2026-12-31", n, 0) }
+        equal(WFUsage.byAgent(seven, now: now, calendar: singapore).map { "\($0.name) \($0.tokens)" }, ["M7 7", "M6 6", "M5 5", "M4 4", "M3 3", "Others 3"], "usage: five agents and the others")
+
+        let claude = WFUsageCount(), open = WFUsageCount()
+        claude.add(claude: ["input_tokens": 10, "cache_creation_input_tokens": 20, "cache_read_input_tokens": 30, "output_tokens": 5])
+        open.add(openAI: ["prompt_tokens": 12, "completion_tokens": 3])
+        var kept = WFRun(), none = WFRun()
+        claude.keep(in: &kept)
+        WFUsageCount().keep(in: &none)
+        check(kept.tokensIn == 60 && kept.tokensOut == 5, "usage: Claude's cache tokens are input")
+        check(open.tokensIn == 12 && open.tokensOut == 3, "usage: an OpenAI-style answer")
+        check(none.tokensIn == nil && none.tokensOut == nil, "usage: a run that reported nothing keeps neither")
+
+        var holder = WFMember()
+        holder.name = "Atlas"
+        _ = holder.remember("Office in Singapore", kind: .note)
+        _ = holder.remember("Short reports", kind: .instruction)
+        _ = holder.remember("Closed on Sunday", kind: .note)
+        equal(WFMemoryNote.markdown(holder.memory, name: "Atlas"), "# Memory of Atlas\n\n## Instructions\n- Short reports\n\n## Facts\n- Office in Singapore\n- Closed on Sunday\n\n## Preferences\n\n## Commitments\n", "agent page: memory.md is the file of section 48")
+        // Section 48: the memory as a file.
+        var mia = WFMember()
+        mia.name = "Mia"
+        _ = mia.remember("Keep reports to one page", kind: .instruction, why: "The CEO reads on a phone")
+        _ = mia.remember("The office is in Singapore", kind: .note)
+        let miaFile = "# Memory of Mia\n\n## Instructions\n- Keep reports to one page (Why: The CEO reads on a phone)\n\n## Facts\n- The office is in Singapore\n\n## Preferences\n\n## Commitments\n"
+        equal(WFMemoryNote.markdown(mia.memory, name: "Mia"), miaFile, "48: the memory as a file")
+        equal(WFMemoryNote.entries(in: miaFile), [.init(part: .instruction, text: "Keep reports to one page", why: "The CEO reads on a phone"), .init(part: .fact, text: "The office is in Singapore")], "48: read back, two entries")
+        equal(WFMemoryNote.entries(in: "- x\n## PREFERENCES\n* Short emails\n## Other\n- y\nplain"), [.init(part: .preference, text: "Short emails")], "48: headings without case, and what is left out")
+        let planned = WFMemoryNote.plan(mia.memory, adding: [.init(part: .fact, text: "the office is in singapore"), .init(part: .fact, text: "Closed on Sunday"), .init(part: .instruction, text: "No jargon")], instructionMax: 1)
+        equal([planned.add.count, planned.there, planned.full], [1, 1, 1], "48: one new, one there already, one instruction that does not fit")
+        equal(WFMemoryNote.importSaid(added: 5, there: 2, full: 0), "Added 5 entries. 2 were there already.", "48: what an import says")
     }
 }

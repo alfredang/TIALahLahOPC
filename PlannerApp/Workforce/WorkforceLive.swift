@@ -181,7 +181,7 @@ enum WFTopic: String, CaseIterable {
     }
 
     /// Goes with a job's instructions when its reports show in CEO Update.
-    static let rule = "Begin the report with what in it is for the CEO: one line for each thing, the most important first, five lines at most. A line is `CEO:`, one word, a colon and one plain sentence of at most 18 words that says who or what it is and what the CEO has to do. The word is opportunity (a lead, an enquiry, a quote or a sale), risk (a deadline, a complaint, money, security or something that went wrong) or schedule (an important or clashing appointment). For example: `CEO: risk: The hall is not confirmed for Friday; call the venue today.` Give a line only to what is new in this report or has become urgent since the last one, and that the CEO can act on now. So no line for what is still open from before, for what is settled, or for what waits for somebody else; those stay in the full report. When nothing is left, write the one line `CEO: none`. After these lines comes the full report. The app shows the lines in CEO Update and takes them off the report."
+    static let rule = "Begin the report with what in it is for the CEO: one line for each thing, the most important first, five lines at most. A line is `CEO:`, one word, a colon and one plain sentence of at most 18 words that says who or what it is and what the CEO has to do. The word is opportunity (a chance to grow revenue that can still be won: a new client, a bigger or repeat order, a group or in-house class, a tender, a partnership, or a new product that buyers ask for), risk (a deadline, a complaint, money, security, a client or a sizeable sale that could be lost, or something serious that went wrong) or schedule (an important or clashing appointment). Routine work is not an opportunity: one person asking about a course, a registration, a payment, support, or the paperwork of a sale already agreed (sending or re-sending a quotation, invoice or document). It gets no line. Neither does a small thing that staff can settle, such as one learner who cannot register, upload a file or log in, or a change of laptop or room. Do not call it a risk to give it a line. For example: `CEO: risk: The hall is not confirmed for Friday; call the venue today.` Give a line only to what is new in this report or has become urgent since the last one, and that the CEO can act on now. So no line for what is still open from before, for what is settled, or for what waits for somebody else; those stay in the full report. When nothing is left, write the one line `CEO: none`. After these lines comes the full report. The app shows the lines in CEO Update and takes them off the report."
 
     /// The `CEO:` lines at the start of a report, and the report without them. Nil when there are none; empty for `CEO: none`.
     /// With the time of the run, its weekdays are put right.
@@ -225,7 +225,7 @@ enum WFTopic: String, CaseIterable {
     }
 }
 
-/// CEO Update on the phone (spec section 49). The agents run on the Mac, and its runs stay there; so the Mac keeps one page in
+/// CEO Update on the phone (spec section 61). The agents run on the Mac, and its runs stay there; so the Mac keeps one page in
 /// iCloud with what they told the CEO, and the phone reads the lines out of it.
 enum WFCEOPage {
     /// The page's name in iCloud. There is one, and it is written over.
@@ -421,7 +421,7 @@ enum WFTelling: String, CaseIterable {
     /// Goes with the job's instructions.
     var rule: String? {
         guard self == .act || self == .phone else { return nil }
-        return "The CEO wants to hear from this job only what matters to a CEO: a client, a sale, a quote, an order or a payment; a deadline or an officer's request; an important or clashing appointment; a decision, or a step only the CEO can take. Leave out routine status, work that went as planned, and problems that clear by themselves. This goes before what the instructions above say about reporting. When nothing of that kind is new, answer exactly [SILENT]."
+        return "The CEO wants to hear from this job only what matters to a CEO: a client, a sale, a quote, an order or a payment; a deadline or an officer's request; an important or clashing appointment; a decision, or a step only the CEO can take. Leave out routine status, work that went as planned, problems that clear by themselves, and small things that staff can settle, also when a client wrote them: one person asking about a course, one learner who cannot register, upload a file or log in, a change of laptop or room. This goes before what the instructions above say about reporting. When nothing of that kind is new, answer exactly [SILENT]."
     }
 }
 
@@ -1113,5 +1113,186 @@ extension WorkforceDoc {
     /// What an app says when a task is given to someone outside its project.
     static func outsideProject(_ project: WFProject) -> String {
         "This task belongs to the project \(project.name). Give it to one of the project's members."
+    }
+}
+
+// MARK: An agent's page in five groups (spec section 61)
+
+/// The five groups of an agent's editor, in order.
+enum WFAgentGroup: String, CaseIterable, Identifiable, Sendable {
+    case who, think, capabilities, channels, routines
+
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .who: "Who am I"
+        case .think: "How I think"
+        case .capabilities: "My capabilities"
+        case .channels: "My channels"
+        case .routines: "My routines"
+        }
+    }
+}
+
+/// One line of something only this device knows about an agent: a channel, a scheduled job, a subscription.
+struct WFFactLine: Identifiable, Hashable, Sendable {
+    var id: String
+    var title: String
+    var detail = ""
+    /// Shown at the end of the row, such as `Connected` or `Off`.
+    var state = ""
+    var isOn = false
+}
+
+/// What the device the app runs on adds to an agent's page. The Mac supplies it.
+@MainActor
+protocol WFLocalFacts: AnyObject {
+    /// Every chat service, with whether this agent can be reached on it.
+    func channels(of member: WFMember) -> [WFFactLine]
+    /// The scheduled jobs this agent does.
+    func jobs(of member: WFMember) -> [WFFactLine]
+    /// The subscriptions agents can run on, with whether each is signed in.
+    func subscriptions() async -> [WFFactLine]
+}
+
+/// Tokens by day and by agent, from the runs kept on this device.
+enum WFUsage {
+    static let days = 14, slices = 5
+    static let others = "Others"
+
+    struct Day: Hashable, Sendable { var day: Date; var tokens: Int }
+    struct Slice: Hashable, Sendable, Identifiable { var id: String; var name: String; var tokens: Int }
+
+    static func tokens(_ run: WFRun) -> Int { (run.tokensIn ?? 0) + (run.tokensOut ?? 0) }
+
+    /// The tokens of each of the last `days` days, today last. `member` nil counts every agent.
+    static func byDay(_ runs: [WFRun], member: String? = nil, now: Date = Date(), calendar: Calendar = .current) -> [Day] {
+        let today = calendar.startOfDay(for: now)
+        var sums: [Date: Int] = [:]
+        for run in runs where member == nil || run.memberId == member { sums[calendar.startOfDay(for: run.startedAt), default: 0] += tokens(run) }
+        return (0..<days).reversed().compactMap { back in
+            calendar.date(byAdding: .day, value: -back, to: today).map { Day(day: $0, tokens: sums[$0] ?? 0) }
+        }
+    }
+
+    /// The tokens of the last `days` days by agent, the largest first: the first five, and the rest as `Others`.
+    static func byAgent(_ runs: [WFRun], now: Date = Date(), calendar: Calendar = .current, name: (WFRun) -> String = { $0.memberName }) -> [Slice] {
+        guard let first = calendar.date(byAdding: .day, value: -(days - 1), to: calendar.startOfDay(for: now)) else { return [] }
+        var sums: [String: Int] = [:], names: [String: String] = [:]
+        for run in runs where run.startedAt >= first && tokens(run) > 0 {
+            sums[run.memberId, default: 0] += tokens(run)
+            names[run.memberId] = name(run)
+        }
+        let sorted = sums.sorted { $0.value != $1.value ? $0.value > $1.value : (names[$0.key] ?? "") < (names[$1.key] ?? "") }
+            .map { Slice(id: $0.key, name: names[$0.key] ?? "", tokens: $0.value) }
+        guard sorted.count > slices else { return sorted }
+        return Array(sorted.prefix(slices)) + [Slice(id: "", name: others, tokens: sorted.dropFirst(slices).reduce(0) { $0 + $1.tokens })]
+    }
+
+    /// `999`, `1.2k`, `15k`, `1.2M`.
+    static func short(_ tokens: Int) -> String {
+        func cut(_ value: Double, _ unit: String) -> String {
+            value < 10 ? String(format: "%.1f", (value * 10).rounded(.down) / 10) + unit : "\(Int(value))\(unit)"
+        }
+        if tokens < 1_000 { return "\(max(0, tokens))" }
+        return tokens < 1_000_000 ? cut(Double(tokens) / 1_000, "k") : cut(Double(tokens) / 1_000_000, "M")
+    }
+
+    /// The line under the charts.
+    static func total(_ days: [Day]) -> String {
+        let sum = days.reduce(0) { $0 + $1.tokens }
+        return sum == 0 ? "No tokens counted yet." : "\(short(sum)) tokens in \(WFUsage.days) days"
+    }
+}
+
+// MARK: The memory as a file (spec section 48)
+
+extension WFMemoryNote {
+    struct Entry: Equatable, Sendable {
+        var part: Part
+        var text: String
+        var why = ""
+    }
+
+    static let fileLimit = 200 * 1024
+
+    private static func oneLine(_ text: String) -> String {
+        text.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
+    }
+
+    /// The memory as text: a heading for each part, an entry on a line, oldest first. A part with nothing keeps its heading.
+    static func markdown(_ memory: [WFMemoryNote], name: String) -> String {
+        let who = name.trimmingCharacters(in: .whitespaces)
+        let blocks = Part.allCases.map { part -> String in
+            let lines = memory.filter { $0.part == part }.map { note -> String in
+                let why = oneLine(note.why)
+                return "- " + oneLine(note.text) + (why.isEmpty ? "" : " (Why: \(why))")
+            }
+            return (["## \(part.title)"] + lines).joined(separator: "\n")
+        }
+        return (["# Memory of \(who.isEmpty ? "the agent" : who)"] + blocks).joined(separator: "\n\n") + "\n"
+    }
+
+    /// The entries of such a file. A line under another heading, or one that is no list entry, is left out.
+    static func entries(in file: String) -> [Entry] {
+        var found: [Entry] = []
+        var part: Part?
+        for raw in file.components(separatedBy: .newlines) {
+            let line = raw.trimmingCharacters(in: .whitespaces)
+            if line.hasPrefix("#") {
+                let marks = line.prefix { $0 == "#" }
+                let rest = line.dropFirst(marks.count)
+                guard marks.count <= 6, rest.first?.isWhitespace == true else { continue }
+                var title = rest.trimmingCharacters(in: .whitespaces)
+                while title.hasSuffix("#") { title.removeLast() }
+                title = title.trimmingCharacters(in: .whitespaces).lowercased()
+                part = Part.allCases.first { $0.title.lowercased() == title }
+                continue
+            }
+            guard let part, line.hasPrefix("- ") || line.hasPrefix("* ") else { continue }
+            var text = line.dropFirst(2).trimmingCharacters(in: .whitespaces), why = ""
+            guard !text.isEmpty else { continue }
+            if text.hasSuffix(")"), let mark = text.range(of: " (Why: ", options: .backwards) {
+                let head = text[..<mark.lowerBound].trimmingCharacters(in: .whitespaces)
+                if !head.isEmpty {
+                    why = String(text[mark.upperBound...].dropLast()).trimmingCharacters(in: .whitespaces)
+                    text = head
+                }
+            }
+            found.append(Entry(part: part, text: text, why: why))
+        }
+        return found
+    }
+
+    /// What an import adds: the entries the memory has not, each once; how many it has; and how many instructions do not fit.
+    static func plan(_ memory: [WFMemoryNote], adding entries: [Entry], instructionMax: Int = WFMember.instructionLimit) -> (add: [Entry], there: Int, full: Int) {
+        var has = Set(memory.map { $0.text.trimmingCharacters(in: .whitespaces).lowercased() })
+        var room = instructionMax - memory.filter { $0.kind == .instruction }.count
+        var add: [Entry] = [], there = 0, full = 0
+        for entry in entries {
+            let key = entry.text.trimmingCharacters(in: .whitespaces).lowercased()
+            if key.isEmpty { continue }
+            if has.contains(key) { there += 1 } else if entry.part == .instruction, room <= 0 { full += 1 } else {
+                if entry.part == .instruction { room -= 1 }
+                has.insert(key)
+                add.append(entry)
+            }
+        }
+        return (add, there, full)
+    }
+
+    /// "Added 5 entries. 2 were there already."
+    static func importSaid(added: Int, there: Int, full: Int) -> String {
+        var said = [added == 0 ? "Nothing new was added." : "Added \(added == 1 ? "1 entry" : "\(added) entries")."]
+        if there > 0 { said.append(there == 1 ? "1 was there already." : "\(there) were there already.") }
+        if full > 0 { said.append("\(full == 1 ? "1 instruction did" : "\(full) instructions did") not fit: delete one first.") }
+        return said.joined(separator: " ")
+    }
+}
+
+extension WorkforceDoc {
+    /// The projects this member is a member of (spec section 34).
+    func projects(of member: WFMember) -> [WFProject] {
+        projects.filter { project in members(of: project).contains { $0.id == member.id } }
     }
 }

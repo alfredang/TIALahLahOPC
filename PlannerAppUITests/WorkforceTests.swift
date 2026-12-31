@@ -82,6 +82,10 @@ final class WorkforceTests: XCTestCase {
         let atlas = element(app, "workforce.member.Atlas")
         XCTAssertTrue(atlas.waitForExistence(timeout: 10))
         atlas.tap()
+        // The agent's memory is in the group How I think (spec section 61).
+        let think = element(app, "workforce.member.group.think")
+        XCTAssertTrue(think.waitForExistence(timeout: 5))
+        think.tap()
         let parts = element(app, "workforce.memory.part.instruction")
         for _ in 0..<12 where !(parts.exists && parts.isHittable) { app.swipeUp() }
         XCTAssertTrue(parts.isHittable, "the tabs of the memory")

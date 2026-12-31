@@ -458,6 +458,49 @@ struct WFKnowledge: Hashable, Sendable, Identifiable {
     }
 }
 
+/// How an agent words what it says (spec section 61).
+enum WFStyle: String, CaseIterable, Identifiable, Sendable {
+    case standard = "default", helpful, concise, technical, creative, teacher, kawaii, catgirl, shakespeare, surfer, noir, uwu, philosopher, hype
+
+    static let heading = "## How you talk"
+    static let limit = " This changes your wording only: the facts, the figures and what a task asks you to write stay exact."
+
+    var id: String { rawValue }
+    var title: String { rawValue.prefix(1).uppercased() + rawValue.dropFirst() }
+
+    /// The line the prompt gets. Empty for the default.
+    var line: String {
+        switch self {
+        case .standard: ""
+        case .helpful: "Be warm and helpful. Offer the next step when there is one."
+        case .concise: "Be brief. Give the answer first, and leave out what was not asked."
+        case .technical: "Be exact and technical. Use the proper terms, and give figures, names and steps."
+        case .creative: "Be imaginative. Offer fresh angles and vivid wording."
+        case .teacher: "Explain like a patient teacher: step by step, with a small example."
+        case .kawaii: "Talk in a cute, cheerful kawaii way, with a kaomoji now and then."
+        case .catgirl: "Talk like a playful catgirl, with a \"nya\" now and then."
+        case .shakespeare: "Talk in the manner of Shakespeare: thee, thou and a flourish."
+        case .surfer: "Talk like a laid-back surfer: easy, sunny and relaxed."
+        case .noir: "Talk like the narrator of a noir film: dry, short and moody."
+        case .uwu: "Tawk in uwu speak, soft and siwwy."
+        case .philosopher: "Talk like a philosopher: weigh the question, then answer it."
+        case .hype: "Talk with high energy and excitement, like a hype person."
+        }
+    }
+
+    /// The part of the prompt for a member's style, or nil when it has none.
+    static func prompt(_ id: String) -> String? {
+        guard let style = WFStyle(rawValue: id), style != .standard else { return nil }
+        return heading + "\n" + style.line + limit
+    }
+}
+
+/// The voices an agent can speak with (spec section 61).
+enum WFVoice {
+    static let all: [(id: String, title: String)] = [("gpt-live", "GPT-Live")]
+    static func title(_ id: String) -> String { id.isEmpty ? "No voice" : all.first { $0.id == id }?.title ?? id }
+}
+
 struct WFMember: Hashable, Sendable, Identifiable {
     static let builtinToolNames = ["planner", "board"]
     static let soulLimit = 8_000
@@ -477,6 +520,10 @@ struct WFMember: Hashable, Sendable, Identifiable {
     var knowledge: [WFKnowledge] = []
     /// The agent's soul.md: who it is, what it values, how it speaks. Left out of the file when empty.
     var soul = ""
+    /// How it words what it says (spec section 61): a `WFStyle` id. Empty is the default, and is left out of the file.
+    var style = ""
+    /// The voice it speaks with (spec section 61): `gpt-live`, or empty for none.
+    var voice = ""
     /// The chosen face (spec section 21): `robot-1`…`robot-12`, `person-1`…`person-8` or `photo`. Empty: none chosen.
     var avatar = ""
     /// The person's own picture, a small JPEG as a data URL. Never part of a prompt or a log.
@@ -518,6 +565,9 @@ struct WFMember: Hashable, Sendable, Identifiable {
         enabled = reader.bool("enabled", true)
         systemPrompt = reader.string("systemPrompt")
         soul = reader.string("soul")
+        style = reader.string("style")
+        if style == WFStyle.standard.rawValue { style = "" }
+        voice = reader.string("voice")
         avatar = reader.string("avatar")
         photo = reader.string("photo")
         memory = reader.array("memory").map(WFMemoryNote.init(json:))
@@ -549,6 +599,8 @@ struct WFMember: Hashable, Sendable, Identifiable {
         object["enabled"] = .bool(enabled)
         object["systemPrompt"] = .string(systemPrompt)
         if !soul.isEmpty { object["soul"] = .string(soul) }
+        if !style.isEmpty, style != WFStyle.standard.rawValue { object["style"] = .string(style) }
+        if !voice.isEmpty { object["voice"] = .string(voice) }
         if !avatar.isEmpty { object["avatar"] = .string(avatar) }
         if !photo.isEmpty { object["photo"] = .string(photo) }
         if !memory.isEmpty { object["memory"] = .array(memory.map(\.json)) }

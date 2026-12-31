@@ -308,6 +308,7 @@ final class WFClaudeCodeRunner: WFExternalRunner {
             }
             throw WFRunError.message("Claude Code did not answer (exit \(output.code)).\(detail.isEmpty ? "" : " \(detail.suffix(300))")")
         }
+        WorkforceEngine.usage?.add(claude: json["usage"])
         let text = json["result"].stringValue ?? ""
         if json["is_error"].boolValue == true {
             throw WFRunError.message(text.isEmpty ? "Claude Code reported an error." : "Claude Code: \(text.prefix(500))")
@@ -400,6 +401,13 @@ final class WFCodexRunner: WFExternalRunner {
         }
     }
 
+    /// The tokens of a turn that ended, from one line of `codex exec --json`.
+    static func usage(_ line: String) -> JSONValue? {
+        guard line.contains("turn.completed"), let event = try? JSONValue.parse(Data(line.utf8)), event["type"].stringValue == "turn.completed",
+              event["usage"].objectValue != nil else { return nil }
+        return event["usage"]
+    }
+
     /// The last thing the agent said, or why the run failed, from `codex exec --json`.
     static func answer(_ output: String) -> (text: String?, error: String?) {
         var text: String?, error: String?
@@ -440,8 +448,10 @@ final class WFCodexRunner: WFExternalRunner {
         let prompt = system + "\n\nYour team tools are the ones on the MCP server named \"team\" (for example board_list)."
         let arguments = WFCodexRunner.arguments(system: prompt, model: member.model.provider == "openai" ? member.model.model : "",
                                                 servers: servers, fullAccess: WFCommandLine.fullAccess(store))
+        let counted = WorkforceEngine.usage
         let output = try await WFCommandLine.run("codex", arguments: arguments, input: input, environment: environment, folder: MacJobs.access?.folder) { line in
             if let step = WFCodexRunner.step(line) { onStep(step.title, step.detail) }
+            if let usage = WFCodexRunner.usage(line) { counted?.add(openAI: usage) }
         }
         let answer = WFCodexRunner.answer(String(decoding: output.stdout, as: UTF8.self))
         if let error = answer.error { throw WFRunError.message("Codex: \(error.prefix(500))") }
@@ -538,6 +548,7 @@ final class WorkforceMacSupport {
         let workforce = Workforce.shared
         workforce.engine.externalRunners = [.claudeCode: WFClaudeCodeRunner(store: workforce.store), .codex: WFCodexRunner(store: workforce.store)]
         workforce.engine.localConnectors = MacConnectors.shared
+        workforce.localFacts = MacAgentFacts.shared
         MacConnectors.shared.start()
         AgentChannels.shared.start()
         let tell = Workforce.shared.engine.onFinished
@@ -846,6 +857,7 @@ extension WorkforceMacSupport {
                 (part.status, part.output, part.endedAt) = (.succeeded, "Three places, with prices.", Date().addingTimeInterval(-700))
                 done.steps = [WFRunStep(kind: .handoff, title: "Asked \(agents[2].name)")]
                 (done.status, done.output, done.endedAt) = (.succeeded, "The plan, in five steps.", Date().addingTimeInterval(-640))
+                (done.tokensIn, done.tokensOut, part.tokensIn, part.tokensOut) = (12_400, 1_850, 8_200, 640)
                 var failed = run(agents[1], "Compare our prices with two other coffee chains", 500)
                 (failed.status, failed.error, failed.endedAt) = (.failed, "The search tool did not answer.", Date().addingTimeInterval(-470))
                 var going = run(agents[0], "Write this week's update for the team", 95)

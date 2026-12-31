@@ -377,6 +377,12 @@ struct WFMemberEditor: View {
     @State private var memoryPart = WFMemoryNote.Part.instruction
     @State private var clearingMemory = false
     @State private var soulNote = ""
+    @State private var promptNote = ""
+    @State private var memoryNote = ""
+    /// The open group. `-debugAgentGroup think` opens another one for a picture.
+    @State private var addingTool: WFConnector?
+    @State private var addedTool: String?
+    @State private var group = UserDefaults.standard.string(forKey: "debugAgentGroup").flatMap(WFAgentGroup.init) ?? .who
     @State private var knowledgeNote = ""
     /// The memory as it was when this editor opened, so a save keeps what an agent added since.
     @State private var openedMemory: [WFMemoryNote]?
@@ -387,20 +393,36 @@ struct WFMemberEditor: View {
 
     var body: some View {
         NavigationStack {
+            VStack(spacing: 0) {
+            if member.isAgent { WFAgentGroupTabs(group: $group).padding(.horizontal, 20).padding(.vertical, 10) }
             Form {
                 Group {
-                    identity
                     if member.isAgent {
-                        soul
-                        instructions
-                        model
-                        tools
-                        skills
-                        knowledge
-                        memory
-                        schedules
-                        webhooks
+                        switch group {
+                        case .who:
+                            identity
+                            soul
+                            instructions
+                            manner
+                        case .think:
+                            model
+                            memory
+                            WFSharedMemorySections(member: member)
+                            knowledge
+                            WFUsageSection(member: member)
+                            WFProvidersSection()
+                        case .capabilities:
+                            tools
+                            skills
+                        case .channels:
+                            channels
+                            webhooks
+                        case .routines:
+                            schedules
+                            jobs
+                        }
                     } else {
+                        identity
                         Section("Contact") {
                             TextField("Email or phone", text: $member.contact).wfPlainInput()
                         }
@@ -412,8 +434,11 @@ struct WFMemberEditor: View {
                 .listRowBackground(Theme.card)
             }
             .scrollContentBackground(.hidden)
-            .background(Theme.bg)
             .formStyle(.grouped)
+            // Another group starts at its top, not where the last one was scrolled to.
+            .id(group)
+            }
+            .background(Theme.bg)
             .navigationTitle(isNew ? (member.isAgent ? "New agent" : "New person") : member.displayName)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
@@ -445,8 +470,58 @@ struct WFMemberEditor: View {
             }
             .sheet(isPresented: $asking) { WFAskView(member: member) }
         }
-        .wfSheetSize(width: 560, height: 680)
+        .wfSheetSize(width: 620, height: 720)
         .onAppear { if openedMemory == nil { openedMemory = member.memory } }
+    }
+
+    /// How the agent words what it says, and the voice it speaks with (spec section 61).
+    private var manner: some View {
+        Section {
+            Picker("Conversational style", selection: $member.style) {
+                if !member.style.isEmpty, WFStyle(rawValue: member.style) == nil { Text(member.style).tag(member.style) }
+                ForEach(WFStyle.allCases) { Text($0.title).tag($0 == .standard ? "" : $0.rawValue) }
+            }
+            .accessibilityIdentifier("workforce.member.style")
+            if let line = WFStyle(rawValue: member.style)?.line, !line.isEmpty {
+                Text(line).font(.ll(.footnote)).foregroundStyle(Theme.secondaryText)
+            }
+            Picker("Voice", selection: $member.voice) {
+                Text(WFVoice.title("")).tag("")
+                if !member.voice.isEmpty, !WFVoice.all.contains(where: { $0.id == member.voice }) { Text(member.voice).tag(member.voice) }
+                ForEach(WFVoice.all, id: \.id) { Text($0.title).tag($0.id) }
+            }
+            .accessibilityIdentifier("workforce.member.voice")
+        } header: { Text("Conversational style and voice") } footer: {
+            Text("The style changes the agent's wording only, never the facts. The voice is saved with the agent; it does not change a task.")
+        }
+    }
+
+    /// The chat services this agent can be reached on (spec section 61).
+    private var channels: some View {
+        Section {
+            if let facts = workforce.localFacts {
+                ForEach(facts.channels(of: member)) { WFFactLineRow(line: $0) }
+            } else {
+                Text("Channels are set up on the Mac. This device has none.").foregroundStyle(Theme.secondaryText)
+            }
+        } header: { Text("Channels") } footer: {
+            if workforce.localFacts != nil { Text("Set them up in Plugins ▸ Channels.") }
+        }
+        .accessibilityIdentifier("workforce.member.channels")
+    }
+
+    /// The scheduled jobs this agent does (spec section 61).
+    @ViewBuilder private var jobs: some View {
+        if let facts = workforce.localFacts {
+            let lines = facts.jobs(of: member)
+            Section {
+                if lines.isEmpty { Text("No scheduled job is done by this agent.").foregroundStyle(Theme.secondaryText) }
+                ForEach(lines) { WFFactLineRow(line: $0) }
+            } header: { Text("Scheduled jobs") } footer: {
+                Text("Change them in Schedules ▸ Scheduled jobs.")
+            }
+            .accessibilityIdentifier("workforce.member.jobs")
+        }
     }
 
     private var identity: some View {
@@ -535,7 +610,10 @@ struct WFMemberEditor: View {
 
     private var soul: some View {
         Section {
-            TextField("Who this agent is: its character, values and voice.", text: $member.soul, axis: .vertical)
+            TextField("Soul", text: $member.soul, prompt: Text("Who this agent is: its character, values and voice."), axis: .vertical)
+                .labelsHidden()
+                .multilineTextAlignment(.leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
                 .lineLimit(3...14)
                 .accessibilityIdentifier("workforce.member.soul")
             #if os(macOS)
@@ -546,36 +624,54 @@ struct WFMemberEditor: View {
                 if !soulNote.isEmpty { Text(soulNote).font(.ll(.caption)).foregroundStyle(Theme.secondaryText) }
             }
             #endif
-        } header: { Text("Soul") } footer: {
+        } header: { Text("Persona") } footer: {
             Text("Who this agent is: its character, values and voice. Kept as its soul.md.")
         }
     }
 
     #if os(macOS)
-    private func importSoul() {
+    /// A text file of up to 64 KB the owner picked: its text, or why it was not read. Nil when nothing was picked.
+    private func importText(limit: Int = 64 * 1024, limitSaid: String = "That file is over 64 KB.") -> (text: String?, note: String)? {
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [.plainText, UTType(filenameExtension: "md") ?? .plainText]
         panel.allowsMultipleSelection = false
-        guard panel.runModal() == .OK, let url = panel.url else { return }
+        guard panel.runModal() == .OK, let url = panel.url else { return nil }
         let size = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
-        guard size <= 64 * 1024 else { soulNote = "That file is over 64 KB."; return }
-        guard let text = try? String(contentsOf: url, encoding: .utf8) else { soulNote = "That file could not be read as text."; return }
-        member.soul = String(text.prefix(WFMember.soulLimit))
-        soulNote = "Imported \(url.lastPathComponent)."
+        guard size <= limit else { return (nil, limitSaid) }
+        guard let text = try? String(contentsOf: url, encoding: .utf8) else { return (nil, "That file could not be read as text.") }
+        return (text, "Imported \(url.lastPathComponent).")
     }
 
-    private func exportSoul() {
+    /// Saves `<name>-<kind>.md` where the owner chooses, and says what happened.
+    private func exportText(_ text: String, named kind: String) -> String {
         let panel = NSSavePanel()
-        let name = member.displayName.replacingOccurrences(of: "/", with: "-")
-        panel.nameFieldStringValue = "\(name)-soul.md"
-        guard panel.runModal() == .OK, let url = panel.url else { return }
+        panel.nameFieldStringValue = "\(member.displayName.replacingOccurrences(of: "/", with: "-"))-\(kind).md"
+        guard panel.runModal() == .OK, let url = panel.url else { return "" }
         do {
-            try member.soul.write(to: url, atomically: true, encoding: .utf8)
-            soulNote = "Saved \(url.lastPathComponent)."
+            try text.write(to: url, atomically: true, encoding: .utf8)
+            return "Saved \(url.lastPathComponent)."
         } catch {
-            soulNote = "Could not save the file."
+            return "Could not save the file."
         }
     }
+
+    /// Adds what a memory.md holds that the memory has not (spec section 48). Each entry is the CEO's own.
+    private func importMemory() {
+        guard let read = importText(limit: WFMemoryNote.fileLimit, limitSaid: "That file is over 200 KB.") else { return }
+        guard let text = read.text else { memoryNote = read.note; return }
+        let plan = WFMemoryNote.plan(member.memory, adding: WFMemoryNote.entries(in: text))
+        var added = 0
+        for entry in plan.add where member.remember(entry.text, kind: entry.part.kind, why: entry.why, section: entry.part.section) { added += 1 }
+        memoryNote = WFMemoryNote.importSaid(added: added, there: plan.there, full: plan.full + plan.add.count - added)
+    }
+
+    private func importSoul() {
+        guard let read = importText() else { return }
+        if let text = read.text { member.soul = String(text.prefix(WFMember.soulLimit)) }
+        soulNote = read.note
+    }
+
+    private func exportSoul() { soulNote = exportText(member.soul, named: "soul") }
     #endif
 
     private var memory: some View {
@@ -616,7 +712,17 @@ struct WFMemberEditor: View {
                     } message: { Text("The notes are removed when you save. This cannot be undone.") }
             }
             if member.isAgent { Toggle("Learns from its work", isOn: $member.learns).accessibilityIdentifier("workforce.member.learns") }
-        } header: { Text("Memory") } footer: {
+            #if os(macOS)
+            HStack {
+                Button("Export memory.md…") {
+                    memoryNote = exportText(WFMemoryNote.markdown(member.memory, name: member.displayName), named: "memory")
+                }
+                .disabled(member.memory.isEmpty)
+                Button("Import memory.md…") { importMemory() }
+                if !memoryNote.isEmpty { Text(memoryNote).font(.ll(.caption)).foregroundStyle(Theme.secondaryText) }
+            }
+            #endif
+        } header: { Text("Agent memory") } footer: {
             Text("Read at the start of every task. Instructions are what you told this agent to do from now on: here, or in a message such as “From now on, …”. They are never dropped. Facts, preferences and commitments are notes: up to \(WFMember.memoryLimit) entries in all, the oldest notes go first. It also keeps a searchable diary of its tasks on this device.")
         }
     }
@@ -625,13 +731,32 @@ struct WFMemberEditor: View {
         let own = member.systemPrompt.trimmingCharacters(in: .whitespacesAndNewlines)
         let mirrored = member.mirroredPrompt
         return Section {
-            TextField(mirrored.isEmpty ? "What this agent does, how it should work and what it must not do." : "Type here to use your own instructions instead of the ones below.",
-                      text: $member.systemPrompt, axis: .vertical)
+            TextField("Instructions", text: $member.systemPrompt,
+                      prompt: Text(mirrored.isEmpty ? "What this agent does, how it should work and what it must not do." : "Type here to use your own instructions instead of the ones below."),
+                      axis: .vertical)
+                .labelsHidden()
+                .multilineTextAlignment(.leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
                 .lineLimit(mirrored.isEmpty || !own.isEmpty ? 5...18 : 1...18)
                 .accessibilityIdentifier("workforce.member.prompt")
+            #if os(macOS)
+            HStack {
+                Button("Import instruction.md…") {
+                    if let read = importText() {
+                        if let text = read.text { member.systemPrompt = text }
+                        promptNote = read.note
+                    }
+                }
+                Button("Export instruction.md…") { promptNote = exportText(own.isEmpty ? mirrored : own, named: "instruction") }
+                    .disabled(own.isEmpty && mirrored.isEmpty)
+                if !promptNote.isEmpty { Text(promptNote).font(.ll(.caption)).foregroundStyle(Theme.secondaryText) }
+            }
+            #endif
             if own.isEmpty, !mirrored.isEmpty {
                 Text(mirrored)
                     .font(.ll(.footnote))
+                    .multilineTextAlignment(.leading)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                     .lineLimit(showsFullPrompt ? nil : 14)
                     .textSelection(.enabled)
                     .accessibilityIdentifier("workforce.member.linkedPrompt")
@@ -639,7 +764,7 @@ struct WFMemberEditor: View {
                     .font(.ll(.footnote))
                     .accessibilityIdentifier("workforce.member.linkedPrompt.more")
             }
-        } header: { Text("Instructions (system prompt)") } footer: {
+        } header: { Text("System prompt") } footer: {
             if let linked = member.claudeAgent {
                 Text(own.isEmpty
                      ? "These are the instructions in the Claude Code agent file \(linked).md on your Mac. Edit them there, or type above to replace them in this app."
@@ -756,9 +881,36 @@ struct WFMemberEditor: View {
                         .accessibilityIdentifier("workforce.member.claudeConnectors")
                 }
             }
-        } header: { Text("Tools") } footer: {
-            Text(doc.connectors.isEmpty ? "Add MCP connectors in \(WFPlaces.connectors) to plug in more tools." : "Connectors are managed in \(WFPlaces.connectors).")
+            addTool
+        } header: { Text("Connected tools") } footer: {
+            Text("Add tool… connects a service and switches it on for this agent. The other ways to connect are in \(WFPlaces.connectors).")
         }
+        // A connector that was saved in the dialog is switched on for this agent (spec section 61).
+        .sheet(item: $addingTool, onDismiss: {
+            if let id = addedTool, doc.connectors.contains(where: { $0.id == id }), !member.connectorIds.contains(id) { member.connectorIds.append(id) }
+            addedTool = nil
+        }) { WFConnectorEditor(connector: $0) }
+    }
+
+    /// The menu Add tool…: what a dialog can connect, by group, then the owner's own.
+    private var addTool: some View {
+        Menu {
+            ForEach(WFCatalog.addable(connected: doc.connectors.map(\.url)), id: \.group) { part in
+                Section(part.group.title) {
+                    ForEach(part.cards) { card in Button(card.name) { add(tool: card.name, card.url) } }
+                }
+            }
+            Divider()
+            Button("Your own…") { add(tool: "", "") }
+        } label: { Label("Add tool…", systemImage: "plus") }
+        .accessibilityIdentifier("workforce.member.addTool")
+    }
+
+    private func add(tool name: String, _ url: String) {
+        var connector = WFConnector()
+        (connector.name, connector.url) = (name, url)
+        addedTool = connector.id
+        addingTool = connector
     }
 
     private func builtin(_ name: String) -> Binding<Bool> {
