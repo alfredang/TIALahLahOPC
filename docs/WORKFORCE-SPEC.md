@@ -4363,8 +4363,8 @@ prompt as a task. For the desktop apps (LahLah OPC and TIA LahLah OPC). The phon
 and shows no page for them yet.
 
 ### The sidebar
-The part **CEO** has the row **Prompt Library** directly after CEO Calendar and before CEO Notes. The rows of CEO, in
-order: CEO Update, CEO Goals, CEO Appointments, CEO Calendar, Prompt Library, CEO Notes. Its icon is Lucide `library`.
+The part **CEO** has the row **Prompt Library** last, directly after CEO Notes. The rows of CEO, in
+order: CEO Update, CEO Goals, CEO Appointments, CEO Calendar, CEO Notes, Prompt Library. Its icon is Lucide `library`.
 The row has no count.
 
 ### In the team file

@@ -569,9 +569,9 @@ struct MacRootView: View {
                 // The CEO's own diary (spec section 72): what to follow today and after, and the calendar.
                 categoryRow(.appointments, count: followTodayCount)
                 categoryRow(.calendar, count: upcomingAppointmentCount)
-                // The CEO's prompt templates (spec section 75), after the calendar and before the notes.
-                categoryRow(.prompts)
                 categoryRow(.ideas, count: Workforce.shared.store.doc.ceoNotes.count)
+                // The CEO's prompt templates (spec section 75), last, after the notes.
+                categoryRow(.prompts)
             }
             // Who does it: the org chart → teams → people → agents.
             category("Workforce") {
