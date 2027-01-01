@@ -100,9 +100,9 @@ The iPhone and iPad apps share one private iCloud database. A team moves between
 
 ## AI Workforce
 
-- 🧭 **Six bottom tabs (iPhone and iPad, from 4.3)** — **Company** (Company Profile, CEO Update, CEO Notes),
+- 🧭 **Six bottom tabs (iPhone and iPad, from 4.3)** — **Company** (Company Profile, CEO Update, CEO Calendar, CEO Notes),
   **Workforce** (All, Humans, Agents, Teams, Org chart; the chart turns an iPhone on its side), **Project** (Projects, Tasks, Work), **Routines**
-  (Scheduled Jobs, Calendar), **Workflows** (every scheduled workflow with its steps, and Executions) and **Settings**. Archive, Feedback and About are in the ⋯ menu.
+  (Scheduled Jobs), **Workflows** (every scheduled workflow with its steps, and Executions) and **Settings**. Archive, Feedback and About are in the ⋯ menu.
 - 🏠 **CEO Update (iPhone and iPad)** — the app opens here: three numbers (AI agents, projects, pending tasks), what your
   agents reported after their work, **Key reminders** (overdue items,
   today's appointments, critical and high-priority to-dos and the next seven days, worked out on your device)
@@ -154,10 +154,11 @@ The iPhone and iPad apps share one private iCloud database. A team moves between
   A project is a list under **Projects**, so the Mac shows the same ones in its Projects section.
 - 🗓️ **One Tasks page, three tabs** — **Tasks** (All Tasks · Pinned Tasks), **Appointments**
   (Today · Upcoming) and **Updates** sit as top tabs on a single page, so a list never mixes the
-  two kinds. The month calendar is the **Schedule** tab.
+  two kinds. The month calendar is **CEO Calendar**, in the Company tab.
 - ⏭️ **Upcoming, by date** — everything with a date, broken down into **Today**, **Tomorrow**
-  and each day after, with anything overdue gathered on top. On the Mac, **Appointments**
-  groups by day the same way.
+  and each day after, with anything overdue gathered on top. On the Mac, **CEO Appointments** has the tabs **Today** and
+  **Upcoming**, each with its count, and lists what **CEO Calendar** shows on those days: the appointments by time, then
+  the CEO's own tasks that have a date.
 - 📅 **Month calendar** — each day's appointments are written right into the grid (with times
   on iPad and Mac), the selected day's agenda sits underneath, and a **List** view shows every
   appointment grouped by day, opened at today. Swipe (iPhone) or use the arrows to change
@@ -322,6 +323,8 @@ The iPhone and iPad apps share one private iCloud database. A team moves between
   and **Routines**.
 - 🧭 **The Mac's sidebar** — Company ends with **AI Providers** and **Company Setting**; **Archive** is in Work, after
   Tasks; **Routines** holds **Scheduled Jobs**, where a job is made and timed; Workflows holds **Agentic Workflows**.
+  The CEO part is **CEO Update**, **CEO Goals**, **CEO Appointments** (tabs Today and Upcoming), **CEO Calendar** and
+  **CEO Notes**, in this order.
 - 🔌 **Connectors in groups (Mac)** — Ready to connect is sorted into Google, Microsoft, Communication, Productivity,
   Documents and files, Design, Payments, Research and web, Developer and data. LahLah Voice, LahLah Drama and LahLah Video
   are cards that download the app.

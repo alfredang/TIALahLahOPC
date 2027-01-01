@@ -114,7 +114,7 @@ struct CalendarView: View {
                 }
             }
             .background(Theme.bg)
-            .navigationTitle("Schedule")
+            .navigationTitle("CEO Calendar")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {

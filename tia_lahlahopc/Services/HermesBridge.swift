@@ -860,7 +860,7 @@ enum HermesBridge {
     reach the wrong copy of the app and is silently dropped when sent in bursts. Dates are LOCAL time, 24-hour,
     format `yyyy-MM-dd HH:mm` (or just `yyyy-MM-dd` for an all-day item). Anything with a
     specific time or place — meetings, calls, trainings, events, invitations — is
-    `kind=appointment`; it then shows in the Appointments view and the Calendar.
+    `kind=appointment`; it then shows on CEO Appointments and CEO Calendar.
 
     **Content is a page, not a to-do.** A client overview, a project brief, a research write-up —
     any HTML report that is something to *read* rather than something to *do* — is

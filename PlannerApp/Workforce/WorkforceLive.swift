@@ -1265,3 +1265,77 @@ extension WorkforceDoc {
         projects.filter { project in members(of: project).contains { $0.id == member.id } }
     }
 }
+
+// MARK: The CEO's diary: CEO Appointments and CEO Calendar (spec section 72)
+
+/// One thing with a date, as CEO Calendar and CEO Appointments read it.
+struct WFCEODiaryEntry: Equatable {
+    var id: String
+    var title = ""
+    /// A task, or else an appointment.
+    var isTask = false
+    var date: Date?
+    var isDone = false
+    var isArchived = false
+    /// Nobody has it, or the CEO has it. Read for a task only.
+    var isMine = true
+    /// The planner list it is in.
+    var list: String?
+}
+
+/// What a day holds. CEO Calendar draws it in the day's cell and CEO Appointments lists it, so the two never disagree.
+enum WFCEODiary {
+    /// The tabs of CEO Appointments.
+    enum Tab: String, CaseIterable {
+        case today, upcoming
+        var title: String { self == .today ? "Today" : "Upcoming" }
+        /// What the tab says when it lists nothing.
+        var empty: String { self == .today ? "Nothing to follow today." : "Nothing after today yet." }
+    }
+
+    struct Day: Equatable {
+        /// The start of the day.
+        var day: Date
+        /// Appointments by time, then tasks by time.
+        var ids: [String]
+    }
+
+    /// Whether the calendar shows it. `lists` is the list the calendar is narrowed to with the lists inside it, or nil for all.
+    static func shows(_ entry: WFCEODiaryEntry, showCompleted: Bool = true, lists: Set<String>? = nil) -> Bool {
+        guard entry.date != nil else { return false }
+        if let lists { guard let list = entry.list, lists.contains(list) else { return false } }
+        // A task: the CEO's own, and still open. One that is ticked is in the Archive.
+        if entry.isTask { return entry.isMine && !entry.isDone && !entry.isArchived }
+        // An appointment: everyone's. One that is archived shows only when it was done, and the switch is on.
+        return !entry.isArchived || (showCompleted && entry.isDone)
+    }
+
+    /// Every day that holds something, the earliest first.
+    static func days(_ entries: [WFCEODiaryEntry], showCompleted: Bool = true, lists: Set<String>? = nil, calendar: Calendar = .current) -> [Day] {
+        let shown = entries.filter { shows($0, showCompleted: showCompleted, lists: lists) }
+        let grouped = Dictionary(grouping: shown) { calendar.startOfDay(for: $0.date ?? .distantPast) }
+        return grouped.keys.sorted().map { day in
+            let inOrder = (grouped[day] ?? []).sorted { a, b in
+                if a.isTask != b.isTask { return !a.isTask }
+                if a.date != b.date { return (a.date ?? .distantPast) < (b.date ?? .distantPast) }
+                return a.title != b.title ? a.title < b.title : a.id < b.id
+            }
+            return Day(day: day, ids: inOrder.map(\.id))
+        }
+    }
+
+    /// The Today tab: what the day of `now` holds.
+    static func today(_ days: [Day], now: Date = Date(), calendar: Calendar = .current) -> [String] {
+        let start = calendar.startOfDay(for: now)
+        return days.first { $0.day == start }?.ids ?? []
+    }
+
+    /// The Upcoming tab: the days after the day of `now`, the soonest first.
+    static func upcoming(_ days: [Day], now: Date = Date(), calendar: Calendar = .current) -> [Day] {
+        let start = calendar.startOfDay(for: now)
+        return days.filter { $0.day > start }
+    }
+
+    /// The name of a tab with its count: "Today 3", and "Today" alone when it lists nothing.
+    static func label(_ tab: Tab, count: Int) -> String { count == 0 ? tab.title : "\(tab.title) \(count)" }
+}

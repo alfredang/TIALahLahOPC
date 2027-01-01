@@ -14,6 +14,8 @@ struct MacPlannerPane: View {
     var pinnedOnly: Binding<Bool>? = nil
     /// On the Tasks page: a click on a task opens its own page (spec section 33).
     var onOpenTask: ((UUID) -> Void)? = nil
+    /// On CEO Appointments: the open tab, Today or Upcoming (spec section 72).
+    var diaryTab: Binding<WFCEODiary.Tab>? = nil
 
     @Environment(\.modelContext) private var context
     /// The task whose executions show under its row.
@@ -320,7 +322,11 @@ struct MacPlannerPane: View {
         }
     }
 
+    /// CEO Appointments, which lists what CEO Calendar shows (a search still looks everywhere).
+    private var diary: Binding<WFCEODiary.Tab>? { selection == .category(.appointments) && !isSearching ? diaryTab : nil }
+
     private var subtitle: String {
+        if diary != nil { return "What the CEO has to follow: appointments and tasks, as on CEO Calendar" }
         let n = items.count
         let noun = (researchedCaptureKind != nil && !isSearching ? "page" : "item") + (n == 1 ? "" : "s")
         return isSearching ? "\(n) \(noun) matching “\(searchText)”" : "\(n) \(noun)"
@@ -409,6 +415,9 @@ struct MacPlannerPane: View {
             } else if isProjectBoard && !isSearching && !projectShowsItems, let list = currentList {
                 ProjectBoardView(list: list, items: items, onOpenItem: { ItemPageViewer.open($0) })
                     .id(list.id)
+                    .frame(maxHeight: .infinity)
+            } else if let diary {
+                MacDiaryList(tab: diary) { row($0) }
                     .frame(maxHeight: .infinity)
             } else if items.isEmpty {
                 emptyState

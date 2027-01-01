@@ -1,7 +1,8 @@
 import SwiftUI
 import SwiftData
 
-/// Desktop calendar of every appointment. Two modes:
+/// CEO Calendar: every appointment, and the CEO's own open tasks that have a date (spec section 72). What a day
+/// holds comes from `MacDiary`, which CEO Appointments reads too, so the two pages never disagree. Two modes:
 ///  * **Month** — a month grid with each day's appointments written into its cell (click a
 ///    day for its agenda below, double-click to add one, click an appointment to edit it);
 ///  * **List** — every appointment in date order, grouped by day, opened at today.
@@ -9,15 +10,16 @@ import SwiftData
 /// which only show the owner's own queue. Completed appointments can be shown dimmed.
 struct MacCalendarPane: View {
     @Query(
-        filter: #Predicate<PlannerItem> { $0.kindRaw == "appointment" },
+        filter: #Predicate<PlannerItem> { ($0.kindRaw == "appointment" || $0.kindRaw == "task") && $0.date != nil },
         sort: \PlannerItem.date
     )
-    private var allAppointments: [PlannerItem]
+    private var allDated: [PlannerItem]
+    @AppStorage("ownerName") private var ownerName = "Alfred"
 
     @Environment(\.modelContext) private var context
     @Query(sort: \PlannerList.createdAt) private var allLists: [PlannerList]
     /// The one list whose appointments are shown, by id. Empty shows all.
-    @AppStorage("calendar.list") private var listID = ""
+    @AppStorage(MacDiary.listKey) private var listID = ""
     @State private var naming: ListName?
     @State private var deletingList: PlannerList?
 
@@ -25,7 +27,7 @@ struct MacCalendarPane: View {
     private struct ListName: Identifiable { let id = UUID(); var list: PlannerList?; var text = "" }
 
     @AppStorage("calendar.mode") private var modeRaw = Mode.month.rawValue
-    @AppStorage("calendar.showCompleted") private var showCompleted = true
+    @AppStorage(MacDiary.completedKey) private var showCompleted = true
     @AppStorage(WeekStart.storageKey) private var weekStartRaw = WeekStart.defaultValue.rawValue
 
     @State private var month = Calendar.current.startOfMonth(for: Date())
@@ -49,25 +51,14 @@ struct MacCalendarPane: View {
     private var mode: Mode { Mode(rawValue: modeRaw) ?? .month }
     private var cal: Calendar { (WeekStart(rawValue: weekStartRaw) ?? .defaultValue).calendar }
 
-    /// Dated appointments to show. Archived ones only when they were completed (and the
-    /// toggle is on) — archived-but-not-done means removed (e.g. a duplicate), so never.
-    private var appointments: [PlannerItem] {
-        let shown = shownList?.subtreeIDs
-        return allAppointments.filter { item in
-            guard item.date != nil else { return false }
-            if let shown { guard let list = item.list, shown.contains(list.id) else { return false } }
-            return !item.isArchived || (showCompleted && item.isDone)
-        }
-    }
-
-    /// Appointments keyed by the start of their day, each day in time order.
+    /// What each day holds: the appointments by time, then the CEO's open tasks (spec section 72).
     private var byDay: [Date: [PlannerItem]] {
-        Dictionary(grouping: appointments) { cal.startOfDay(for: $0.date ?? .distantPast) }
+        Dictionary(uniqueKeysWithValues: MacDiary.days(allDated, ownerName: ownerName, showCompleted: showCompleted, list: shownList, calendar: cal).map { ($0.day, $0.items) })
     }
 
-    private var upcomingCount: Int {
+    private func upcomingCount(_ days: [Date: [PlannerItem]]) -> Int {
         let start = cal.startOfDay(for: Date())
-        return appointments.filter { !$0.isArchived && ($0.date ?? .distantPast) >= start }.count
+        return days.filter { $0.key >= start }.values.joined().filter { $0.isAppointment && !$0.isArchived }.count
     }
 
     var body: some View {
@@ -87,12 +78,12 @@ struct MacCalendarPane: View {
                 agendaList(days)
             }
         }
-        .llPage("Calendar", subtitle: "\(upcomingCount) upcoming appointment\(upcomingCount == 1 ? "" : "s")")
+        .llPage(SidebarItem.calendar.title, subtitle: { let n = upcomingCount(days); return "\(n) upcoming appointment\(n == 1 ? "" : "s")" }())
         .sheet(item: $editingItem) { AddItemView(item: $0) }
         .sheet(item: $newAppointment) { new in
             AddItemView(prefill: ParsedEntry(title: "", kind: .appointment, date: new.date))
         }
-        .confirmationDialog("Delete this appointment?", isPresented: Binding(
+        .confirmationDialog(deletingItem?.kind == .task ? "Delete this task?" : "Delete this appointment?", isPresented: Binding(
             get: { deletingItem != nil },
             set: { if !$0 { deletingItem = nil } }
         ), presenting: deletingItem) { item in
@@ -141,22 +132,13 @@ struct MacCalendarPane: View {
                 .lineLimit(1)
                 .fixedSize()
         } else {
-            Text("All Appointments")
+            Text("Appointments and tasks")
                 .font(.ll(.title2, .semibold))
         }
     }
 
-    /// The owner's own lists: every top-level list without a place of its own in the sidebar. The two empty ones that
-    /// older versions made ("Ideas" and "Updates", now pages) are left out.
-    private var ownLists: [PlannerList] {
-        let elsewhere = ([MacRootView.projectsRoot] + MacRootView.workforceRoots).map { $0.lowercased() }
-        return allLists.filter { list in
-            guard list.parent == nil, !elsewhere.contains(list.name.lowercased()) else { return false }
-            let isLeftOver = ["ideas", "updates"].contains(list.name.lowercased()) && (list.items ?? []).isEmpty && (list.children ?? []).isEmpty
-            return !isLeftOver
-        }
-    }
-    private var shownList: PlannerList? { ownLists.first { $0.id.uuidString == listID } }
+    private var ownLists: [PlannerList] { MacDiary.ownLists(allLists) }
+    private var shownList: PlannerList? { MacDiary.shownList(allLists, id: listID) }
 
     private var listMenu: some View {
         Menu {
@@ -174,7 +156,7 @@ struct MacCalendarPane: View {
             Button("New list…") { naming = ListName() }
         } label: { Text(shownList?.name ?? "All lists") }
         .fixedSize()
-        .help("Show the appointments of one of your lists, or manage the lists")
+        .help("Show the appointments and tasks of one of your lists, or manage the lists")
         .accessibilityIdentifier("calendar.list")
         .alert(naming?.list == nil ? "New list" : "Rename list", isPresented: Binding(get: { naming != nil }, set: { if !$0 { naming = nil } }), presenting: naming) { now in
             TextField("Name", text: Binding(get: { naming?.text ?? "" }, set: { naming?.text = $0 }))
@@ -344,11 +326,15 @@ struct MacCalendarPane: View {
         .onTapGesture(count: 2) { addAppointment(on: day) }
         .onTapGesture { selectedDay = day; showUpdates(for: day) }
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("\(day.formatted(date: .complete, time: .omitted))\(holiday.map { ", \($0)" } ?? ""), \(items.count) appointment\(items.count == 1 ? "" : "s")")
+        .accessibilityLabel("\(day.formatted(date: .complete, time: .omitted))\(holiday.map { ", \($0)" } ?? ""), \(Self.counts(items))")
     }
 
     private func appointmentChip(_ item: PlannerItem, showTime: Bool) -> some View {
         HStack(spacing: 3) {
+            // A task is marked as one: the circle it is ticked with.
+            if item.kind == .task {
+                Image(systemName: "circle").font(.system(size: 8, weight: .semibold)).accessibilityLabel("Task")
+            }
             if showTime, let label = Self.timeLabel(item.date) {
                 Text(label)
                     .fontWeight(.semibold)
@@ -361,12 +347,13 @@ struct MacCalendarPane: View {
         }
         .font(.ll(.caption))
         .lineLimit(1)
-        .foregroundStyle(Theme.appointmentText(done: item.isDone, cancelled: item.isCancelled, missed: item.isMissed))
+        .foregroundStyle(item.kind == .task ? AnyShapeStyle(LL.ink) : AnyShapeStyle(Theme.appointmentText(done: item.isDone, cancelled: item.isCancelled, missed: item.isMissed)))
         .padding(.horizontal, 4)
         .padding(.vertical, 1)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(RoundedRectangle(cornerRadius: 4)
-            .fill(Theme.appointmentFill(done: item.isDone, missed: item.isMissed)))
+            .fill(item.kind == .task ? AnyShapeStyle(Color.clear) : AnyShapeStyle(Theme.appointmentFill(done: item.isDone, missed: item.isMissed))))
+        .overlay { if item.kind == .task { RoundedRectangle(cornerRadius: 4).strokeBorder(LL.hairlineStrong) } }
         .contentShape(Rectangle())
         .onTapGesture { editingItem = item }
         .help(chipHelp(item))
@@ -374,7 +361,7 @@ struct MacCalendarPane: View {
     }
 
     private func chipHelp(_ item: PlannerItem) -> String {
-        var parts = [item.title]
+        var parts = [item.kind == .task ? "Task: \(item.title)" : item.title]
         if let date = item.date { parts.append(date.formatted(date: .abbreviated, time: .shortened)) }
         if !item.assignedTo.isEmpty { parts.append("Assigned to \(item.assignedTo)") }
         if let list = item.list?.name { parts.append("List: \(list)") }
@@ -416,7 +403,7 @@ struct MacCalendarPane: View {
             .padding(.vertical, 8)
             Divider()
             if items.isEmpty {
-                Text("No appointments on this day.")
+                Text("Nothing on this day.")
                     .foregroundStyle(Theme.secondaryText)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
@@ -447,7 +434,7 @@ struct MacCalendarPane: View {
                     .padding(.top, 4)
             }
             .buttonStyle(.plain)
-            .help("Delete appointment")
+            .help(item.kind == .task ? "Delete task" : "Delete appointment")
             .accessibilityLabel("Delete")
         }
         .contextMenu { itemMenu(item) }
@@ -480,7 +467,7 @@ struct MacCalendarPane: View {
         return ScrollViewReader { proxy in
             List {
                 if sortedDays.isEmpty {
-                    Text("No appointments yet. Ask the agent, or use + in the toolbar.")
+                    Text("No appointments or dated tasks yet. Ask the agent, or use + in the toolbar.")
                         .foregroundStyle(Theme.secondaryText)
                 }
                 ForEach(sortedDays, id: \.self) { day in
@@ -518,6 +505,12 @@ struct MacCalendarPane: View {
         if cal.isDateInYesterday(day) { return "Yesterday · \(full)" }
         let year = cal.component(.year, from: day)
         return year == cal.component(.year, from: Date()) ? full : "\(full) \(year)"
+    }
+
+    /// "2 appointments, 1 task", for a day's cell.
+    private static func counts(_ items: [PlannerItem]) -> String {
+        let tasks = items.filter { $0.kind == .task }.count, appointments = items.count - tasks
+        return "\(appointments) appointment\(appointments == 1 ? "" : "s")" + (tasks == 0 ? "" : ", \(tasks) task\(tasks == 1 ? "" : "s")")
     }
 
     /// "9:00" style label, or nil for date-only appointments (stored at midnight).

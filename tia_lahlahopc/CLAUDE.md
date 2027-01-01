@@ -987,5 +987,19 @@ Spec sections 65, 66 and 67.
   treats the agent as one with an API key.
 - **Section 70.** `WFMember.badge`, `WorkforceDoc.lastBadge` and `resigned`; `giveBadges()` runs in every `store.update`,
   and `removeMember` notes who resigned. `WFResignedSection` lists them.
+- **CEO Appointments and CEO Calendar** (spec section 72). The CEO part of the sidebar is CEO Update, CEO Goals,
+  **CEO Appointments**, **CEO Calendar**, CEO Notes. Today has no row: it is the first of the two tabs of CEO Appointments,
+  **Today** and **Upcoming**, each with its count (`Views/MacDiaryList.swift`, inside `MacPlannerPane`, which keeps the
+  capture bar, the search and the row). `SidebarItem.today` stays for `-debugSidebar today` and for anything that opens the
+  old page: `MacRootView` turns it into `.appointments` on the Today tab. Both pages list what `WFCEODiary`
+  (`WorkforceLive.swift`, pure, tested) says a day holds, through `Services/MacDiary.swift`: every appointment with a date
+  (everyone's; an archived one only when it was done and Show completed is on), then the CEO's own open tasks with a date.
+  CEO Calendar showed appointments only before; a task there has an outlined chip with a small circle. CEO Appointments
+  follows the calendar's list (`calendar.list`) and Show completed (`calendar.showCompleted`). The badge of CEO
+  Appointments is what is still to follow today. Names only changed on screen: the raw values `appointments`, `today` and
+  `calendar`, and the `planner://` commands, are as before. Pictures: `-debugSidebar appointments`, with
+  `-debugAppointmentsTab upcoming` for the other tab; `-debugSidebar calendar`. On the phone the page Company ▸ Calendar
+  is named **CEO Calendar** (bar and title), before CEO Notes; it still shows appointments only, and the phone has no
+  CEO Appointments page (Today and Upcoming are under Project ▸ Tasks ▸ Appointments there).
 - Pictures: `-debugSidebar scheduledJobs`, `-debugSidebar aiProviders`, `-debugSidebar archive -debugSidebarEnd YES`.
 - **Not tried**: a tidy with a real model (the tests use a scripted one), and the signed build's first daily tidy.

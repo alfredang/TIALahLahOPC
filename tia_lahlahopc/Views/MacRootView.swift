@@ -23,11 +23,11 @@ enum SidebarItem: String, CaseIterable, Identifiable, Hashable {
         case .scheduled:    return "Upcoming"
         case .pinned:       return "Pinned"
         case .todos:        return "Tasks"
-        case .appointments: return "Appointments"
+        case .appointments: return "CEO Appointments"
         case .pages:        return "All documents"
         case .goals:        return "CEO Goals"
         case .ideas:        return "CEO Notes"
-        case .calendar:     return "Calendar"
+        case .calendar:     return "CEO Calendar"
         case .jobs:         return "Agentic Workflows"
         case .scheduledJobs: return "Scheduled Jobs"
         case .aiProviders:  return "AI Providers"
@@ -93,10 +93,9 @@ enum SidebarItem: String, CaseIterable, Identifiable, Hashable {
     /// Calendar; all documents, logs, feedback and About open from Settings. Pages, Goals and
     /// Ideas stay out of the work lists, so they never inflate the Tasks or Pinned counts. The
     /// tasks and the pinned ones are on the Tasks page, as in the iPhone's Tasks tab. Not offered, but
-    /// kept for `-debugSidebar`: `.all`, `.pinned`, `.todos` and `.scheduled`.
-    static let schedules: [SidebarItem] = [.scheduledJobs, .jobs, .appointments, .today, .calendar, .archive]
-    /// The CEO's own diary, the last three rows of the CEO section (spec section 36).
-    static let diary: [SidebarItem] = [.appointments, .today, .calendar]
+    /// kept for `-debugSidebar`: `.all`, `.pinned`, `.todos` and `.scheduled`. `.today` has no row either: it is
+    /// the Today tab of CEO Appointments, and whatever opens it lands there (spec section 72).
+    static let schedules: [SidebarItem] = [.scheduledJobs, .jobs, .appointments, .calendar, .archive]
 
     /// Whether an active (non-archived) item belongs to this smart category.
     func contains(_ item: PlannerItem) -> Bool {
@@ -148,6 +147,9 @@ struct MacRootView: View {
     /// Planner opens on Updates (today's reports, Morning Brief first).
     /// Planner opens on the Calendar (owner's choice, 8 Dec 2026).
     @State private var selection: SidebarSelection = .category(.calendar)
+    /// The open tab of CEO Appointments. The page opens on Today.
+    @State private var diaryTab = WFCEODiary.Tab.today
+    @AppStorage(MacDiary.listKey) private var calendarListID = ""
     @State private var staffRoster: [String: AgentProfile] = [:]
 
     /// The staff agent a Digital Workforce sub-list stands for, matched by name like the pane does.
@@ -300,6 +302,15 @@ struct MacRootView: View {
         .navigationTitle("TIA LahLah OPC")
         // Clicking a folder opens it and folds the others, same as its chevron.
         .onChange(of: selection) {
+            // Today is a tab of CEO Appointments: whatever asks for the old page lands on that tab.
+            if selection == .category(.today) || selection == .category(.appointments) {
+                diaryTab = .today
+                #if DEBUG
+                // `-debugAppointmentsTab upcoming` for pictures.
+                if selection == .category(.appointments), let tab = UserDefaults.standard.string(forKey: "debugAppointmentsTab").flatMap(WFCEODiary.Tab.init) { diaryTab = tab }
+                #endif
+                selection = .category(.appointments)
+            }
             if let list = list(for: selection) {
                 withAnimation(.easeInOut(duration: 0.15)) { reveal(list) }
             }
@@ -553,11 +564,10 @@ struct MacRootView: View {
                 categoryRow(.updates, count: todaysUpdates)
                 // The number of goals that wait for the CEO: a plan to approve, a report to review, a problem.
                 categoryRow(.goals, count: Workforce.shared.store.doc.goalsWaiting)
+                // The CEO's own diary (spec section 72): what to follow today and after, and the calendar.
+                categoryRow(.appointments, count: followTodayCount)
+                categoryRow(.calendar, count: upcomingAppointmentCount)
                 categoryRow(.ideas, count: Workforce.shared.store.doc.ceoNotes.count)
-                // The CEO's own diary (spec section 36): appointments, today and the calendar.
-                ForEach(SidebarItem.diary) { item in
-                    categoryRow(item, count: item == .calendar ? upcomingAppointmentCount : count(for: item))
-                }
             }
             // Who does it: the org chart → teams → people → agents.
             category("Workforce") {
@@ -929,6 +939,12 @@ struct MacRootView: View {
         }.count + WFUpdate.unopened(MacJobs.shared.updates(Workforce.shared.store.runs))
     }
 
+    /// CEO Appointments badge: what is still to follow today, as its Today tab lists it without the ones already done.
+    private var followTodayCount: Int {
+        let days = MacDiary.days(activeItems, ownerName: ownerName, showCompleted: false, list: MacDiary.shownList(lists, id: calendarListID))
+        return MacDiary.today(days).count
+    }
+
     /// Calendar badge: appointments from today onwards (everyone's — the calendar shows all).
     private var upcomingAppointmentCount: Int {
         let start = Calendar.current.startOfDay(for: Date())
@@ -1141,9 +1157,10 @@ struct MacRootView: View {
         case .category(.about):
             AboutView().llPage("About")
         default:
-            MacPlannerPane(selection: selection,
+            MacPlannerPane(selection: selection == .category(.today) ? .category(.appointments) : selection,
                            onOpenList: { selection = .userList($0) },
-                           onOpenAgent: { selection = .digitalStaff($0) })
+                           onOpenAgent: { selection = .digitalStaff($0) },
+                           diaryTab: $diaryTab)
         }
     }
 

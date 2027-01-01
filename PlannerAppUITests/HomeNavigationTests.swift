@@ -72,7 +72,7 @@ final class HomeNavigationTests: XCTestCase {
         XCTAssertTrue(tab(app, "Company").isSelected)
         let areas = app.segmentedControls.matching(identifier: "section.areas").firstMatch
         XCTAssertTrue(areas.buttons["CEO Update"].isSelected)
-        for page in ["Company Profile", "CEO Notes", "Calendar"] { XCTAssertTrue(areas.buttons[page].exists, page) }
+        for page in ["Company Profile", "CEO Calendar", "CEO Notes"] { XCTAssertTrue(areas.buttons[page].exists, page) }
 
         go(app, "Workforce")
         for page in ["All", "Human", "Agents", "Teams", "Org chart"] {
@@ -85,8 +85,8 @@ final class HomeNavigationTests: XCTestCase {
         shoot("tasks")
         go(app, "Workflows", "Workflows")
         XCTAssertTrue(element(app, "workflows.onboarding").waitForExistence(timeout: 5))
-        go(app, "Company", "Calendar")
-        XCTAssertTrue(app.navigationBars["Schedule"].waitForExistence(timeout: 5))
+        go(app, "Company", "CEO Calendar")
+        XCTAssertTrue(app.navigationBars["CEO Calendar"].waitForExistence(timeout: 5))
         shoot("schedule")
         // Routines has one page since the Calendar moved to Company, so it shows no bar of pages.
         go(app, "Schedules")

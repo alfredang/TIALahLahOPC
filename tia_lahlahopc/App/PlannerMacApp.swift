@@ -96,7 +96,27 @@ struct PlannerMacApp: App {
         _ = add("Sample Client One Pte Ltd", under: ato, items: 3)
         _ = add("Courses", under: projects, items: 1)
         _ = add("Reading", items: 2)
-        // Three goals with fixed ids, so the sample loops (`-workforceStarterTeam`) can belong to them.
+        // A diary for CEO Appointments and CEO Calendar (spec section 72): days and times from today, all made up.
+        let calendar = Calendar.current, today = calendar.startOfDay(for: Date())
+        func diary(_ title: String, _ kind: PlannerKind, day: Int, hour: Int = 0, who: String = "", done: Bool = false) {
+            let start = calendar.date(byAdding: .day, value: day, to: today) ?? today
+            let item = PlannerItem(title: title, kind: kind, date: calendar.date(bySettingHour: hour, minute: 0, second: 0, of: start))
+            item.assignedTo = who
+            context.insert(item)
+            if done { item.toggleDone() }
+        }
+        diary("Year-end review", .appointment, day: -1, hour: 15)
+        diary("Dentist", .appointment, day: 0, hour: 8, done: true)
+        diary("Board call", .appointment, day: 0, hour: 9)
+        diary("Lunch with a supplier", .appointment, day: 0, hour: 13)
+        diary("Sign the lease", .task, day: 0)
+        diary("Send the quote", .task, day: 0, hour: 16)
+        diary("Draft the report", .task, day: 0, hour: 9, who: "Mia")
+        diary("Class: AI for managers, day 1", .appointment, day: 1, hour: 9, who: "Mia")
+        diary("Pay the invoice", .task, day: 1)
+        diary("Audit visit", .appointment, day: 3, hour: 14)
+        diary("Renew the licence", .task, day: 3, hour: 10)
+                // Three goals with fixed ids, so the sample loops (`-workforceStarterTeam`) can belong to them.
         for (title, id) in WorkforceMacSupport.sampleGoals {
             let goal = PlannerItem(title: title, kind: .goal)
             goal.id = id
@@ -181,7 +201,7 @@ struct PlannerMacApp: App {
             CommandGroup(after: .textEditing) {
                 Button("Search Planner") { MacCommands.shared.planner = .search }
                     .keyboardShortcut("f")
-                Button("Open the Calendar") { MacCommands.shared.page = .calendar }
+                Button("Open CEO Calendar") { MacCommands.shared.page = .calendar }
                     .keyboardShortcut("k", modifiers: [.command, .shift])
             }
             CommandGroup(after: .sidebar) {

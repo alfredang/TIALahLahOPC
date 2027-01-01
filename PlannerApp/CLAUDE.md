@@ -55,7 +55,7 @@ CloudKit sync with the Mac edition; Mac notes are in `../tia_lahlahopc/CLAUDE.md
   bar is the app's own (buttons `tab.<section>`; hidden while the keyboard is up; a section is built
   when first opened and then kept). Each tab shows a segmented bar of its pages
   (`AppNavigator.Tab`, drawn by `AppSectionView` in `Views/AppSections.swift`, iOS only):
-  Company = Profile, CEO Update, CEO Notes, Calendar (the CEO's diary, spec section 36); Workforce = All, Humans, Agents, Teams, Org chart (`OrgChartPhoneView`; on a phone `MainTabView.turn`
+  Company = Profile, CEO Update, CEO Calendar (the CEO's diary, spec section 72; title "CEO Calendar", was "Schedule"), CEO Notes; Workforce = All, Humans, Agents, Teams, Org chart (`OrgChartPhoneView`; on a phone `MainTabView.turn`
   asks for landscape when the page opens and portrait when it is left, and the bar and title shrink
   for the short screen); Project =
   Projects, Tasks, Work (the composer); Routines = Scheduled Jobs; Workflows = Workflows
@@ -77,7 +77,7 @@ CloudKit sync with the Mac edition; Mac notes are in `../tia_lahlahopc/CLAUDE.md
   schema change; adding the first project creates that list. `TodoListView` (Tasks) has top tabs
   **Tasks | Appointments | Updates**, opens on Tasks (Updates is `UpdatesView`), and shows the
   chatbot capture bar (type or dictate) on Tasks and
-  Appointments. `CalendarView` (Schedule) is month grid + list with a refresh button and pull-to-refresh
+  Appointments. `CalendarView` (CEO Calendar) is month grid + list with a refresh button and pull-to-refresh
   (`CloudSyncStatus.syncNow`); both modes are a `List`, so an appointment row swipes left to
   Delete (`context.delete`, calendar events untouched and not re-imported); Planner and Updates are `.refreshable` too.
   **+ on Appointments and on the Calendar opens `AppointmentChatView`** (iOS-only, not in the

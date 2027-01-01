@@ -1577,8 +1577,56 @@ struct WorkforceTests {
         await memoryTidy()
         await agentsFile()
         defaultsAndBadges()
+        diary()
         print(failures == 0 ? "OK: \(checks) checks passed" : "\(failures) of \(checks) checks FAILED")
         exit(failures == 0 ? 0 : 1)
+    }
+
+    /// Spec section 72: what a day holds, for CEO Calendar and for the Today and Upcoming tabs of CEO Appointments.
+    static func diary() {
+        let calendar = singapore
+        func at(_ day: Int, _ hour: Int = 0, _ minute: Int = 0, month: Int = 1, year: Int = 2027) -> Date { calendar.date(from: DateComponents(year: year, month: month, day: day, hour: hour, minute: minute))! }
+        func appointment(_ id: String, _ title: String, _ date: Date?, done: Bool = false, archived: Bool = false, mine: Bool = true, list: String? = nil) -> WFCEODiaryEntry {
+            WFCEODiaryEntry(id: id, title: title, isTask: false, date: date, isDone: done, isArchived: archived, isMine: mine, list: list)
+        }
+        func task(_ id: String, _ title: String, _ date: Date?, done: Bool = false, archived: Bool = false, mine: Bool = true, list: String? = nil) -> WFCEODiaryEntry {
+            WFCEODiaryEntry(id: id, title: title, isTask: true, date: date, isDone: done, isArchived: archived, isMine: mine, list: list)
+        }
+        let now = at(1, 10)   // Friday 1 January 2027, 10:00 in Singapore
+        let entries = [
+            task("t2", "Send the quote", at(1, 11)),
+            appointment("a2", "Lunch with Sam", at(1, 13), list: "L1"),
+            appointment("a1", "Board call", at(1, 9)),
+            appointment("a3", "Dentist", at(1, 8), done: true, archived: true),
+            task("t1", "Sign the lease", at(1)),
+            task("t3", "Draft the report", at(1, 9), mine: false),
+            task("t4", "File the return", at(1), done: true, archived: true),
+            appointment("a4", "Class: AI day 1", at(2, 9), mine: false),
+            task("t5", "Pay the invoice", at(4), list: "L2"),
+            appointment("a5", "Audit visit", at(4, 14)),
+            appointment("a6", "Year-end review", at(31, 15, month: 12, year: 2026)),
+            appointment("a7", "Removed duplicate", at(2, 10), archived: true),
+            appointment("a8", "No date yet", nil),
+            task("t6", "Renew the licence", at(30, month: 12, year: 2026)),
+            task("t7", "Some day", nil),
+            appointment("a9", "Late call", at(1, 23, 59)),
+            appointment("a10", "Midnight flight", at(2)),
+        ]
+        let days = WFCEODiary.days(entries, calendar: calendar)
+        equal(days.map(\.day), [at(30, month: 12, year: 2026), at(31, month: 12, year: 2026), at(1), at(2), at(4)], "72: every day that holds something, the earliest first")
+        equal(WFCEODiary.today(days, now: now, calendar: calendar), ["a3", "a1", "a2", "a9", "t1", "t2"], "72: Today: appointments by time, then the CEO's open tasks by time")
+        equal(WFCEODiary.upcoming(days, now: now, calendar: calendar), [WFCEODiary.Day(day: at(2), ids: ["a10", "a4"]), WFCEODiary.Day(day: at(4), ids: ["a5", "t5"])], "72: Upcoming: the days after today, the soonest first")
+        equal(days[0].ids + days[1].ids, ["t6", "a6"], "72: a day before today is on the calendar and in neither tab")
+        check(!days.flatMap(\.ids).contains { ["t3", "t4", "a7", "a8", "t7"].contains($0) }, "72: never: another person's task, a ticked task, an archived appointment that was not done, anything without a date")
+        let open = WFCEODiary.days(entries, showCompleted: false, calendar: calendar)
+        equal(WFCEODiary.today(open, now: now, calendar: calendar), ["a1", "a2", "a9", "t1", "t2"], "72: Show completed off leaves the done appointment out")
+        let one = WFCEODiary.days(entries, lists: ["L1"], calendar: calendar)
+        check(WFCEODiary.today(one, now: now, calendar: calendar) == ["a2"] && WFCEODiary.upcoming(one, now: now, calendar: calendar).isEmpty, "72: narrowed to a list, only what is in it")
+        equal(WFCEODiary.Tab.allCases.map { WFCEODiary.label($0, count: $0 == .today ? 6 : 0) }, ["Today 6", "Upcoming"], "72: a tab says its count, and nothing when it is 0")
+        equal(WFCEODiary.upcoming(days, now: at(1, 23, 59), calendar: calendar).first?.day, at(2), "72: the day changes at midnight, not with the hour")
+        equal(WFCEODiary.today(days, now: at(3, 9), calendar: calendar), [], "72: a day with nothing lists nothing")
+        equal(WFCEODiary.days([appointment("b", "Same", at(5, 9)), appointment("a", "Same", at(5, 9)), appointment("c", "Alpha", at(5, 9))], calendar: calendar).first?.ids, ["c", "a", "b"], "72: the same time goes by title, then by id")
+        equal(WFCEODiary.Tab.allCases.map(\.empty), ["Nothing to follow today.", "Nothing after today yet."], "72: what an empty tab says")
     }
 
     // MARK: The names of section 65, the six groups of 66, and the daily tidy of 67
