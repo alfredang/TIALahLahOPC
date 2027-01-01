@@ -565,6 +565,7 @@ struct WFMemberEditor: View {
             WFDepartmentField(department: $member.department)
             Toggle(member.isAgent ? "Active" : "Enabled", isOn: $member.enabled)
             if !member.isAgent {
+                if !member.employeeId.isEmpty { LabeledContent("Employee ID", value: member.employeeId).accessibilityIdentifier("workforce.member.employeeId") }
                 if !member.employment.isEmpty { LabeledContent("Employment", value: member.employment) }
             }
             if let summary = member.claudeProfile?.summary, !summary.isEmpty {

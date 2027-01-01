@@ -96,6 +96,11 @@ extension WFMember {
         get { extra["employment"]?.stringValue ?? "" }
         set { extra["employment"] = newValue.isEmpty ? nil : .string(newValue) }
     }
+    /// A person's number in the HRMS, such as E0012 (this edition's HR roster). Left out of the file when empty.
+    var employeeId: String {
+        get { extra["employeeId"]?.stringValue ?? "" }
+        set { extra["employeeId"] = newValue.isEmpty ? nil : .string(newValue) }
+    }
 
     /// The instructions a run uses when the member has none of its own and the agent file is not
     /// on this device.
@@ -150,6 +155,8 @@ struct WFRoster: Hashable, Sendable {
         var role = ""
         var department = ""
         var employment = ""
+        /// The number the HRMS gives this person, such as E0012. Empty when the file has none.
+        var employeeId = ""
         /// The person they report to (a `slug` in this roster); nil means the owner.
         var manager: String?
     }
@@ -165,7 +172,7 @@ struct WFRoster: Hashable, Sendable {
 
     /// Reads the HR roster file an HR agent keeps (`principal`, `operations`, `departments[].members`,
     /// `interns`; each person `name`, `position`, `department`, `type`, `slug`, `managers` by name).
-    /// Only the name, job title, department, kind of employment and manager are taken.
+    /// Only the name, job title, department, kind of employment, employee ID and manager are taken.
     static func people(hr json: JSONValue) -> (company: String, owner: Person?, people: [Person]) {
         func person(_ value: JSONValue) -> (Person, [String])? {
             guard let name = value["name"].stringValue?.trimmingCharacters(in: .whitespaces), !name.isEmpty else { return nil }
@@ -176,6 +183,7 @@ struct WFRoster: Hashable, Sendable {
             person.role = value["position"].stringValue ?? ""
             person.department = value["department"].stringValue ?? ""
             person.employment = value["type"].stringValue ?? ""
+            person.employeeId = (value["employeeId"].stringValue ?? "").trimmingCharacters(in: .whitespaces)
             return (person, value["managers"].arrayValue?.compactMap(\.stringValue) ?? [])
         }
         var found: [(Person, [String])] = []
@@ -244,6 +252,8 @@ extension WorkforceDoc {
             member.hrSlug = person.slug
             member.department = person.department
             member.employment = person.employment
+            // The HRMS decides the number: a person who lost it there loses it here too.
+            member.employeeId = person.employeeId
         }
 
         // 1. The owner.

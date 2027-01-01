@@ -3173,7 +3173,7 @@ struct WorkforceTests {
             "operations": ["name": "Arun Pillai", "position": "Operations Manager", "slug": "arun-pillai", "department": "Operations", "type": "Full-time", "managers": []],
             "departments": [
                 ["name": "Sales", "members": [
-                    ["name": "Grace Wong", "position": "Sales Executive", "slug": "grace-wong", "department": "Sales", "type": "Full-time", "managers": ["Arun Pillai"]],
+                    ["name": "Grace Wong", "position": "Sales Executive", "slug": "grace-wong", "department": "Sales", "type": "Full-time", "managers": ["Arun Pillai"], "employeeId": " E0012 "],
                     ["name": "Daniel Koh", "position": "", "department": "Sales", "type": "Part-time", "managers": ["Nobody Known", "grace wong"]],
                 ]],
             ],
@@ -3187,6 +3187,7 @@ struct WorkforceTests {
         equal(read.people.map(\.manager), [nil, "arun-pillai", "grace-wong", "arun-pillai"], "HR roster: the first manager on the roster, by name; none means the owner")
         equal(read.people[2].slug, "daniel-koh", "HR roster: a missing slug is made from the name")
         equal(read.people[2].employment, "Part-time", "HR roster: kind of employment")
+        equal(read.people.map(\.employeeId), ["", "E0012", "", ""], "HR roster: the employee ID the HRMS gave, trimmed; none is empty")
 
         var profile = WFClaudeProfile()
         profile.prompt = "## Mission\nKeep the week clear."
