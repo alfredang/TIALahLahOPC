@@ -109,34 +109,54 @@ final class WFSwiftDataPlanner: WFPlannerBridge {
         return "Added the \(isAppointment ? "appointment" : "to-do") \"\(title)\"\(when)."
     }
 
-    /// The sample company's projects, to-dos and appointment (spec section 14). Added only when the
-    /// planner has no items at all, archived ones included, so a planner in use is never touched.
-    /// Returns whether anything was added.
+    #if DEBUG
+    /// Empties the planner of a run on sample data, which is in memory.
+    func debugEmpty() {
+        guard Workforce.isDemo else { return }
+        let context = container.mainContext
+        for item in (try? context.fetch(FetchDescriptor<PlannerItem>())) ?? [] { context.delete(item) }
+        for list in (try? context.fetch(FetchDescriptor<PlannerList>())) ?? [] { context.delete(list) }
+        try? context.save()
+    }
+    #endif
+
+    /// The sample company's goals, tasks and appointments (spec sections 14, 30, 37 and 71). Added only when the
+    /// planner has no items at all, archived ones included, so a planner in use is never touched. A project is a
+    /// folder under Projects, and a task is in the folder of the project it names. Returns whether anything was added.
     @discardableResult
     func addSampleIfEmpty(_ sample: WFSample = WFSample.all[0], now: Date = Date(), calendar: Calendar = .current) -> Bool {
         let context = container.mainContext
         guard let count = try? context.fetchCount(FetchDescriptor<PlannerItem>()), count == 0 else { return false }
+        let plan = sample.plan(now: now, calendar: calendar)
         let lists = (try? context.fetch(FetchDescriptor<PlannerList>())) ?? []
         // A project is a list under the top-level "Projects" list, on iPhone, iPad and Mac alike.
-        let root: PlannerList = lists.first { $0.parent == nil && $0.name.caseInsensitiveCompare("Projects") == .orderedSame } ?? {
-            let made = PlannerList(name: "Projects")
-            context.insert(made)
-            return made
-        }()
-        func project(_ name: String) -> PlannerList {
-            if let found = (root.children ?? []).first(where: { $0.name.caseInsensitiveCompare(name) == .orderedSame }) { return found }
-            let made = PlannerList(name: name, parent: root)
-            context.insert(made)
-            return made
+        var folders: [String: PlannerList] = [:]
+        if !plan.projects.isEmpty {
+            let root: PlannerList = lists.first { $0.parent == nil && $0.name.caseInsensitiveCompare("Projects") == .orderedSame } ?? {
+                let made = PlannerList(name: "Projects")
+                context.insert(made)
+                return made
+            }()
+            for name in plan.projects {
+                folders[name] = (root.children ?? []).first { $0.name.caseInsensitiveCompare(name) == .orderedSame } ?? {
+                    let made = PlannerList(name: name, parent: root)
+                    context.insert(made)
+                    return made
+                }()
+            }
         }
-        let projects = sample.planner.lists.map(project)
-        let today = calendar.startOfDay(for: now)
-        for row in sample.planner.items {
-            // Without an hour it is due at the end of that day.
-            let date = row.days.flatMap { calendar.date(byAdding: .day, value: $0, to: today) }
-                .flatMap { calendar.date(bySettingHour: row.hour ?? 23, minute: row.hour == nil ? 59 : 0, second: 0, of: $0) }
-            let item = PlannerItem(title: row.title, kind: row.kind == "appointment" ? .appointment : .task, date: date)
-            item.list = projects[row.list]
+        for row in plan.items {
+            let item = PlannerItem(title: row.title, kind: row.isAppointment ? .appointment : .task, date: row.date)
+            (item.id, item.createdAt) = (row.id, row.createdAt)
+            // Done the day before, and in the archive as a ticked item is.
+            if row.done { (item.isDone, item.isArchived, item.completedAt) = (true, true, now.addingTimeInterval(-86_400)) }
+            context.insert(item)
+            item.list = row.project.flatMap { folders[$0] }
+        }
+        // A goal is a planner item here; the loops of the team file name it by this id.
+        for (index, goal) in plan.goals.enumerated() {
+            let item = PlannerItem(title: goal.title, kind: .goal)
+            (item.id, item.createdAt) = (goal.id, now.addingTimeInterval(-60 * Double(index)))
             context.insert(item)
         }
         try? context.save()
@@ -162,6 +182,8 @@ final class Workforce {
     /// A run the Work screen should open, set when one starts.
     var openRunID: String?
     @ObservationIgnored private var planner: WFSwiftDataPlanner?
+    /// Mac: writes the folder of files a sample brings (spec section 71). A disk that refuses does not stop the sample from loading.
+    @ObservationIgnored var onSampleLoaded: ((WFSample) -> Void)?
     /// What only this device knows about an agent: its channels, its scheduled jobs, the subscriptions (spec section 61).
     @ObservationIgnored var localFacts: WFLocalFacts?
 
@@ -401,9 +423,22 @@ final class Workforce {
     @discardableResult
     func loadSampleCompany(_ sample: WFSample, replace: Bool = false) -> Bool {
         guard store.loadSampleCompany(sample, replace: replace) else { return false }
-        planner?.addSampleIfEmpty(sample)
+        // The goals are planner items: in a planner that is in use they are not added, so their loops have nothing to stand on.
+        if let planner, !planner.addSampleIfEmpty(sample) { store.clearGoalLoops() }
+        // Its folder of files, so that it is there to attach (spec section 71).
+        onSampleLoaded?(sample)
         return true
     }
+
+    #if DEBUG
+    /// `-seedSampleData -debugLoadSample <id>`: a sample company in place of the team, with its own planner items in
+    /// place of the made-up ones. Only on sample data, where the planner is in memory.
+    func debugLoadSample(_ id: String) {
+        guard Workforce.isDemo, let sample = WFSample.named(id) else { return }
+        planner?.debugEmpty()
+        _ = loadSampleCompany(sample, replace: true)
+    }
+    #endif
 
     /// Gives agents the planner and starts the loop that moves the board and fires schedules.
     func attach(container: ModelContainer) {

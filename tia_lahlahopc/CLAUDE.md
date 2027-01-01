@@ -1028,3 +1028,21 @@ Spec sections 65, 66 and 67.
   Picture: `-hermesPanelVisible YES -debugAssistantAgent YES -debugAssistantText "npx skills add anthropics/skills --skill frontend-design"`.
   **Not tried**: a real fetch from GitHub through the chat box, and the yes in the ask box of the signed app (the tests
   use a scripted finder and answer).
+- **Section 71, the Kopi Kaki sample for Labs 2 to 4.** `WorkforceSamples.swift` and `WorkforceSampleFiles.swift` are
+  generated, never edited: `python3 scripts/embed-samples.py <lahlahopc>/shared/workforce/samples.json` and
+  `python3 scripts/embed-sample-files.py <lahlahopc>/shared/workforce/sampleFiles.json` (last made from LahLah OPC commit
+  65a8b43). `WFSample` reads every key of a sample and `WorkforceDoc.sampleCompany` loads them: projects, ontology, the
+  CEO's handbook, team memory, teams and departments, CEO notes, cards with their project, task and team, goal loops, the
+  switched-off skills and connectors of an agent, and `doc.sample` (which sample is loaded; left out of the file when
+  empty). `doc.sampleRuns` makes the finished work, recorded only into an empty history. The planner part is
+  `WFSample.plan`: a goal is a planner goal, a project is a folder under Projects with its tasks, all with fixed ids
+  (`WFSample.uuid`) so a card, a run and a loop can name them; they are added only to an empty planner, and the loops are
+  dropped when they are not (`store.clearGoalLoops`). Not carried: the mark on a sample's planner items and "Clear sample
+  data" (spec 37), because that needs a new field in the SwiftData model and the CloudKit steps.
+  The folder: `WFSampleFolder` (shared, pure) holds the 20 files, a picture as base64 like in LahLah OPC; `SampleFolders`
+  (Mac) writes them to `Documents/TIA LahLah OPC/kopi-kaki` when the sample loads, never over a file that is there, and
+  the chat's + menu gets the row "Sample folder: kopi-kaki" (`AttachMenu`). In a `-seedSampleData` run the folder goes
+  to a temporary folder or to `-debugSampleFolderHome <folder>`, never to the real Documents. New group chat opens a
+  group chat that is there already (`WFAssistant.sameGroupChat`). The iPhone app loads the same sample and writes no
+  folder. Pictures: `-debugLoadSample kopi-kakis -debugSidebar projects`; for the + menu add
+  `-hermesPanelVisible YES -debugAssistantAgent YES -debugDrags "944,854"` and take the window with `screencapture -l`.

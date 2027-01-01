@@ -1381,6 +1381,8 @@ struct WorkforceDoc: Hashable, Sendable {
     var connectors: [WFConnector] = []
     var skills: [WFSkill] = []
     var cards: [WFCard] = []
+    /// The sample company that is loaded, by its id (spec section 37). Left out of the file when none is.
+    var sample = ""
     var extra: [String: JSONValue] = [:]
 
     init() {}
@@ -1429,6 +1431,7 @@ struct WorkforceDoc: Hashable, Sendable {
         skills = reader.array("skills").map(WFSkill.init(json:))
         applyDefaults()
         cards = reader.array("cards").map(WFCard.init(json:))
+        sample = reader.string("sample")
         extra = reader.rest
         try validate()
     }
@@ -1474,6 +1477,7 @@ struct WorkforceDoc: Hashable, Sendable {
         object["connectors"] = .array(connectors.map(\.json))
         object["skills"] = .array(skills.map(\.json))
         object["cards"] = .array(cards.map(\.json))
+        if !sample.isEmpty { object["sample"] = .string(sample) }
         return .object(object)
     }
 
@@ -1753,10 +1757,13 @@ struct WorkforceDoc: Hashable, Sendable {
         return doc
     }
 
-    /// A sample company to explore (spec section 14): the whole team with a business profile, a skill,
-    /// a connector, a switched-off schedule, a memory note and three board cards.
+    /// A sample company to explore (spec sections 14, 30, 37 and 71): the whole team with a business profile, projects,
+    /// ontology pages, memory at every level, CEO notes, teams, the loops of two goals, skills, connectors, switched-off
+    /// schedules and board cards. Loading it calls no model and fires no schedule. The goals themselves, the tasks and
+    /// the appointments are planner items (`WFSample.plan`); the finished work is `sampleRuns`.
     static func sampleCompany(_ sample: WFSample = WFSample.all[0], model: WFModelRef = WFModelRef(), now: Date = Date()) -> WorkforceDoc {
         var doc = WorkforceDoc()
+        doc.sample = sample.id
         doc.companyName = sample.company.name
         doc.mission = sample.company.mission
         doc.vision = sample.company.vision
@@ -1770,22 +1777,35 @@ struct WorkforceDoc: Hashable, Sendable {
             skill.updatedAt = now
             return skill
         }
+        // A sample's connectors point at made-up addresses and are switched off (spec section 37).
         doc.connectors = sample.connectors.map { info in
             var connector = WFConnector()
             connector.name = info.name
             connector.url = info.url
+            connector.enabled = false
             connector.updatedAt = now
             return connector
+        }
+        func skillIDs(_ names: [String]?) -> [String] { (names ?? []).compactMap { name in doc.skills.first { $0.name == name }?.id } }
+        func connectorIDs(_ names: [String]?) -> [String] { (names ?? []).compactMap { name in doc.connectors.first { $0.name == name }?.id } }
+        func note(_ info: WFSample.Note) -> WFMemoryNote {
+            var note = WFMemoryNote(at: now, text: info.text)
+            if info.kind == "instruction" { note.kind = .instruction }
+            note.why = info.why ?? ""
+            return note
         }
         doc.members = sample.members.map { info in
             var member = WFMember()
             member.name = info.name
             member.role = info.role
             member.department = info.department ?? ""
+            member.responsibilities = info.responsibilities ?? ""
             member.updatedAt = now
             guard info.kind != "human" else {
                 member.kind = .human
                 member.builtinTools = []
+                // The CEO's memory is the handbook: what every agent reads.
+                if info.reportsTo == nil { member.memory = (sample.handbook ?? []).map(note) }
                 return member
             }
             member.model = model
@@ -1801,8 +1821,11 @@ struct WorkforceDoc: Hashable, Sendable {
                 return schedule
             }
             member.memory = (info.memory ?? []).map { WFMemoryNote(at: now, text: $0) }
-            member.skillIds = doc.skills.filter { (info.skills ?? []).contains($0.name) }.map(\.id)
-            member.connectorIds = doc.connectors.filter { (info.connectors ?? []).contains($0.name) }.map(\.id)
+            member.skillIds = skillIDs(info.skills)
+            member.connectorIds = connectorIDs(info.connectors)
+            // What a lab switches on is on the list already, switched off (spec sections 56 and 71).
+            member.switchedOff.skillIds = skillIDs(info.skillsOff).filter { !member.skillIds.contains($0) }
+            member.switchedOff.connectorIds = connectorIDs(info.connectorsOff).filter { !member.connectorIds.contains($0) }
             return member
         }
         func id(_ name: String?) -> String? { doc.members.first { $0.name == name }?.id }
@@ -1814,17 +1837,115 @@ struct WorkforceDoc: Hashable, Sendable {
             for index in doc.members.indices where info.members.contains(doc.members[index].name) { doc.members[index].groupId = group.id }
         }
         doc.coordinatorId = id(sample.coordinator)
+        doc.projects = (sample.projects ?? []).map { info in
+            var project = WFProject(name: info.name)
+            project.goal = info.goal ?? ""
+            project.about = info.about ?? ""
+            project.memory = (info.memory ?? []).map { WFMemoryNote(at: now, text: $0) }
+            return project
+        }
+        // A department's team has the id "dept:" and its name in small letters (spec section 17). Its record holds only
+        // its lead and structure. A team of the CEO's own has its members.
+        func department(_ name: String) -> String { WFTeam.departmentPrefix + name.lowercased() }
+        doc.teams = (sample.teams ?? []).enumerated().map { index, info in
+            WFTeamRecord(id: WFSample.uuid(sample.id, 3, index + 1).uuidString.lowercased(), name: info.name, memberIds: info.members.compactMap(id), leadId: id(info.lead), mode: WFMode(rawValue: info.mode) ?? .hub)
+        } + (sample.departments ?? []).map { info in
+            WFTeamRecord(id: department(info.name), name: info.name, leadId: id(info.lead), mode: WFMode(rawValue: info.mode) ?? .hub)
+        }
+        for info in sample.teamMemory ?? [] where !info.notes.isEmpty { doc.teamMemory[department(info.team)] = info.notes.map { WFMemoryNote(at: now, text: $0) } }
+        doc.ceoNotes = (sample.ceoNotes ?? []).enumerated().map { index, info in
+            var note = WFCEONote(text: info.text)
+            note.at = now.addingTimeInterval(-60 * Double(index))
+            if let colour = info.color, WFCEONote.colours.contains(where: { $0.name == colour }) { note.color = colour }
+            return note
+        }
+        doc.ontology = (sample.ontology ?? []).map { info in
+            var page = WFKnowledge(title: info.title, text: info.text)
+            page.updatedAt = now
+            return page
+        }
         doc.cards = sample.cards.enumerated().map { index, info in
             var card = WFCard()
             card.title = info.title
+            card.detail = info.detail ?? ""
             card.status = WFCardStatus(rawValue: info.status) ?? .triage
             card.assigneeId = id(info.assignee)
             card.result = info.result
+            card.projectId = doc.projects.first { $0.name == info.project }?.id
+            card.itemId = sample.itemID(info.task)
+            card.teamId = info.team.map(department)
             card.createdAt = now.addingTimeInterval(-60 * Double(sample.cards.count - index))
             card.updatedAt = card.createdAt
             return card
         }
+        // The loops were "run" before the learner arrived: no run belongs to a step, and no model is called.
+        doc.goalLoops = (sample.loops ?? []).enumerated().compactMap { number, info in
+            guard let goal = sample.goalID(info.goal), let state = WFGoalLoop.State(rawValue: info.state) else { return nil }
+            var loop = WFGoalLoop(goal: goal, name: info.goal, agent: doc.coordinatorId ?? "")
+            loop.state = state
+            loop.phase = state == .plan || state == .evaluating ? .evaluate : .act
+            loop.steps = info.steps.enumerated().compactMap { index, step in
+                WFGoalStep.Kind(rawValue: step.kind).map { WFGoalStep($0, step.text, at: now.addingTimeInterval(-86_400 * Double(number + 1) - 3_600 * Double(info.steps.count - index))) }
+            }
+            return loop
+        }
         return doc
+    }
+
+    /// The sample's finished work, newest first, for a team made by `sampleCompany` from the same sample (spec section
+    /// 30): answers the agents "gave" before the learner arrived, so Executions and CEO Update are not empty. No model
+    /// wrote them.
+    func sampleRuns(_ sample: WFSample, now: Date = Date()) -> [WFRun] {
+        func who(_ name: String) -> WFMember? { members.first { $0.name == name } }
+        var all: [WFRun] = []
+        for info in sample.runs ?? [] {
+            guard let member = who(info.member) else { continue }
+            let job = info.job.flatMap { name in member.schedules.first { $0.name == name } }
+            let card = info.card.flatMap { title in cards.first { $0.title == title } }
+            let crew = card?.teamId ?? info.team.map { WFTeam.departmentPrefix + $0.lowercased() }
+            let mode = card != nil ? WFMode.kanban.rawValue : teams.first { $0.id == crew }?.mode.rawValue
+            let project = projects.first { $0.name == info.project }?.id
+            let start = now.addingTimeInterval(-3_600 * info.hoursAgo), end = start.addingTimeInterval(60 * info.minutes)
+            var out: [WFRun] = []
+            // The hand-overs share the middle of the task's time, one after the other; each leaves a step in the run that asked.
+            func work(_ member: WFMember, _ input: String, _ output: String, _ children: [WFSample.Work], parent: String?, from: Date, to: Date, steps: [WFRunStep]) {
+                var run = WFRun()
+                run.parentRunId = parent
+                (run.memberId, run.memberName, run.input, run.output) = (member.id, member.displayName, input, output)
+                run.origin = parent != nil ? (mode == WFMode.a2a.rawValue ? "message" : "delegate") : card != nil ? "card" : job != nil ? "schedule" : "task"
+                (run.status, run.steps, run.startedAt, run.endedAt, run.teamId, run.projectId) = (.succeeded, steps, from, to, crew, project)
+                let place = out.count
+                out.append(run)
+                let kids = children.filter { who($0.member) != nil }, length = to.timeIntervalSince(from), slot = length * 0.7 / Double(max(1, kids.count))
+                for (index, kid) in kids.enumerated() {
+                    let a = from.addingTimeInterval(length * 0.2 + Double(index) * slot), b = a.addingTimeInterval(slot * 0.9)
+                    if let asked = who(kid.member) { work(asked, kid.input, kid.output, kid.children ?? [], parent: run.id, from: a, to: b, steps: []) }
+                    out[place].steps.append(WFRunStep(at: b, kind: .handoff, title: "\(mode == WFMode.a2a.rawValue ? "Message to" : "Delegated to") \(kid.member)", detail: kid.output))
+                }
+            }
+            let length = end.timeIntervalSince(start), given = info.steps ?? [], share = (info.children ?? []).isEmpty ? 1.0 : 0.2
+            let steps = given.enumerated().map { index, step in
+                WFRunStep(at: start.addingTimeInterval(Double(index + 1) * length * share / Double(given.count + 1)), kind: WFRunStep.Kind(rawValue: step.kind) ?? .note, title: step.title, detail: step.detail)
+            }
+            work(member, card.map { "Card \($0.id8): \(info.input)" } ?? info.input, info.output, info.children ?? [], parent: nil, from: start, to: end, steps: steps)
+            (out[0].status, out[0].error) = (info.error == nil ? .succeeded : .failed, info.error ?? "")
+            if let job {
+                out[0].job = job.id
+                // The steps of a job share its time, one after the other, all reported.
+                if info.error == nil {
+                    let boxes = WFWorkflow.start(job.prompt, agent: member.displayName)
+                    out[0].flow = boxes.enumerated().map { index, box in
+                        var box = box
+                        (box.state, box.startedAt, box.endedAt) = (.done, start.addingTimeInterval(Double(index) * length / Double(boxes.count)), start.addingTimeInterval(Double(index + 1) * length / Double(boxes.count)))
+                        return box
+                    }
+                }
+            }
+            out[0].itemId = card?.itemId ?? sample.itemID(info.task)
+            if crew != nil { out[0].mode = mode }
+            all += out
+        }
+        return all.sorted { $0.startedAt > $1.startedAt }
     }
 
     /// Adds one agent from a template: it reports to the coordinator, else to the top of the chart,
@@ -1843,24 +1964,53 @@ struct WorkforceDoc: Hashable, Sendable {
     }
 }
 
-/// A made-up company to load and learn with. The data is `WFSample.json` (WorkforceSamples.swift).
+/// A made-up company to load and learn with. The data is `WFSample.json` (WorkforceSamples.swift), the same file as
+/// LahLah OPC's `shared/workforce/samples.json`.
 struct WFSample: Decodable, Identifiable, Sendable {
     struct Company: Decodable, Sendable { var name, mission, vision, about: String; var revenueModel: String? }
     struct Schedule: Decodable, Sendable { var name, time, prompt: String }
     struct Member: Decodable, Sendable {
         var name, role, kind: String
-        var reportsTo, soul, systemPrompt, department: String?
+        var reportsTo, soul, systemPrompt, department, responsibilities: String?
         var schedules: [Schedule]?
         var memory, skills, connectors: [String]?
+        /// On the agent's list and switched off (spec section 56), by name.
+        var skillsOff, connectorsOff: [String]?
     }
     struct Group: Decodable, Sendable { var name, kind: String; var members: [String] }
     struct Skill: Decodable, Sendable { var name, description, instructions: String }
     struct Connector: Decodable, Sendable { var name, url: String }
-    struct Card: Decodable, Sendable { var title, status, assignee, result: String }
-    struct Item: Decodable, Sendable { var title, kind: String; var list: Int; var days, hour: Int? }
-    struct Planner: Decodable, Sendable { var lists: [String]; var items: [Item] }
+    /// `task` is the title of the planner task the card was made from. `team` is the name of a department: the card is on that team's board.
+    struct Card: Decodable, Sendable { var title, status, assignee, result: String; var detail, project, task, team: String? }
+    /// A task names its project; an appointment has none.
+    struct Item: Decodable, Sendable { var title, kind: String; var project: String?; var days, hour: Int?; var done: Bool? }
+    struct Planner: Decodable, Sendable { var items: [Item] }
+    struct Loop: Decodable, Sendable {
+        struct Step: Decodable, Sendable { var kind, text: String }
+        var goal, state: String
+        var steps: [Step]
+    }
+    struct Project: Decodable, Sendable { var name: String; var goal, about: String?; var memory: [String]? }
+    struct Page: Decodable, Sendable { var title, text: String }
+    struct Note: Decodable, Sendable { var text: String; var kind, why: String? }
+    struct TeamMemory: Decodable, Sendable { var team: String; var notes: [String] }
+    struct Team: Decodable, Sendable { var name, mode: String; var members: [String]; var lead: String? }
+    struct Department: Decodable, Sendable { var name, mode: String; var lead: String? }
+    struct StickyNote: Decodable, Sendable { var text: String; var color: String? }
+    /// One piece of work: who did it, what was asked and the answer.
+    struct Work: Decodable, Sendable { var member, input, output: String; var children: [Work]? }
+    struct Run: Decodable, Sendable {
+        struct Step: Decodable, Sendable { var kind, title, detail: String }
+        var member, input, output: String
+        var children: [Work]?
+        var job, project, task, team, card, error: String?
+        var hoursAgo, minutes: Double
+        var steps: [Step]?
+    }
 
     var id, title, summary: String
+    /// The name of the folder of files this sample brings (spec section 71): `WFSampleFolder` has them.
+    var folder: String?
     var company: Company
     var coordinator: String
     var members: [Member]
@@ -1869,6 +2019,19 @@ struct WFSample: Decodable, Identifiable, Sendable {
     var connectors: [Connector]
     var cards: [Card]
     var planner: Planner
+    /// Company goals, by name. On this platform a goal is a planner item.
+    var goals: [String]?
+    var loops: [Loop]?
+    var projects: [Project]?
+    var ontology: [Page]?
+    /// Company memory: what every agent knows about the CEO and the company.
+    var handbook: [Note]?
+    var teamMemory: [TeamMemory]?
+    /// Teams the CEO made beside the departments, and how each department works.
+    var teams: [Team]?
+    var departments: [Department]?
+    var ceoNotes: [StickyNote]?
+    var runs: [Run]?
 
     /// The first is the one a new user is offered first.
     static let all: [WFSample] = {
@@ -1876,6 +2039,51 @@ struct WFSample: Decodable, Identifiable, Sendable {
         // swiftlint:disable:next force_try
         try! JSONDecoder().decode([WFSample].self, from: Data(json.utf8))
     }()
+    static func named(_ id: String) -> WFSample? { all.first { $0.id == id } }
+
+    /// An id that is the same on every device and in every load: the sample's planner items and goals are found again
+    /// by it from a card, a run and a loop. `kind` 1 is an item, 2 a goal, 3 a team; `number` counts from 1.
+    static func uuid(_ sample: String, _ kind: Int, _ number: Int) -> UUID {
+        // FNV-1a over the sample's id.
+        var hash: UInt64 = 0xcbf29ce484222325
+        for byte in sample.utf8 { hash = (hash ^ UInt64(byte)) &* 0x100000001b3 }
+        let text = String(format: "5A3C%04X-%04X-4000-8000-%08X%04X", Int(truncatingIfNeeded: hash >> 48) & 0xFFFF, kind & 0xFFFF, UInt32(truncatingIfNeeded: hash), number & 0xFFFF)
+        return UUID(uuidString: text) ?? UUID()
+    }
+    /// The id of a sample's planner item, by its title: the same in the planner, on its card and on its run.
+    func itemID(_ title: String?) -> String? {
+        planner.items.firstIndex { $0.title == title }.map { WFSample.uuid(id, 1, $0 + 1).uuidString }
+    }
+    /// The id of a goal, by its name, as a loop holds it.
+    func goalID(_ name: String) -> String? {
+        (goals ?? []).firstIndex(of: name).map { WFSample.uuid(id, 2, $0 + 1).uuidString.lowercased() }
+    }
+
+    /// One row of the sample's planner, ready to be made: its id, its project, when it is due and whether it is done.
+    struct PlanItem: Equatable, Sendable { var id: UUID; var title: String; var isAppointment: Bool; var project: String?; var date: Date?; var done: Bool; var createdAt: Date }
+    struct Plan: Equatable, Sendable {
+        /// The goals, in order, with the ids the loops hold.
+        var goals: [(id: UUID, title: String)]
+        /// The projects that have a task, in the sample's order: each is a folder under Projects.
+        var projects: [String]
+        var items: [PlanItem]
+        static func == (a: Plan, b: Plan) -> Bool { a.projects == b.projects && a.items == b.items && a.goals.map(\.id) == b.goals.map(\.id) && a.goals.map(\.title) == b.goals.map(\.title) }
+    }
+    /// The sample's goals, tasks and appointments (spec sections 30, 37 and 71). A task belongs to the project it names;
+    /// an appointment has none. Without an hour an item is due at the end of that day.
+    func plan(now: Date = Date(), calendar: Calendar = .current) -> Plan {
+        let today = calendar.startOfDay(for: now), names = Set((projects ?? []).map(\.name))
+        let items = planner.items.enumerated().map { index, row -> PlanItem in
+            let date = row.days.flatMap { calendar.date(byAdding: .day, value: $0, to: today) }
+                .flatMap { calendar.date(bySettingHour: row.hour ?? 23, minute: row.hour == nil ? 59 : 0, second: 0, of: $0) }
+            let task = row.kind != "appointment", done = row.done == true
+            // Tasks are listed newest first: the first of the sample is the newest.
+            return PlanItem(id: WFSample.uuid(id, 1, index + 1), title: row.title, isAppointment: !task, project: task ? row.project.flatMap { names.contains($0) ? $0 : nil } : nil, date: date, done: done,
+                            createdAt: now.addingTimeInterval(-60 * Double(index) - (done ? 60 * Double(planner.items.count) : 0)))
+        }
+        let used = Set(items.compactMap(\.project))
+        return Plan(goals: (goals ?? []).enumerated().map { (WFSample.uuid(id, 2, $0 + 1), $1) }, projects: (projects ?? []).map(\.name).filter(used.contains), items: items)
+    }
 }
 
 /// A ready-made agent: name, role, soul and instructions.

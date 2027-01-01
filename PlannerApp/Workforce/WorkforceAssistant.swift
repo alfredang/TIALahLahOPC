@@ -186,6 +186,14 @@ extension WFAssistant {
     /// The lead is the first one ticked until another is chosen; a lead that is unticked gives way to the next.
     static func groupLead(ticked: [String], chosen: String) -> String { ticked.contains(chosen) ? chosen : ticked.first ?? "" }
 
+    /// The group chat that is there already (spec section 71): a team of the CEO's own with that name, without case, the
+    /// same agents in any order and the same lead. Start chat opens it and makes no second team. Nil when there is none:
+    /// a team of that name with other agents is refused as before.
+    static func sameGroupChat(_ teams: [WFTeamRecord], name: String, ticked: [String], chosen: String) -> String? {
+        let want = name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(), lead = groupLead(ticked: ticked, chosen: chosen), set = Set(ticked)
+        return teams.first { $0.name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == want && $0.memberIds.count == set.count && $0.memberIds.allSatisfy(set.contains) && ($0.leadId ?? $0.memberIds.first) == lead }?.id
+    }
+
     /// What stops Start chat; nil when nothing does.
     static func groupChatCheck(name: String, ticked: [String]) -> String? {
         name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? groupName : ticked.count < 2 ? groupTwo : nil

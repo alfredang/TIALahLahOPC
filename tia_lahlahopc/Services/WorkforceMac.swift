@@ -633,6 +633,9 @@ final class WorkforceMacSupport {
                                     + (skill.files.isEmpty ? [] : [.init(name: "Its files, as text", value: skill.files.map(\.path).joined(separator: "\n"))]),
                                  canRemember: false, title: WFSkillShop.question(agent, skill.name), yes: WFSkillShop.addSkill, no: WFSkillShop.no), "skill-" + run)
         }
+        // The folder of files a sample company brings (spec section 71). A disk that refuses is no reason to refuse the
+        // sample: the + menu makes the folder again and says why it cannot.
+        workforce.onSampleLoaded = { sample in _ = try? SampleFolders.make(for: sample.id) }
         // A page on the web in the CEO's browser (spec section 58): https only, and asked each time.
         workforce.engine.pageAsk = { agent, url, host, run in
             await asked(OwnerAsk(agent: agent, connector: "The browser", message: WFOutputs.pageAskText, details: [.init(name: WFOutputs.pageDetail, value: String(url.prefix(1_000)))],
@@ -877,6 +880,10 @@ extension WorkforceMacSupport {
 
     func runSelfTestIfRequested() {
         NSLog("WF-SELFTEST demo=%d path=%@", Workforce.isDemo ? 1 : 0, UserDefaults.standard.string(forKey: "workforceSelfTest") ?? "none")
+        #if DEBUG
+        // `-debugLoadSample kopi-kakis` on sample data: that sample company in place of the team, with its planner, for pictures.
+        if Workforce.isDemo, let id = UserDefaults.standard.string(forKey: "debugLoadSample") { Workforce.shared.debugLoadSample(id) }
+        #endif
         // `-workforceStarterTeam YES` on sample data: the starter team, for pictures of the pages.
         if Workforce.isDemo, UserDefaults.standard.bool(forKey: "workforceStarterTeam") {
             let store = Workforce.shared.store

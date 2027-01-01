@@ -1,7 +1,7 @@
 // Tests for the Workforce engine (docs/WORKFORCE-SPEC.md, section 10): schedules, the org chart,
 // the team file, iCloud merge, the model wire formats, the MCP client and the agent run loop,
 // against a scripted network. Nothing here calls a real provider.
-// Run: xcrun swiftc -D DEBUG -parse-as-library PlannerApp/Workforce/Workforce{JSON,Models,Schedule,Providers,MCP,Store,Engine,Roster,Live,Flow,Samples,Teams,Goals,Assistant,Files,Readable,Outputs,Slides,SkillShop,MemoryFile,Sound,Accounts,OwnAccounts,MemoryRules,MemoryTidy,Defaults}.swift scripts/test-workforce.swift -o /tmp/lahlah-workforce-tests && /tmp/lahlah-workforce-tests   (prints "OK: N checks passed")
+// Run: xcrun swiftc -D DEBUG -parse-as-library PlannerApp/Workforce/Workforce{JSON,Models,Schedule,Providers,MCP,Store,Engine,Roster,Live,Flow,Samples,Teams,Goals,Assistant,Files,Readable,Outputs,Slides,SkillShop,MemoryFile,Sound,Accounts,OwnAccounts,MemoryRules,MemoryTidy,Defaults,SampleFolder,SampleFiles}.swift scripts/test-workforce.swift -o /tmp/lahlah-workforce-tests && /tmp/lahlah-workforce-tests   (prints "OK: N checks passed")
 import Foundation
 
 /// A network that answers from a script and remembers what it was sent.
@@ -237,17 +237,18 @@ struct WorkforceTests {
                                          secrets: WFMemorySecrets(), defaults: UserDefaults(suiteName: "wf-test-" + UUID().uuidString)!)
         check(sampleStore.loadSampleCompany(now: at("2026-12-26T02:00:00Z")), "the sample company loads into an empty team")
         let sample = sampleStore.doc
-        check(sample.members.count == 11 && sample.members.filter(\.isAgent).count == 8 && sample.skills.count == 1 && sample.connectors.isEmpty && sample.cards.count == 3,
-              "Kopi Kakis: 11 members, 8 of them agents, 1 skill, no connector, 3 cards: \(sample.members.count) \(sample.skills.count) \(sample.connectors.count) \(sample.cards.count)")
-        equal(sample.companyName, "Kopi Kakis", "the first sample is Kopi Kakis")
-        check(sample.mission.hasPrefix("To celebrate local coffee culture") && !sample.vision.isEmpty && !sample.about.isEmpty, "with its mission, vision and profile")
-        equal(sample.coordinator?.name, "Denise", "Denise is the coordinator")
+        equal([sample.members.count, sample.members.filter(\.isAgent).count, sample.skills.count, sample.connectors.count, sample.cards.count], [19, 16, 4, 2, 8],
+              "Kopi Kaki Co.: 19 members, 16 of them agents, 4 skills, 2 connectors, 8 cards")
+        equal(sample.companyName, "Kopi Kaki Co.", "the first sample is Kopi Kaki Co.")
+        check(!sample.mission.isEmpty && !sample.vision.isEmpty && !sample.about.isEmpty && !sample.revenueModel.isEmpty, "with its mission, vision, profile and how it earns")
+        equal(sample.coordinator?.name, "Mia", "Mia is the coordinator")
         equal(sample.member(sample.coordinator?.managerId)?.name, "You", "and reports to You")
         let briefs = sample.members.flatMap(\.schedules)
         check(briefs.first?.name == "Morning brief" && briefs.allSatisfy { !$0.enabled && $0.kind == .daily }, "its schedules are daily and switched off")
         check(!WFScheduleMath.isDue(briefs[0], firstSeen: at("2026-01-01T00:00:00Z"), now: at("2027-01-01T00:00:00Z"), calendar: singapore), "so none is ever due")
-        check(sample.members.allSatisfy { $0.connectorIds.isEmpty } && sample.members.contains { $0.skillIds == [sample.skills[0].id] } && sample.members.contains { !$0.memory.isEmpty },
-              "the skill and a memory note belong to someone, and nobody has a connector")
+        check(sample.connectors.allSatisfy { connector in !connector.enabled && sample.members.contains { $0.connectorIds.contains(connector.id) } }
+              && sample.skills.allSatisfy { skill in sample.members.contains { $0.skillIds.contains(skill.id) } } && sample.members.contains { $0.isAgent && !$0.memory.isEmpty },
+              "37: every skill and connector is given to an agent, the connectors are switched off, and an agent has a memory note")
         check(sample.cards.allSatisfy { $0.createdBy == "admin" && sample.member($0.assigneeId) != nil }, "the cards are created by admin and assigned")
         check((try? sample.validate()) != nil, "the sample is a valid team file")
         check(!sampleStore.loadSampleCompany() && sampleStore.doc == sample, "loading it again is refused and changes nothing")
@@ -258,13 +259,17 @@ struct WorkforceTests {
             check((try? made.validate()) != nil && made.roots.count == 1 && made.cards.allSatisfy { made.member($0.assigneeId) != nil } && made.members.filter(\.isAgent).allSatisfy { !$0.soul.isEmpty && !$0.systemPrompt.isEmpty },
                   "\(info.id): one person at the top, every card assigned, every agent with a soul and instructions")
             check(zip(info.members, made.members).allSatisfy { $0.reportsTo == made.member($1.managerId)?.name }, "\(info.id): the org chart is the file's")
-            check(info.planner.items.allSatisfy { info.planner.lists.indices.contains($0.list) }, "\(info.id): every planner row has a list")
+            check(info.planner.items.allSatisfy { $0.kind == "appointment" ? $0.project == nil : made.projects.map(\.name).contains($0.project ?? "") },
+                  "\(info.id): every task names a project of the sample, and no appointment does")
         }
         // Replacing a team: the old one is deleted, not merged back by iCloud.
         let mode = sampleStore.doc.mode
-        check(sampleStore.loadSampleCompany(WFSample.all[1], replace: true) && sampleStore.doc.companyName == "Drama Mama" && sampleStore.doc.coordinator?.name == "Ah Long", "Drama Mama takes the place of Kopi Kakis")
-        check(sampleStore.doc.members.count == 17 && sampleStore.doc.members.filter(\.isAgent).count == 16 && sampleStore.doc.cards.count == 3 && sampleStore.doc.skills.count == 1 && sampleStore.doc.connectors.isEmpty,
-              "17 members, 16 of them agents, and nothing of the old team")
+        let kopiRuns = sampleStore.runs.count
+        check(sampleStore.loadSampleCompany(WFSample.all[1], replace: true) && sampleStore.doc.companyName == "Drama Mama" && sampleStore.doc.coordinator?.name == "Ah Long", "Drama Mama takes the place of Kopi Kaki Co.")
+        equal([sampleStore.doc.members.count, sampleStore.doc.members.filter(\.isAgent).count, sampleStore.doc.cards.count, sampleStore.doc.projects.count], [17, 16, 8, 3], "17 members, 16 of them agents, 8 cards, 3 projects")
+        check(!sampleStore.doc.members.contains { $0.name == "Mia" } && !sampleStore.doc.projects.contains { $0.name == "Bank pitch deck" } && !sampleStore.doc.teams.contains { $0.name == "Kopi Social Team" } && sampleStore.doc.sample == "drama-mama",
+              "and nothing of the old team")
+        equal(sampleStore.runs.count, kopiRuns, "30: a history that is not empty gets no finished work of the second sample")
         check(sampleStore.doc.mode == mode, "the mode is kept")
         let sampleEngine = WorkforceEngine(store: sampleStore, http: FakeHTTP())
         sampleStore.settings.consented = true
@@ -378,7 +383,7 @@ struct WorkforceTests {
         check(starter.doc.members.filter { !$0.isAgent }.allSatisfy { $0.model == WFModelRef() }, "4.2: the person in it is as before")
         let sample = fresh("anthropic", "claude-haiku-5-5")
         sample.loadSampleCompany()
-        check(sample.doc.members.filter(\.isAgent).allSatisfy { $0.model.model == "claude-haiku-5-5" } && sample.doc.cards.count == 3,
+        check(sample.doc.members.filter(\.isAgent).allSatisfy { $0.model.model == "claude-haiku-5-5" } && sample.doc.cards.count == 8,
               "4.2: the sample company's agents take the device default")
         let invalid = fresh("mystery", "gpt-6.3-astra")
         invalid.createStarterTeam()
@@ -400,21 +405,21 @@ struct WorkforceTests {
         // One model for every AI agent.
         let team = fresh("", "")
         team.loadSampleCompany(now: at("2026-12-26T02:00:00Z"))
-        var atlas = team.doc.members.first { $0.name == "Denise" }!
+        var atlas = team.doc.members.first { $0.name == "Mia" }!
         atlas.model.effort = "high"
         try? team.save(atlas)
-        var nova = team.doc.members.first { $0.name == "Rachel" }!
+        var nova = team.doc.members.first { $0.name == "Sasha" }!
         nova.enabled = false
         try? team.save(nova)
         let target = WFModelRef.newAgent(provider: "openai", model: "gpt-6.2-sol")
         let person = team.doc.members.first { !$0.isAgent }!
-        equal(team.doc.agents(notOn: target).count, 8, "4.2: eight AI agents would change, the switched-off one included")
-        equal(team.doc.agents(notOn: WFModelRef()).map(\.name), ["Denise"], "4.2: an agent on the model but with an effort set still changes")
+        equal(team.doc.agents(notOn: target).count, 16, "4.2: sixteen AI agents would change, the switched-off one included")
+        equal(team.doc.agents(notOn: WFModelRef()).map(\.name), ["Mia"], "4.2: an agent on the model but with an effort set still changes")
         let untouched = team.doc
         _ = team.doc.agents(notOn: target)
         check(team.doc == untouched, "4.2: counting changes nothing")
         let stamp = Date()
-        equal(team.useModelForAllAgents(target), 8, "4.2: all eight are changed")
+        equal(team.useModelForAllAgents(target), 16, "4.2: all sixteen are changed")
         let after = team.doc
         check(after.members.filter(\.isAgent).allSatisfy { $0.model.provider == "openai" && $0.model.model == "gpt-6.2-sol" && $0.model.effort.isEmpty },
               "4.2: every AI agent is on the model with the default effort")
@@ -423,7 +428,7 @@ struct WorkforceTests {
         let echo = after.members.first { $0.skillIds.isEmpty == false }!, echoBefore = untouched.members.first { $0.skillIds.isEmpty == false }!
         check(echo.soul == echoBefore.soul && echo.memory == echoBefore.memory && echo.skillIds == echoBefore.skillIds
               && echo.managerId == echoBefore.managerId && echo.runner == echoBefore.runner, "4.2: nothing else about an agent changes")
-        check(after.members.first { $0.name == "Denise" }!.schedules.count == 1 && after.cards == untouched.cards && after.coordinatorId == untouched.coordinatorId,
+        check(after.members.first { $0.name == "Mia" }!.schedules.count == 1 && after.cards == untouched.cards && after.coordinatorId == untouched.coordinatorId,
               "4.2: schedules, cards and the coordinator stay")
         equal(team.useModelForAllAgents(target), 0, "4.2: a second time changes no one")
         check(team.doc == after, "4.2: and leaves the team as it is")
@@ -1573,6 +1578,7 @@ struct WorkforceTests {
         await testSound()
         await testSkillFiles()
         await testChatSkill()
+        await testSampleLabs()
         testMemoryFile()
         await testGroupChat()
         await memoryTidy()
@@ -4154,6 +4160,181 @@ struct WorkforceTests {
         let store = makeStore(), engine = WorkforceEngine(store: store, http: FakeHTTP())
         let before = store.runs.count
         check(engine.chatSkill("Add the skill frontend-design from anthropics/skills on skills.sh.", with: store.doc.assistants[0]) == nil && store.runs.count == before, "71: a sentence that asks for a skill goes to the agent")
+    }
+
+    // MARK: A sample fills every page, and the Kopi Kaki sample for the labs (spec sections 30, 37 and 71)
+
+    @MainActor
+    static func testSampleLabs() async {
+        let now = at("2027-01-01T02:00:00Z")
+        var singapore = Calendar(identifier: .gregorian)
+        singapore.timeZone = TimeZone(identifier: "Asia/Singapore")!
+        guard let kopi = WFSample.named("kopi-kakis"), let drama = WFSample.named("drama-mama") else { check(false, "71: the two samples are there"); return }
+        let team = WorkforceDoc.sampleCompany(kopi, now: now)
+        func member(_ name: String) -> WFMember { team.members.first { $0.name == name } ?? WFMember() }
+        func id(_ name: String) -> String { member(name).id }
+
+        // What it holds.
+        equal([team.members.count, team.projects.count, team.skills.count, team.connectors.count], [19, 7, 4, 2], "71: Kopi Kaki Co. loads with 19 members, 7 projects, 4 skills and 2 connectors")
+        equal(WorkforceDoc.sampleCompany(drama, now: now).members.count, 17, "30: Drama Mama loads with 17 members")
+        equal(team.members.prefix(8).map(\.name), ["You", "Mia", "Sasha", "Rafi", "Lin", "Farah", "Ivy", "Pixel"], "71: the members are the course's")
+        equal(team.projects.suffix(3).map(\.name), ["Kopi Kaki website", "Bank pitch deck", "Launch posts for three networks"], "71: the last three projects are the labs'")
+        check(team.projects.allSatisfy { project in !project.goal.isEmpty && (kopi.goals ?? []).contains(project.goal) && !project.about.isEmpty && !project.memory.isEmpty }, "71: each project has a goal of the sample, a description and project memory")
+        equal(team.skills.map(\.name), ["kopi-brand-voice", "brand-compliance-audit", "short-video-script", "corporate-quote"], "71: the sample keeps its four skills: what a lab adds by hand is not there")
+        equal(team.sample, "kopi-kakis", "37: which sample is loaded is kept in the team file")
+        check((try? WorkforceDoc(json: team.json))?.sample == "kopi-kakis" && WorkforceDoc().json["sample"].stringValue == nil, "37: it survives the team file, and a team without a sample is written without it")
+        check((try? team.validate()) != nil, "71: the sample is a valid team file")
+        equal(member("Mia").responsibilities.components(separatedBy: "\n").count, 3, "30: a member's responsibilities are loaded")
+
+        // Every page has something to show (spec sections 30 and 37).
+        for info in WFSample.all {
+            let made = WorkforceDoc.sampleCompany(info, now: now)
+            equal(made.ontology.prefix(4).map(\.title), ["Customers", "Suppliers", "Processes", "Policies"], "30: \(info.id): the first four ontology pages")
+            equal(made.ontology.count, 6, "30: \(info.id): six pages of the Company Ontology")
+            equal(made.ceoNotes.map(\.color).sorted(), ["blue", "green", "orange", "pink", "purple", "yellow"], "30: \(info.id): six CEO notes, one of each colour")
+            let handbook = made.ceo?.memory ?? []
+            equal([handbook.filter { $0.kind == .instruction }.count, handbook.filter { $0.kind == .note }.count], [3, 2], "30: \(info.id): the CEO's memory has three standing instructions and two notes")
+            check(handbook.contains { !$0.why.isEmpty }, "30: \(info.id): an instruction keeps its reason")
+            check(made.teamMemory.count >= 3 && made.teamMemory.keys.allSatisfy { key in made.allTeams.contains { $0.id == key && $0.kind == .department } }, "30: \(info.id): team memory for its departments, under dept:<name>")
+            check(made.cards.allSatisfy { made.project($0.projectId) != nil && made.member($0.assigneeId) != nil }, "30: \(info.id): a project on every card")
+            check(made.cards.allSatisfy { card in card.teamId == nil || (card.status != .triage && card.status != .running && (card.status != .todo || made.member(card.assigneeId)?.isAgent == false)) },
+                  "30: \(info.id): a card of a team is never one an agent would pick up by itself")
+            equal(made.goalLoops.map { "\($0.state.rawValue) \($0.phase?.rawValue ?? "") \($0.steps.map(\.kind.rawValue).joined(separator: ","))" }, ["review act plan,approval,report", "plan evaluate plan"], "37: \(info.id): two loops, in review and in plan")
+            check(made.goalLoops.allSatisfy { $0.agent == made.coordinatorId && $0.steps.allSatisfy { $0.run == nil } } && made.goalLoops.map(\.goal) == [info.goalID(info.goals?[0] ?? ""), info.goalID(info.goals?[1] ?? "")],
+                  "37: \(info.id): the coordinator's loops, on the first two goals, with no run")
+            equal(made.goalsWaiting, 2, "37: \(info.id): the sidebar's CEO Goals count is 2")
+            let jobs = made.members.flatMap(\.schedules)
+            check(jobs.count >= 3 && jobs.allSatisfy { !$0.enabled && WFWorkflow.start($0.prompt, agent: "A").count >= 3 }, "37: \(info.id): at least three scheduled jobs, paused, each with three steps or more")
+            check(made.skills.count >= 3 && made.connectors.count >= 2 && made.connectors.allSatisfy { !$0.enabled }, "37: \(info.id): at least three skills and two connectors, the connectors switched off")
+
+            // Its finished work.
+            let runs = made.sampleRuns(info, now: now), top = runs.filter { $0.parentRunId == nil }
+            equal([top.count, top.filter { $0.status == .failed }.count, runs.count - top.count], [5, 1, info.id == "kopi-kakis" ? 8 : 0], "30: \(info.id): five finished tasks, one failed, and the runs under another")
+            check(runs.map(\.startedAt) == runs.map(\.startedAt).sorted(by: >) && runs.allSatisfy { $0.status != .running && $0.endedAt != nil && made.member($0.memberId) != nil }, "30: \(info.id): newest first, all ended")
+            let first = made.members.flatMap(\.schedules).first
+            check(top.contains { $0.job == first?.id && $0.origin == "schedule" && $0.flow?.isEmpty == false && $0.flow?.allSatisfy { $0.state == .done } == true }, "37: \(info.id): the first job has a finished run with every step ticked")
+            check(top.contains { $0.status == .failed && $0.job != nil && $0.flow == nil && !$0.error.isEmpty }, "30: \(info.id): the scheduled run that failed says why")
+        }
+        let kopiText = WFSample.json.components(separatedBy: "\"id\": \"drama-mama\"")[0]
+        check(!kopiText.contains("1 Mar") && !kopiText.contains("Kopi Kakis") && kopiText.contains("1 February 2027") && kopiText.contains("1 to 14 February 2027") && kopiText.contains("15 January to 14 February 2027"),
+              "30: the launch is on 1 February 2027 everywhere in Kopi Kaki Co.")
+        for exact in ["outputs/website/index.html", "outputs/deck/kopi-kaki-pitch.pptx", "outputs/social/approval-log.md", "SGD 6.80", "15 January 2027", "SGD 50,000", "anthropics/skills", "375 px"] {
+            check(WFSample.json.contains(exact), "71: the labs' own words: \(exact)")
+        }
+
+        // The teams, and each team's task in its shape.
+        equal(team.allTeams.map { "\($0.name) \($0.mode.rawValue) \(team.member($0.leadId)?.name ?? "-") \($0.memberIds.count)" },
+              ["Everyone hub Mia 19", "Social media marketing hub Sasha 6", "Video production kanban Paco 6", "Business development a2a Bella 5", "Kopi Social Team hub Sasha 6"], "30: Kopi Kaki Co.'s teams, after Everyone")
+        let own = team.teams.filter { !$0.memberIds.isEmpty }
+        equal(own.map { "\($0.name) \($0.mode.rawValue) \(team.member($0.leadId)?.name ?? "-") \($0.memberIds.compactMap { team.member($0)?.name }.joined(separator: ", "))" },
+              ["Kopi Social Team hub Sasha Sasha, Rafi, Lin, Farah, Ivy, Pixel"], "71: its own teams: one, the group chat of Lab 4")
+        check(team.assistantTeams.contains { $0.name == "Kopi Social Team" }, "71: it is in the AI assistant's menu from the start")
+        let runs = team.sampleRuns(kopi, now: now)
+        func under(_ run: WFRun) -> [WFRun] { runs.filter { $0.parentRunId == run.id } }
+        func task(_ lead: String) -> WFRun? { runs.first { $0.parentRunId == nil && $0.memberId == id(lead) && $0.job == nil } }
+        let hub = task("Sasha"), board = task("Vera"), ring = task("Bella")
+        equal([hub?.mode, hub?.teamId, hub?.origin], ["hub", "dept:social media marketing", "task"], "30: the hub team's task")
+        equal(hub.map { under($0).map { "\(team.member($0.memberId)?.name ?? "") \($0.origin)" } } ?? [], ["Rafi delegate", "Ivy delegate", "Farah delegate", "Lin delegate", "Pixel delegate"].reversed(), "30: with a delegate run for each of the five")
+        equal(hub?.steps.filter { $0.kind == .handoff }.map(\.title), ["Delegated to Rafi", "Delegated to Ivy", "Delegated to Farah", "Delegated to Lin", "Delegated to Pixel"], "30: and a hand-off step for each, in order")
+        equal(hub?.itemId, kopi.itemID("Draft the week 1 teaser posts for four channels"), "30: a run belongs to the planner task it was given as")
+        let voice = team.cards.first { $0.title == "Record the voice-over for the launch video" }
+        equal([board?.origin, board?.mode, board?.teamId, board?.input.hasPrefix("Card \(voice?.id8 ?? "-"): ") == true ? "card" : "no"], ["card", "kanban", "dept:video production", "card"], "30: the Kanban team's task is the work on a card")
+        equal(team.cards.filter { $0.teamId == "dept:video production" }.map { "\($0.status.rawValue)\($0.status == .todo ? " " + (team.member($0.assigneeId)?.name ?? "") : "")" }, ["done", "done", "review", "todo Hui Min", "blocked"], "30: five cards on the Video production board")
+        equal([ring?.mode, ring?.teamId], ["a2a", "dept:business development"], "30: the A2A team's task")
+        let cory = ring.flatMap { r in under(r).first { $0.memberId == id("Cory") } }
+        check(ring.map { Set(under($0).map(\.memberId)) == Set([id("Cory"), id("Poppy")]) && under($0).allSatisfy { $0.origin == "message" } } == true && cory.map { under($0).map(\.memberId) } == [id("Cara")],
+              "30: with message runs for Cory, Cara under Cory, and Poppy")
+        check(ring?.steps.contains { $0.title == "Message to Cory" } == true, "30: and Message to steps")
+
+        // What a lab switches on is on the list, switched off.
+        let brand = team.skills.first { $0.name == "kopi-brand-voice" }?.id ?? ""
+        equal(["Mia", "Pixel", "Ivy", "Rafi"].map { member($0).place(of: brand, in: .skills) }, [.off, .off, .on, .gone], "71: Mia and Pixel have kopi-brand-voice on their list, switched off")
+        equal(team.connectors.map { member("Mia").place(of: $0.id, in: .connectors) }, [.off, .off], "71: Mia has both connectors on her list, switched off")
+        equal(team.connectors.map(\.name), ["Pre-order app", "Social scheduler"], "71: the two connectors")
+
+        // The planner: 33 tasks and 3 appointments, each task in its project.
+        let plan = kopi.plan(now: now, calendar: singapore)
+        equal([plan.items.count, plan.items.filter { !$0.isAppointment }.count, plan.items.filter(\.isAppointment).count], [36, 33, 3], "71: 36 planner items: 33 tasks and 3 appointments")
+        equal(["Kopi Kaki website", "Bank pitch deck", "Launch posts for three networks"].map { name in plan.items.filter { $0.project == name }.count }, [5, 4, 6], "71: five tasks for the website, four for the deck, six for the posts")
+        check(plan.items.filter { ["Kopi Kaki website", "Bank pitch deck", "Launch posts for three networks"].contains($0.project ?? "") }.allSatisfy { !$0.done }, "71: none of the labs' tasks is done")
+        check(plan.items.suffix(3).allSatisfy { $0.isAppointment && $0.project == nil } && plan.items.dropLast(3).allSatisfy { !$0.isAppointment && $0.project != nil }, "71: the appointments come last and have no project; every task has one")
+        equal(plan.projects, team.projects.map(\.name), "37: what were its lists are its projects")
+        equal(plan.goals.map(\.title), kopi.goals ?? [], "30: three company goals")
+        equal(plan.goals.map { $0.id.uuidString.lowercased() }.prefix(2).map { $0 }, team.goalLoops.map(\.goal), "37: a loop names its goal by the id the planner gives it")
+        equal(Set(plan.items.map(\.id)).count + Set(plan.goals.map(\.id)).count, 39, "71: every item and goal has its own id")
+        equal(plan, kopi.plan(now: now, calendar: singapore), "71: the ids are the same in every load")
+        let researched = plan.items[0], teaser = plan.items[1], visit = plan.items.first { $0.title == "Visit the Tiong Bahru flagship with the contractor" }
+        check(researched.done && researched.date == nil && researched.project == "Gula Melaka Cold Brew launch", "30: the first task is done and has no date")
+        equal([teaser.date, visit?.date], [at("2027-01-02T15:59:00Z"), at("2027-01-05T07:00:00Z")], "30: without an hour an item is due at the end of that day; with one, at that hour")
+        check(team.cards.filter { $0.itemId != nil }.allSatisfy { card in plan.items.contains { $0.id.uuidString == card.itemId && $0.title == card.title } }, "30: a card made from a task holds that task's id")
+
+        // Loading through the store: the finished work goes into an empty history only.
+        let store = WorkforceStore(directory: FileManager.default.temporaryDirectory.appendingPathComponent("wf-test-" + UUID().uuidString), secrets: WFMemorySecrets(), defaults: UserDefaults(suiteName: "wf-test-" + UUID().uuidString)!)
+        check(store.loadSampleCompany(kopi, now: now) && store.doc.sample == "kopi-kakis", "71: the sample loads into an empty team")
+        equal("\(store.runs.count) \(store.topLevelRuns.count) \(store.runs.first?.memberName ?? "-")", "13 5 Mia", "30: five finished tasks with eight under them, the newest first")
+        check(WorkforceEngine(store: store, http: FakeHTTP()).tick().isEmpty, "30: nothing of a sample runs until the user starts it")
+        store.clearGoalLoops()
+        check(store.doc.goalLoops.isEmpty && store.doc.projects.count == 7, "71: a planner in use gets no goals, so the loops go and the rest stays")
+
+        // New group chat opens a group chat that is there already.
+        let six = ["Pixel", "Ivy", "Farah", "Lin", "Rafi", "Sasha"].map(id), there = own.first?.id
+        equal(WFAssistant.sameGroupChat(team.teams, name: " kopi social team ", ticked: six, chosen: id("Sasha")), there, "71: the same name without case, the same agents in any order and the same lead: the team that is there")
+        equal(WFAssistant.sameGroupChat(team.teams, name: "Kopi Social Team", ticked: ["Sasha", "Rafi", "Lin", "Farah", "Ivy", "Pixel"].map(id), chosen: ""), there, "71: Sasha ticked first leads")
+        equal(WFAssistant.sameGroupChat(team.teams, name: "Kopi Social Team", ticked: six, chosen: id("Rafi")), nil, "71: with the lead Rafi it is not that team")
+        equal(WFAssistant.sameGroupChat(team.teams, name: "Kopi Social Team", ticked: Array(six.dropFirst()), chosen: id("Sasha")), nil, "71: without Pixel it is not that team")
+        equal(WFAssistant.sameGroupChat(team.teams, name: "Kopi Social Team", ticked: six, chosen: ""), nil, "71: Pixel was ticked first, so Pixel would lead")
+        equal(WFAssistant.sameGroupChat(team.teams, name: "Launch crew", ticked: six, chosen: id("Sasha")), nil, "71: a name no team has is a new team")
+        equal(WFAssistant.sameGroupChat(team.teams, name: "Social media marketing", ticked: [], chosen: ""), nil, "71: a department is never taken for a group chat")
+        equal(team.teamProblem(WFAssistant.groupChat(name: "Kopi Social Team", ticked: six, chosen: id("Rafi"))), "There is already a team called Kopi Social Team.", "71: the same name with another lead is refused as before")
+        check(team.teamProblem(WFAssistant.groupChat(name: "Launch crew", ticked: six, chosen: id("Sasha"))) == nil, "71: a new name makes a new team")
+
+        // The kopi-kaki folder.
+        equal(WFSample.all.map { "\($0.id) \($0.folder ?? "-")" }, ["kopi-kakis kopi-kaki", "drama-mama -"], "71: only Kopi Kaki Co. brings a folder")
+        equal(WFSampleFolder.all.map { "\($0.sample) \($0.folder)" }, ["kopi-kakis kopi-kaki"], "71: the folder of kopi-kakis is kopi-kaki")
+        check(WFSampleFolder.of("drama-mama") == nil && WFSampleFolder.of("") == nil, "71: drama-mama has none, and no sample has none")
+        guard let folder = WFSampleFolder.of("kopi-kakis") else { check(false, "71: the folder is there"); return }
+        equal(WFSampleFolder.row(folder.folder), "Sample folder: kopi-kaki", "71: the row in the + menu")
+        equal(folder.files.map(\.path), ["AGENTS.md", "assets/brand-palette.png", "assets/cold-brew-product-card.png", "assets/kopi-kaki-logo.png", "brand-guide.md", "campaign-brief.md", "competitors.csv", "compliance-rules.md",
+                                         "customer-reviews.csv", "mia/memory.md", "mia/soul.md", "mia/system-prompt.md", "product-catalogue.csv", "scene-template.html", "skills/kopi-pitch-deck/SKILL.md", "social-comments.csv",
+                                         "souls/ivy.soul.md", "souls/pixel.soul.md", "video-qa-checklist.md", "website-brief.md"], "71: its 20 files")
+        let pictures = folder.files.filter { $0.base64 != nil }
+        equal(pictures.map(\.path), ["assets/brand-palette.png", "assets/cold-brew-product-card.png", "assets/kopi-kaki-logo.png"], "71: three of them pictures")
+        check(folder.files.allSatisfy { WFSampleFolder.safe($0.path) && ($0.text == nil) != ($0.base64 == nil) && ($0.data?.isEmpty == false) }, "71: each file is text or a picture, and none is empty")
+        check(pictures.allSatisfy { $0.data?.prefix(8) == Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]) && $0.data?.suffix(8) == Data([0x49, 0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82]) }, "71: each picture is a whole PNG, byte for byte")
+        func text(_ path: String) -> String { folder.files.first { $0.path == path }?.text ?? "" }
+        check(text("product-catalogue.csv").contains("Gula Melaka Cold Brew,Specialty,6.8,") && text("skills/kopi-pitch-deck/SKILL.md").hasPrefix("---\nname: kopi-pitch-deck\n"), "71: the texts hold what the labs ask for")
+        check(text("AGENTS.md").contains("fictional"), "71: the file AGENTS.md says the data is fictional")
+        equal(text("customer-reviews.csv").trimmingCharacters(in: .whitespacesAndNewlines).components(separatedBy: "\n").count, 61, "71: sixty reviews under their heading")
+        equal(folder.toWrite(there: []).count, 20, "71: into an empty place: 20 files")
+        check(!folder.toWrite(there: ["agents.md", "assets/kopi-kaki-logo.png"]).map(\.path).contains("AGENTS.md") && folder.toWrite(there: folder.files.map(\.path)).isEmpty, "71: a file that is there is not written, whatever its case")
+        let bad = WFSampleFolder(sample: "x", folder: "x", files: ["../a.md", "/a.md", "a\\b.md", ".env", "a/.git/config", "a//b", "", "ok/a.md"].map { WFSampleFolder.File(path: $0, text: "x") })
+        equal(bad.toWrite(there: []).map(\.path), ["ok/a.md"], "71: a path with .., a leading /, a \\ or a name that starts with a dot is never written")
+
+        // Written once, under a temporary folder, and a file that is there is never replaced.
+        let fm = FileManager.default, home = fm.temporaryDirectory.appendingPathComponent("wf-sample-" + UUID().uuidString)
+        defer { try? fm.removeItem(at: home) }
+        do {
+            let root = try folder.write(in: home)
+            equal(root.standardizedFileURL.path, home.appendingPathComponent("kopi-kaki").standardizedFileURL.path, "71: the folder is <home>/kopi-kaki")
+            func all() -> [String] {
+                let base = root.resolvingSymlinksInPath().path + "/"
+                return (fm.enumerator(at: root, includingPropertiesForKeys: [.isRegularFileKey])?.compactMap { $0 as? URL } ?? [])
+                    .filter { (try? $0.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true }.map { String($0.resolvingSymlinksInPath().path.dropFirst(base.count)) }.sorted()
+            }
+            equal(all(), folder.files.map(\.path).sorted(), "71: written into an empty place: its 20 files")
+            equal((try? Data(contentsOf: root.appendingPathComponent("assets/kopi-kaki-logo.png")))?.count, 14_636, "71: the logo arrives byte for byte")
+            check(folder.files.allSatisfy { (try? Data(contentsOf: root.appendingPathComponent($0.path))) == $0.data }, "71: every file on the disk is what the data holds")
+            // The learner changes one file, deletes another and saves work of their own.
+            try Data("mine".utf8).write(to: root.appendingPathComponent("brand-guide.md"))
+            try fm.removeItem(at: root.appendingPathComponent("AGENTS.md"))
+            try fm.createDirectory(at: root.appendingPathComponent("outputs/website"), withIntermediateDirectories: true)
+            try Data("<h1>Kopi</h1>".utf8).write(to: root.appendingPathComponent("outputs/website/index.html"))
+            try folder.write(in: home)
+            equal(try? String(contentsOf: root.appendingPathComponent("brand-guide.md"), encoding: .utf8), "mine", "71: brand-guide.md keeps the change")
+            equal(try? String(contentsOf: root.appendingPathComponent("AGENTS.md"), encoding: .utf8), folder.files[0].text, "71: AGENTS.md is back")
+            equal(try? String(contentsOf: root.appendingPathComponent("outputs/website/index.html"), encoding: .utf8), "<h1>Kopi</h1>", "71: the learner's own work is left")
+            equal(all().count, 21, "71: nothing else is written")
+        } catch { check(false, "71: the folder is written: \(error)") }
     }
 
     // MARK: The memory as a file (spec section 48)

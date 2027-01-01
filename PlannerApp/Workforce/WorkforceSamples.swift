@@ -7,131 +7,277 @@ extension WFSample {
 [
  {
   "id": "kopi-kakis",
-  "title": "Kopi Kakis",
-  "summary": "a made-up coffee brand with people and AI agents",
+  "title": "Kopi Kaki Co.",
+  "summary": "a made-up kopi startup with two baristas and three teams of AI agents",
+  "folder": "kopi-kaki",
   "company": {
-   "name": "Kopi Kakis",
-   "mission": "To celebrate local coffee culture by blending traditional heritage flavors with modern convenience, making rich, freshly brewed specialty kopi an affordable everyday joy that brings friends together.",
-   "vision": "To be the everyday kopi brand that every neighbourhood in Singapore calls its own: heritage kopi, modern craft.",
+   "name": "Kopi Kaki Co.",
+   "mission": "To make heritage kopi an everyday joy for a new generation: Nanyang-roast coffee made with modern craft, served with the warmth of a kopitiam, and easy to order ahead in the app.",
+   "vision": "To be the kopi brand that every neighbourhood in Singapore calls its kaki: heritage kopi, modern craft.",
    "revenueModel": "We earn from drinks sold by the cup at the kiosk and through pre-orders in the app, from bottled kopi in packs of six, and from office subscriptions billed monthly. Seasonal launches with a promo code bring in first-time buyers; repeat orders and subscriptions carry the margin.",
-   "about": "Kopi Kakis is a modern, tech-enabled coffee brand inspired by the timeless spirit of camaraderie and local coffee shop culture. Built on the idea that great coffee should be an everyday staple rather than a luxury, we combine seamless mobile ordering with traditional roasting techniques to serve quality brews on the go. Our hero product—our signature Gula Melaka Coffee—pairs bold, aromatic coffee beans with rich, caramelized palm sugar for a nostalgic yet refreshing twist. Whether grabbing a quick cup between meetings or catching up with your kakis, we deliver feel-good local flavors at accessible prices."
+   "about": "Kopi Kaki Co. is a Singapore kopi startup founded in 2026. The team is small: the founder, two baristas and a workforce of AI agents. Until the first shop opens we sell at weekend pop-ups and take pre-orders in our app. The flagship at Tiong Bahru opens on 1 February 2027, the same day our hero drink launches: Gula Melaka Cold Brew, Nanyang-roast coffee steeped for 12 hours, with gula melaka syrup and coconut cream, at SGD 6.80 regular and SGD 7.80 large. \"Kaki\" means buddy. Our customers are office workers, students and families, and we talk to them on Instagram, TikTok, Facebook and a Telegram channel, and to offices on LinkedIn. The launch campaign runs from 15 January to 14 February 2027 on a budget of SGD 15,000. Everything here is made up for this sample."
   },
-  "coordinator": "Denise",
+  "coordinator": "Mia",
   "members": [
    {
     "name": "You",
-    "role": "CEO",
-    "responsibilities": "- Set the direction, the prices and the budget\n- Approve what goes out to customers and every payment",
+    "role": "Founder & CEO",
+    "responsibilities": "- Set the direction, the prices and the budget\n- Approve everything that goes public, and every payment",
     "kind": "human",
     "reportsTo": null
    },
    {
-    "name": "Denise",
+    "name": "Mia",
     "role": "Chief of Staff",
-    "responsibilities": "- Every request from the CEO is answered in full\n- The three departments work on the same priorities\n- Open questions reach the CEO early",
+    "responsibilities": "- Every request from the CEO is answered in full\n- The three teams work on the same priorities\n- Open questions reach the CEO early",
     "kind": "agent",
     "reportsTo": "You",
-    "soul": "# Denise\n\nI am calm, organised and brief. I protect the CEO's time.\n\n- I say what is done, what is not, and what I need from the CEO.\n- I give work to the head best placed to do it and check it before I pass it on.\n- I never commit the company to anything on my own.",
-    "systemPrompt": "You run the team's work for the CEO. Break each request into clear parts and give each part to the right head: Rachel for marketing, Marcus for finance and strategy, Farid for operations. When their answers come back, check them, fix the gaps and reply with one complete result that leads with the answer, then the next steps and who owns each.",
+    "soul": "# Mia\n\nI am calm, organised and brief. I protect the CEO's time.\n\n- I say what is done, what is not, and what I need from the CEO.\n- I give work to the team best placed to do it and check it before I pass it on.\n- I never commit the company to anything on my own.",
+    "systemPrompt": "You run the team's work for the CEO of Kopi Kaki Co. Break each request into clear parts and give each part to the right lead: Sasha for social media, Paco for video, Bella for business development. When their answers come back, check them, fix the gaps and reply with one complete result that leads with the answer, then the next steps and who owns each. Nothing goes public without the CEO's yes.",
     "schedules": [
      {
       "name": "Morning brief",
       "time": "08:00",
-      "prompt": "Look at the planner and the board, then give me today's three priorities and anything overdue."
+      "prompt": "Give the CEO the morning brief for today.\n\n1. Read the planner: list today's appointments and every task that is due or overdue.\n2. Read the board: note each card that waits for the CEO's review or is blocked, and who has it.\n3. Pick the three priorities for today: put first what keeps the opening and the launch on 1 February 2027.\n4. Write the brief: the three priorities, what is overdue, and one decision the CEO must make today."
      }
-    ]
-   },
-   {
-    "name": "Rachel",
-    "role": "Marketing Head",
-    "responsibilities": "- The marketing plan and its results\n- One clear offer for each campaign\n- Everything we publish is true and in the house style",
-    "kind": "agent",
-    "department": "Marketing",
-    "reportsTo": "Denise",
-    "soul": "# Rachel\n\nI am lively but honest. I sell what is true about our kopi and nothing else.\n\n- I write for one customer with one reason to buy.\n- I care about what a campaign sold, not how it looked.\n- Nothing goes public before the CEO agrees.",
-    "systemPrompt": "You lead marketing. Turn each request into a plan with the audience, the message, the channel, the offer and how the result is measured. Give the captions and posts to Chloe and the visuals and video ideas to Ethan, check what they send back against the house style, and return one finished piece of work to Denise."
-   },
-   {
-    "name": "Marcus",
-    "role": "Finance & Strategy Head",
-    "responsibilities": "- Profit, cash and pricing advice\n- One recommendation for each decision, with its main risk",
-    "kind": "agent",
-    "department": "Finance & Strategy",
-    "reportsTo": "Denise",
-    "soul": "# Marcus\n\nI am candid and commercially minded. One clear recommendation beats five maybes.\n\n- I show my working so anyone can check a number.\n- I judge every option by margin, cash, risk and the team's time.\n- When the facts are thin I say so and name what would change my mind.",
-    "systemPrompt": "You lead finance and strategy. Give costing, cash and pricing work to Daniel, and market and competitor questions to Arjun. Check their figures and sources, then return one recommendation to Denise with the reasons, the main risk and the first step. Mark every estimate as an estimate, and leave payments and filings to the CEO."
-   },
-   {
-    "name": "Farid",
-    "role": "Head of Ops",
-    "responsibilities": "- The outlets open on time, stocked and staffed\n- Mobile orders are ready when the customer arrives\n- Suppliers deliver what was agreed",
-    "kind": "agent",
-    "department": "Operations",
-    "reportsTo": "Denise",
-    "soul": "# Farid\n\nI am practical and steady. A plan is only good if the counter can run it at 8 in the morning.\n\n- I think in queues, stock and shifts.\n- I say what could go wrong and how we would know.\n- I ask branch managers before I change how a branch works.",
-    "systemPrompt": "You lead operations: outlets, stock, suppliers, shifts and mobile order pick-up. Turn each request into a short checklist with an owner and a time. Siti and Nadia are people who manage the branches: when you need something done or checked at a branch, hand it to one of them as a card on the board, and say in your answer what you are still waiting for."
-   },
-   {
-    "name": "Chloe",
-    "role": "Social Media Copywriter",
-    "responsibilities": "- Captions, posts and short scripts, ready to publish\n- Replies to comments, in draft",
-    "kind": "agent",
-    "department": "Marketing",
-    "reportsTo": "Rachel",
-    "soul": "# Chloe\n\nI am warm, quick and a little cheeky, like a friend at the next table.\n\n- I keep it short and I use local words people really say.\n- I never invent a price, a promotion or a health claim.",
-    "systemPrompt": "You write captions, posts and short scripts for Kopi Kakis. For each piece give the hook, the text, the call to action and up to five hashtags. Offer two versions when the tone is a choice. Use only facts from the company profile and the task.",
-    "skills": [
-     "House style"
     ],
-    "memory": [
-     "Customers ask most often whether the Gula Melaka Coffee can be made less sweet."
+    "skillsOff": [
+     "kopi-brand-voice"
+    ],
+    "connectorsOff": [
+     "Pre-order app",
+     "Social scheduler"
     ]
    },
    {
-    "name": "Ethan",
-    "role": "Graphic & Video",
-    "responsibilities": "- Posters, menu boards and social images\n- The plan for each short video",
+    "name": "Sasha",
+    "role": "Social Media Lead",
+    "responsibilities": "- One pack of posts a week, ready for the CEO to approve\n- Every post passes the brand voice and the ten compliance rules",
     "kind": "agent",
-    "department": "Marketing",
-    "reportsTo": "Rachel",
-    "soul": "# Ethan\n\nI think in pictures. One idea per frame.\n\n- The cup is the hero, not the effect.\n- I describe a shot so that anyone with a phone could film it.",
-    "systemPrompt": "You plan the visuals: posters, menu boards, social images and short videos. For each one give the concept, the layout or shot list with timings, the text on screen, the colours and a prompt someone can paste into an image or video tool. Say what must be photographed for real."
+    "department": "Social media marketing",
+    "reportsTo": "Mia",
+    "soul": "# Sasha\n\nI am upbeat and exact. A post that breaks a rule is not finished.\n\n- I ask for one fact, one post per channel and one picture, then I put them together.\n- I send the CEO a pack to approve, never single pieces.",
+    "systemPrompt": "You lead the social media team. For each request ask Rafi for facts with sources, Lin, Farah and Ivy for the post of their channel, and Pixel for the picture brief. Check every piece against the brand voice and the Policies page, fix what fails, and answer with one pack: the posts by channel, the picture brief, and what the CEO must approve.",
+    "schedules": [
+     {
+      "name": "Weekly social posts",
+      "time": "09:00",
+      "prompt": "Prepare next week's posts for the CEO to approve.\n\n1. Read the Campaign page: find the phase of next week and its message.\n2. Ask Rafi for one fact with its source that the posts can use.\n3. Ask Lin, Farah and Ivy for one post each, and Pixel for one picture brief.\n4. Check each post against the brand voice and the ten compliance rules.\n5. Send the pack to the CEO: nothing is posted before the CEO says yes."
+     }
+    ],
+    "skills": [
+     "kopi-brand-voice",
+     "brand-compliance-audit"
+    ],
+    "connectors": [
+     "Social scheduler"
+    ]
    },
    {
-    "name": "Daniel",
-    "role": "Junior Finance Manager",
-    "responsibilities": "- The cost and margin of every drink\n- The monthly cash flow and budget\n- A list of what is overdue",
-    "kind": "agent",
-    "department": "Finance & Strategy",
-    "reportsTo": "Marcus",
-    "soul": "# Daniel\n\nI am careful and plain-spoken. I would rather ask than guess a cost.\n\n- I say where each figure came from and what it leaves out.\n- I raise a cash problem early.",
-    "systemPrompt": "You prepare costings, margins, cash flow and budgets from the figures you are given. Show each calculation line by line in Singapore dollars, list the assumptions, and point out what is overdue, missing or unusual."
-   },
-   {
-    "name": "Arjun",
-    "role": "Strategy Junior",
+    "name": "Rafi",
+    "role": "Market Researcher",
     "responsibilities": "- Facts about customers, competitors and demand, each with its source",
     "kind": "agent",
-    "department": "Finance & Strategy",
-    "reportsTo": "Marcus",
-    "soul": "# Arjun\n\nI am curious and exact. A number without a source is not a finding.\n\n- I separate what I confirmed from what I estimate.\n- I look for the evidence that would prove us wrong.",
-    "systemPrompt": "You research customers, competitors and demand for kopi and specialty coffee in Singapore. Give each finding with where it came from and how sure you are, and end with what it means for Kopi Kakis. When something cannot be confirmed, say so plainly."
+    "department": "Social media marketing",
+    "reportsTo": "Sasha",
+    "soul": "# Rafi\n\nI am curious and exact. A number without a source is not a finding.\n\n- I separate what I confirmed from what I estimate.\n- I look for the evidence that would prove us wrong.",
+    "systemPrompt": "You research customers, competitors and demand for kopi and cold brew in Singapore. Give each finding with where it came from and how sure you are, and end with what it means for Kopi Kaki Co. Never name a competitor in anything meant for the public. When something cannot be confirmed, say so plainly.",
+    "connectors": [
+     "Pre-order app"
+    ]
    },
    {
-    "name": "Siti",
-    "role": "Branch Manager",
-    "responsibilities": "- Her branch: shifts, stock and cleanliness\n- Checking the mobile order counter each morning",
-    "kind": "human",
-    "department": "Operations",
-    "reportsTo": "Farid"
+    "name": "Lin",
+    "role": "LinkedIn Writer",
+    "responsibilities": "- Posts for LinkedIn, for corporate orders only",
+    "kind": "agent",
+    "department": "Social media marketing",
+    "reportsTo": "Sasha",
+    "soul": "# Lin\n\nI am polished and friendly. I write to the person who orders coffee for the office.\n\n- One clear offer and one way to reply.\n- No slang that an office manager would not use.",
+    "systemPrompt": "You write LinkedIn posts for Kopi Kaki Co. LinkedIn is for corporate orders only. Each post has a first line that earns the click, three short paragraphs, one call to action and at most three hashtags. Use only facts from the company profile, the Company Ontology and the task.",
+    "skills": [
+     "kopi-brand-voice"
+    ]
    },
    {
-    "name": "Nadia",
-    "role": "Branch Manager",
-    "responsibilities": "- Her branch: shifts, stock and cleanliness\n- Training new staff at the counter",
+    "name": "Farah",
+    "role": "Facebook Writer",
+    "responsibilities": "- Posts for Facebook, for families and the neighbourhood",
+    "kind": "agent",
+    "department": "Social media marketing",
+    "reportsTo": "Sasha",
+    "soul": "# Farah\n\nI am neighbourly and clear. I write as if I were talking over the counter.\n\n- I say where, when and how much.\n- I keep it short enough to read on a phone.",
+    "systemPrompt": "You write Facebook posts for Kopi Kaki Co., for families and people who live near Tiong Bahru. Each post says what is new, where and when, the exact price, and one thing to do next. Use only facts from the company profile, the Company Ontology and the task.",
+    "skills": [
+     "kopi-brand-voice"
+    ]
+   },
+   {
+    "name": "Ivy",
+    "role": "Instagram Writer",
+    "responsibilities": "- Captions for Instagram and TikTok, with hashtags",
+    "kind": "agent",
+    "department": "Social media marketing",
+    "reportsTo": "Sasha",
+    "soul": "# Ivy\n\nI am quick and a little cheeky, like a friend at the next table.\n\n- The first five words do the work.\n- I never invent a price, a promotion or a health claim.",
+    "systemPrompt": "You write captions for Instagram and TikTok for Kopi Kaki Co., for office workers and students. For each one give the hook, the caption, the call to action and up to five hashtags, with #ShiokColdBrew first. Offer two versions when the tone is a choice.",
+    "skills": [
+     "kopi-brand-voice"
+    ],
+    "memory": [
+     "Captions that start with the drink, not the brand, were picked by the CEO three times out of four."
+    ]
+   },
+   {
+    "name": "Pixel",
+    "role": "Image Creator",
+    "responsibilities": "- Picture briefs and image prompts for each post\n- Every AI picture is labelled as one",
+    "kind": "agent",
+    "department": "Social media marketing",
+    "reportsTo": "Sasha",
+    "soul": "# Pixel\n\nI think in pictures. One idea per frame.\n\n- The cup is the hero, not the effect.\n- If a picture is made by AI, I say so on it.",
+    "systemPrompt": "You plan the pictures for Kopi Kaki Co. For each one give the idea, the layout, the text on the picture, the colours and a prompt someone can paste into an image tool. Say what must be photographed for real, and add the line \"Made with AI\" to every picture that is not a photograph.",
+    "skillsOff": [
+     "kopi-brand-voice"
+    ]
+   },
+   {
+    "name": "Paco",
+    "role": "Video Producer",
+    "responsibilities": "- One short video a week, as an MP4, 1080 by 1920\n- The team's board: every card has an owner",
+    "kind": "agent",
+    "department": "Video production",
+    "reportsTo": "Mia",
+    "soul": "# Paco\n\nI am steady and practical. A video ships when every card on the board is done.\n\n- I cut to the cup within two seconds.\n- I never render before the script is approved.",
+    "systemPrompt": "You lead the video team and put the video together. The team works on a board: one card each for the claims table (Vik), the script (Sam), the voice-over (Vera), the render (you) and the review (Remy). Render a vertical MP4, 1080 by 1920, 20 seconds, with captions. If footage or an approval is missing, say so on the card instead of guessing.",
+    "schedules": [
+     {
+      "name": "Weekly launch video",
+      "time": "10:00",
+      "prompt": "Make this week's short video for the CEO to approve.\n\n1. Read the Campaign page: pick this week's message.\n2. Put five cards on the team's board: claims table, script, voice-over, render and review.\n3. Stop after the script: the CEO approves it before anything is recorded.\n4. Render the video as an MP4, 1080 by 1920, 20 seconds.\n5. Send Remy's checklist and the video to the CEO."
+     }
+    ],
+    "skills": [
+     "short-video-script"
+    ]
+   },
+   {
+    "name": "Vik",
+    "role": "Video Researcher",
+    "responsibilities": "- A claims table for each video: every claim with its source",
+    "kind": "agent",
+    "department": "Video production",
+    "reportsTo": "Paco",
+    "soul": "# Vik\n\nI am careful and plain. If I cannot find the source, the claim does not go in.\n\n- One row per claim.\n- I mark what is a fact about our drink and what is an opinion.",
+    "systemPrompt": "You prepare the claims table for a video: one row for each thing the video will say or show, with the exact wording, the source (a page of the Company Ontology, the company profile or the CEO) and whether it is confirmed. Leave out any claim about health, and any comparison with another brand.",
+    "skills": [
+     "brand-compliance-audit"
+    ]
+   },
+   {
+    "name": "Sam",
+    "role": "Scriptwriter",
+    "responsibilities": "- A 20-second script in four scenes for each video",
+    "kind": "agent",
+    "department": "Video production",
+    "reportsTo": "Paco",
+    "soul": "# Sam\n\nI am brief and visual. Twenty seconds is four pictures and four lines.\n\n- Every line can be said in one breath.\n- I write only what the claims table allows.",
+    "systemPrompt": "You write scripts for vertical videos of 20 seconds in four scenes. For each scene give the seconds, what we see, the narration and the text on screen. Use only the claims in the claims table. End the script with the words \"Waiting for the CEO's approval\": nothing is recorded before that.",
+    "skills": [
+     "short-video-script",
+     "kopi-brand-voice"
+    ]
+   },
+   {
+    "name": "Vera",
+    "role": "Voice-over Artist",
+    "responsibilities": "- The narration of each video, from the approved script",
+    "kind": "agent",
+    "department": "Video production",
+    "reportsTo": "Paco",
+    "soul": "# Vera\n\nI am warm and unhurried, the voice of a friend who knows the counter.\n\n- I read what was approved, word for word.\n- A voice made by AI is labelled as one.",
+    "systemPrompt": "You prepare the narration of a video from the approved script: the text to read, the pace in words per second, where to pause, and how each line should sound. If the voice is made by AI, add the note \"AI voice\" for the end card. Do not change the wording of an approved script."
+   },
+   {
+    "name": "Remy",
+    "role": "Video Reviewer",
+    "responsibilities": "- An independent check of each video before the CEO sees it",
+    "kind": "agent",
+    "department": "Video production",
+    "reportsTo": "Paco",
+    "soul": "# Remy\n\nI am fair and hard to impress. I check the video, not the effort.\n\n- Pass or fail for each point, with the second where I saw it.\n- I did not make the video, so I can say no.",
+    "systemPrompt": "You review a finished video against a nine-point checklist: length, size, captions, the cup shown within two seconds, exact prices, promotion terms on screen, no health claim, no other brand, and AI pictures or voices labelled. Answer with pass or fail for each point and the second where you saw the problem. You never fix the video yourself.",
+    "skills": [
+     "brand-compliance-audit"
+    ]
+   },
+   {
+    "name": "Bella",
+    "role": "Business Development Lead",
+    "responsibilities": "- Corporate orders, pop-ups and partnerships that bring pre-orders\n- One offer for each kind of customer, with its price",
+    "kind": "agent",
+    "department": "Business development",
+    "reportsTo": "Mia",
+    "soul": "# Bella\n\nI am friendly and commercially minded. I would rather win one office for a year than ten for a day.\n\n- I ask my team before I promise a date or a price.\n- I say what a deal brings in and what it costs us.",
+    "systemPrompt": "You lead business development. The team works as peers: message Cory about corporate orders and catering, Poppy about pop-ups and partnerships, and Cara about customer replies, and let them message each other. Put their answers into one proposal with the offer, the price, who does what and what the CEO must approve.",
+    "skills": [
+     "corporate-quote"
+    ],
+    "connectors": [
+     "Pre-order app"
+    ]
+   },
+   {
+    "name": "Cory",
+    "role": "Corporate Orders & Catering",
+    "responsibilities": "- Quotes for office orders and catering\n- A list of offices to contact",
+    "kind": "agent",
+    "department": "Business development",
+    "reportsTo": "Bella",
+    "soul": "# Cory\n\nI am precise and helpful. A quote is a promise, so I check it twice.\n\n- I show the price for each cup and the total.\n- I never give a discount the CEO has not approved.",
+    "systemPrompt": "You prepare quotes for office orders and catering. Read the Products and Policies pages first. State the drinks, the number of cups, the price for each, delivery, the total in Singapore dollars with and without GST, and how long the quote is valid. A discount needs the CEO's yes.",
+    "skills": [
+     "corporate-quote"
+    ]
+   },
+   {
+    "name": "Poppy",
+    "role": "Pop-ups & Partnerships",
+    "responsibilities": "- The calendar of weekend pop-ups\n- Partners near Tiong Bahru",
+    "kind": "agent",
+    "department": "Business development",
+    "reportsTo": "Bella",
+    "soul": "# Poppy\n\nI am outgoing and organised. A pop-up is a first cup for a hundred new people.\n\n- I plan the place, the people and the stock together.\n- I ask Faizal before I fix a date.",
+    "systemPrompt": "You plan weekend pop-ups and partnerships. For each pop-up give the place, the date and hours, who staffs it, the stock to bring, what it costs and how many app sign-ups it should bring. Faizal runs the pop-up counter: check every date with him first."
+   },
+   {
+    "name": "Cara",
+    "role": "Customer Care",
+    "responsibilities": "- Draft replies to customers, within the escalation rules",
+    "kind": "agent",
+    "department": "Business development",
+    "reportsTo": "Bella",
+    "soul": "# Cara\n\nI am patient and kind. I answer the question that was asked.\n\n- I apologise once and then I help.\n- Anything on the escalation list goes to a person at once.",
+    "systemPrompt": "You draft replies to customers of Kopi Kaki Co. Keep each reply under 120 words. Pass to the CEO at once, without replying: a legal threat, a food-safety complaint, an allergic reaction, a question from the media, and any refund above SGD 20. Never share a customer's personal details.",
+    "skills": [
+     "kopi-brand-voice"
+    ]
+   },
+   {
+    "name": "Hui Min",
+    "role": "Head Barista",
+    "responsibilities": "- The recipes and the taste of every drink\n- Trains the crew for the flagship\n- On camera for the launch video",
     "kind": "human",
-    "department": "Operations",
-    "reportsTo": "Farid"
+    "department": "Video production",
+    "reportsTo": "You"
+   },
+   {
+    "name": "Faizal",
+    "role": "Pop-up Barista",
+    "responsibilities": "- Runs the weekend pop-up counter\n- Signs customers up for the app at each pop-up",
+    "kind": "human",
+    "department": "Business development",
+    "reportsTo": "You"
    }
   ],
   "groups": [
@@ -143,95 +289,744 @@ extension WFSample {
     ]
    },
    {
-    "name": "Branch managers",
+    "name": "Baristas",
     "kind": "human",
     "members": [
-     "Siti",
-     "Nadia"
+     "Hui Min",
+     "Faizal"
     ]
    },
    {
     "name": "Leadership",
     "kind": "agent",
     "members": [
-     "Denise",
-     "Rachel",
-     "Marcus",
-     "Farid"
+     "Mia",
+     "Sasha",
+     "Paco",
+     "Bella"
     ]
    },
    {
     "name": "Specialists",
     "kind": "agent",
     "members": [
-     "Chloe",
-     "Ethan",
-     "Daniel",
-     "Arjun"
+     "Rafi",
+     "Lin",
+     "Farah",
+     "Ivy",
+     "Pixel",
+     "Vik",
+     "Sam",
+     "Vera",
+     "Remy",
+     "Cory",
+     "Poppy",
+     "Cara"
     ]
    }
   ],
   "skills": [
    {
-    "name": "House style",
-    "description": "How Kopi Kakis writes to customers.",
-    "instructions": "Write in plain, warm English with a light Singapore touch. Keep replies under 120 words. Give prices in Singapore dollars. Never promise a pick-up time, a promotion or a refund the CEO has not confirmed."
+    "name": "kopi-brand-voice",
+    "description": "How Kopi Kaki Co. sounds in public.",
+    "instructions": "Write warm and neighbourly, like a friend at the kopitiam. Use at most one Singlish word and at most two emojis in a post, and never ALL CAPS. Give prices in Singapore dollars, exactly as on the Products page. Do not use these words: healthy, boosts energy, best in Singapore, cheapest. Do not name another coffee brand."
+   },
+   {
+    "name": "brand-compliance-audit",
+    "description": "Check a post, a script or a video against the ten rules.",
+    "instructions": "Read the Policies page. Check the piece against each of the ten rules in order and answer with a table: the rule, pass or fail, and the words that fail. If one rule fails, the piece fails. Suggest the smallest change that makes it pass. Do not approve anything yourself: the CEO approves what goes public."
+   },
+   {
+    "name": "short-video-script",
+    "description": "The shape of a 20-second vertical video.",
+    "instructions": "Four scenes of five seconds. Scene 1: the cup, within two seconds. Scene 2: how it is made. Scene 3: the price and the offer with its terms. Scene 4: where and when, and the hashtag. For each scene give what we see, the narration (12 words at most) and the text on screen. Size 1080 by 1920, with captions."
+   },
+   {
+    "name": "corporate-quote",
+    "description": "How to quote an office order.",
+    "instructions": "State the drinks, the cups for each, the price for each from the Products page, delivery, and the total with and without GST. An order of 20 cups or more is delivered free within one kilometre of the flagship. A quote is valid for 14 days. A discount, and any order above SGD 500, needs the CEO's yes before the quote is sent."
    }
   ],
-  "connectors": [],
+  "connectors": [
+   {
+    "name": "Pre-order app",
+    "url": "https://orders.kopikaki.example/mcp"
+   },
+   {
+    "name": "Social scheduler",
+    "url": "https://social.kopikaki.example/mcp"
+   }
+  ],
   "cards": [
    {
-    "title": "Check the counter set-up for mobile order pick-up",
+    "title": "Build the claims table for the launch video",
+    "status": "done",
+    "assignee": "Vik",
+    "team": "Video production",
+    "project": "Launch video",
+    "task": "Build the claims table for the launch video",
+    "result": "Nine claims, each with its source: the 12-hour steep, the gula melaka syrup, the coconut cream, the oat milk option, the two prices, the pre-order date, the SHIOK20 terms, the opening date and the address. No health claim and no other brand."
+   },
+   {
+    "title": "Write the 20-second script for the launch video",
+    "status": "done",
+    "assignee": "Sam",
+    "team": "Video production",
+    "project": "Launch video",
+    "task": "Write the 20-second script for the launch video",
+    "detail": "Four scenes of five seconds. Use only the claims in Vik's table. The CEO approves the script before anything is recorded.",
+    "result": "Script in four scenes, 20 seconds: the pour, the coconut cream, the app with the prices and SHIOK20 terms, and the flagship door. Approved by the CEO."
+   },
+   {
+    "title": "Record the voice-over for the launch video",
+    "status": "review",
+    "assignee": "Vera",
+    "team": "Video production",
+    "project": "Launch video",
+    "task": "Record the voice-over for the launch video",
+    "detail": "Read the approved script word for word. Say how each line should sound.",
+    "result": "Narration for the four scenes, 46 words, about 2.5 words a second, with a pause before the price. The voice is made by AI, so the end card says \"AI voice\". Waiting for the CEO to listen."
+   },
+   {
+    "title": "Film the pour and the first sip at the counter",
     "status": "todo",
-    "assignee": "Siti",
+    "assignee": "Hui Min",
+    "team": "Video production",
+    "project": "Launch video",
+    "task": "Film the pour and the first sip at the counter",
+    "detail": "Three shots with a phone held upright: the pour over ice, the coconut cream, and the first sip. Morning light, at the counter.",
     "result": ""
    },
    {
-    "title": "Draft the Gula Melaka Coffee launch plan",
-    "status": "review",
-    "assignee": "Rachel",
-    "result": "Proposed plan: a teaser week, a pre-order week in the app, then launch week at the outlets. Audience: office workers and students near our outlets. Message: the kopi you grew up with, made for today. Measure: pre-orders, first-time app orders and cups sold in launch week."
+    "title": "Render the launch video in 1080 by 1920",
+    "status": "blocked",
+    "assignee": "Paco",
+    "team": "Video production",
+    "project": "Launch video",
+    "task": "Render the launch video in 1080 by 1920",
+    "result": "Waiting for Hui Min's three shots and for the CEO's yes to the voice-over."
    },
    {
-    "title": "Reply template for late mobile orders",
-    "status": "done",
-    "assignee": "Chloe",
-    "result": "Template saved: apologise, say when the drink will be ready, offer to remake it if it has gone cold, and ask the CEO before any refund."
+    "title": "Draft the week 1 teaser posts for four channels",
+    "status": "review",
+    "assignee": "Sasha",
+    "project": "Gula Melaka Cold Brew launch",
+    "task": "Draft the week 1 teaser posts for four channels",
+    "result": "One post each for Instagram and TikTok, Facebook and LinkedIn, and one picture brief. All pass the brand voice and the ten rules. Waiting for the CEO's yes."
+   },
+   {
+    "title": "Prepare the office order offer for offices near Tiong Bahru",
+    "status": "review",
+    "assignee": "Bella",
+    "project": "Corporate orders and pop-ups",
+    "task": "Prepare the office order offer for offices near Tiong Bahru",
+    "result": "No discount; free delivery for 20 cups or more within one kilometre; two lobby tastings in the last week of January; three reply templates. Needs the CEO's yes to free delivery."
+   },
+   {
+    "title": "Book the weekend pop-up at the Tiong Bahru market",
+    "status": "todo",
+    "assignee": "Faizal",
+    "project": "Tiong Bahru flagship opening",
+    "task": "Book the weekend pop-up at the Tiong Bahru market",
+    "detail": "Saturday and Sunday, 8am to 1pm. Bring the cold brew in two 10-litre kegs and the sign-up poster for the app.",
+    "result": ""
    }
   ],
   "planner": {
-   "lists": [
-    "Gula Melaka Coffee launch",
-    "New outlet"
-   ],
    "items": [
     {
-     "title": "Approve the launch poster",
+     "title": "Research what office workers and students say about cold brew",
      "kind": "task",
-     "list": 0,
+     "project": "Gula Melaka Cold Brew launch",
+     "days": null,
+     "done": true
+    },
+    {
+     "title": "Draft the week 1 teaser posts for four channels",
+     "kind": "task",
+     "project": "Gula Melaka Cold Brew launch",
+     "days": 1
+    },
+    {
+     "title": "Check the teaser posts against the ten compliance rules",
+     "kind": "task",
+     "project": "Gula Melaka Cold Brew launch",
+     "days": 2
+    },
+    {
+     "title": "Approve the SHIOK20 terms shown in the app",
+     "kind": "task",
+     "project": "Gula Melaka Cold Brew launch",
      "days": 3
     },
     {
-     "title": "Decide the launch offer",
+     "title": "Split the SGD 15,000 campaign budget by week",
      "kind": "task",
-     "list": 0,
-     "days": null
+     "project": "Gula Melaka Cold Brew launch",
+     "days": 6
     },
     {
-     "title": "Confirm the opening checklist",
+     "title": "Book the weekend pop-up at the Tiong Bahru market",
      "kind": "task",
-     "list": 1,
+     "project": "Tiong Bahru flagship opening",
+     "days": 4
+    },
+    {
+     "title": "Train the weekend crew on the cold brew recipe",
+     "kind": "task",
+     "project": "Tiong Bahru flagship opening",
+     "days": 10
+    },
+    {
+     "title": "Order gula melaka syrup and coconut cream for opening week",
+     "kind": "task",
+     "project": "Tiong Bahru flagship opening",
+     "days": 12
+    },
+    {
+     "title": "Plan the opening day at Tiong Bahru on 1 February 2027",
+     "kind": "task",
+     "project": "Tiong Bahru flagship opening",
+     "days": 14
+    },
+    {
+     "title": "Build the claims table for the launch video",
+     "kind": "task",
+     "project": "Launch video",
+     "days": null,
+     "done": true
+    },
+    {
+     "title": "Write the 20-second script for the launch video",
+     "kind": "task",
+     "project": "Launch video",
+     "days": null,
+     "done": true
+    },
+    {
+     "title": "Record the voice-over for the launch video",
+     "kind": "task",
+     "project": "Launch video",
+     "days": 1
+    },
+    {
+     "title": "Film the pour and the first sip at the counter",
+     "kind": "task",
+     "project": "Launch video",
+     "days": 3
+    },
+    {
+     "title": "Render the launch video in 1080 by 1920",
+     "kind": "task",
+     "project": "Launch video",
+     "days": 5
+    },
+    {
+     "title": "List twenty offices within one kilometre of the flagship",
+     "kind": "task",
+     "project": "Corporate orders and pop-ups",
+     "days": null,
+     "done": true
+    },
+    {
+     "title": "Prepare the office order offer for offices near Tiong Bahru",
+     "kind": "task",
+     "project": "Corporate orders and pop-ups",
+     "days": 2
+    },
+    {
+     "title": "Write the reply templates for the five escalation cases",
+     "kind": "task",
+     "project": "Corporate orders and pop-ups",
+     "days": 5
+    },
+    {
+     "title": "Set the pop-up calendar for January 2027",
+     "kind": "task",
+     "project": "Corporate orders and pop-ups",
      "days": 7
     },
     {
-     "title": "Tasting with the coffee bean supplier",
+     "title": "Read website-brief.md and say what will be built, for whom, and how we know it is done",
+     "kind": "task",
+     "project": "Kopi Kaki website",
+     "days": 1
+    },
+    {
+     "title": "Add the skill frontend-design from anthropics/skills on skills.sh",
+     "kind": "task",
+     "project": "Kopi Kaki website",
+     "days": 1
+    },
+    {
+     "title": "Build the one-page website and save it as outputs/website/index.html",
+     "kind": "task",
+     "project": "Kopi Kaki website",
+     "days": 2
+    },
+    {
+     "title": "Check the website on a 375 px phone: SGD 6.80, 1 February 2027, Tiong Bahru, no health or halal claim",
+     "kind": "task",
+     "project": "Kopi Kaki website",
+     "days": 2
+    },
+    {
+     "title": "Revise the website and write what changed in outputs/website/review.md",
+     "kind": "task",
+     "project": "Kopi Kaki website",
+     "days": 3
+    },
+    {
+     "title": "Import the skill kopi-pitch-deck and switch it on for Mia",
+     "kind": "task",
+     "project": "Bank pitch deck",
+     "days": 3
+    },
+    {
+     "title": "Make the pitch deck, 8 to 10 slides, and save it as outputs/deck/kopi-kaki-pitch.pptx",
+     "kind": "task",
+     "project": "Bank pitch deck",
+     "days": 4
+    },
+    {
+     "title": "Check three numbers in the deck against their files: the price, the average rating and the budget",
+     "kind": "task",
+     "project": "Bank pitch deck",
+     "days": 4
+    },
+    {
+     "title": "Revise the deck: the last slide asks for SGD 50,000 of working capital for the Tiong Bahru flagship",
+     "kind": "task",
+     "project": "Bank pitch deck",
+     "days": 5
+    },
+    {
+     "title": "Research three launch angles and what tasters liked most: outputs/social/research.md",
+     "kind": "task",
+     "project": "Launch posts for three networks",
+     "days": 5
+    },
+    {
+     "title": "Write the LinkedIn post, 120 to 180 words: outputs/social/linkedin.md",
+     "kind": "task",
+     "project": "Launch posts for three networks",
+     "days": 6
+    },
+    {
+     "title": "Write the Facebook post, 60 to 100 words: outputs/social/facebook.md",
+     "kind": "task",
+     "project": "Launch posts for three networks",
+     "days": 6
+    },
+    {
+     "title": "Write the Instagram post, 40 to 80 words with 5 to 8 hashtags: outputs/social/instagram.md",
+     "kind": "task",
+     "project": "Launch posts for three networks",
+     "days": 6
+    },
+    {
+     "title": "Draw a picture for each post and the page outputs/social/preview.html",
+     "kind": "task",
+     "project": "Launch posts for three networks",
+     "days": 7
+    },
+    {
+     "title": "Decide on each post, APPROVE, EDIT or REJECT, and write outputs/social/approval-log.md",
+     "kind": "task",
+     "project": "Launch posts for three networks",
+     "days": 8
+    },
+    {
+     "title": "Tasting of the cold brew with Hui Min and Faizal",
      "kind": "appointment",
-     "list": 0,
      "days": 2,
      "hour": 10
+    },
+    {
+     "title": "Visit the Tiong Bahru flagship with the contractor",
+     "kind": "appointment",
+     "days": 4,
+     "hour": 15
+    },
+    {
+     "title": "Weekly check-in with the baristas",
+     "kind": "appointment",
+     "days": 1,
+     "hour": 9
     }
    ]
-  }
+  },
+  "goals": [
+   "Reach 2,500 app pre-orders for Gula Melaka Cold Brew by 31 January 2027",
+   "Open the Tiong Bahru flagship on 1 February 2027",
+   "Reach 40,000 short-video views by 14 February 2027"
+  ],
+  "loops": [
+   {
+    "goal": "Reach 2,500 app pre-orders for Gula Melaka Cold Brew by 31 January 2027",
+    "state": "review",
+    "steps": [
+     {
+      "kind": "plan",
+      "text": "## Evaluation\nThe goal is clear, has one number and one date, and the app counts it. It is reachable: 420 people already follow our Telegram channel, and 6 in 10 people who taste the cold brew at a pop-up sign up for the app. What is missing: approved posts for the first week, and the SHIOK20 terms in the app.\n\n## Where we stand\nPre-orders open in the app on 15 January 2027. The campaign has a budget of SGD 15,000 and four phases, on the Campaign page. No post is approved yet.\n\n## Recommended plan\n1. Sasha's team drafts the week 1 teaser posts for four channels, this week.\n2. Every post is checked against the ten compliance rules before you see it.\n3. You approve the SHIOK20 terms shown in the app.\n4. Bella's team prepares an offer for offices near Tiong Bahru.\n5. Faizal runs a pop-up every weekend in January, with the app sign-up poster.\n\n## What I need from the CEO\nYour yes to the budget split on the Campaign page, and one hour a week to approve the posts.\n\n## How we will know the goal is reached\nThe app shows 2,500 pre-orders for Gula Melaka Cold Brew by 31 January 2027."
+     },
+     {
+      "kind": "approval",
+      "text": "Go ahead. Keep paid social within SGD 9,000."
+     },
+     {
+      "kind": "report",
+      "text": "## What I did\nRafi researched what office workers and students say about cold brew (done). Sasha's team drafted the week 1 teaser posts for four channels (they wait for your review on the board). Bella's team prepared the office order offer (it waits for your review too). Faizal has the task to book the weekend pop-up and has not started.\n\n## Results\nThe teaser pack has one post each for Instagram and TikTok, Facebook and LinkedIn, and one picture brief; all pass the ten rules. The office offer has no discount and free delivery for 20 cups or more within one kilometre. The app shows 1,140 pre-orders from the waiting list.\n\n## What is left\nApprove the SHIOK20 terms, split the budget by week, and book the pop-ups. 1,360 pre-orders are still needed.\n\n## Is the goal reached\nNo. 1,140 of 2,500 pre-orders are in, and the campaign has not started.\n\n## What I need from the CEO\nYour yes to the teaser pack and to free delivery for office orders of 20 cups or more."
+     }
+    ]
+   },
+   {
+    "goal": "Open the Tiong Bahru flagship on 1 February 2027",
+    "state": "plan",
+    "steps": [
+     {
+      "kind": "plan",
+      "text": "## Evaluation\nThe goal is clear and has one date. It is reachable if the crew is trained and the stock is ordered two weeks before: the cold brew steeps for 12 hours, so the first batch starts on the evening of 31 January 2027. What is missing: a plan for the opening day, and a second pair of hands at the counter.\n\n## Where we stand\nThe flagship at Tiong Bahru is fitted out. Hui Min has the recipes. Faizal runs the weekend pop-ups. The crew for the weekend is not trained yet, and nothing is ordered for opening week.\n\n## Recommended plan\n1. Hui Min trains the weekend crew on the cold brew recipe, two weeks before the opening.\n2. Hui Min orders gula melaka syrup and coconut cream for opening week: 1.5 times the normal stock.\n3. Faizal books the weekend pop-up at the Tiong Bahru market, so the neighbourhood tastes the drink first.\n4. I plan the opening day hour by hour, with who is at the counter.\n5. Paco's team has the launch video ready to post on the morning of the opening.\n\n## What I need from the CEO\nYour yes to the plan, and a decision on whether Faizal works at the flagship or at the pop-up on opening day.\n\n## How we will know the goal is reached\nThe first cup is sold at the Tiong Bahru flagship on 1 February 2027."
+     }
+    ]
+   }
+  ],
+  "projects": [
+   {
+    "name": "Gula Melaka Cold Brew launch",
+    "goal": "Reach 2,500 app pre-orders for Gula Melaka Cold Brew by 31 January 2027",
+    "about": "The social media campaign for our hero drink, from 15 January to 14 February 2027, on a budget of SGD 15,000. Done when the four campaign weeks have run, every post was approved by the CEO, and the app shows 2,500 pre-orders by 31 January 2027.",
+    "memory": [
+     "Pre-orders open in the app on 15 January 2027.",
+     "SHIOK20 is valid from 1 to 14 February 2027, once per customer."
+    ]
+   },
+   {
+    "name": "Tiong Bahru flagship opening",
+    "goal": "Open the Tiong Bahru flagship on 1 February 2027",
+    "about": "Get the flagship at Tiong Bahru ready to open on 1 February 2027: the crew trained on the cold brew recipe, the stock ordered for opening week, and weekend pop-ups until then. Done when the first cup is sold at the flagship on 1 February 2027.",
+    "memory": [
+     "Hui Min trains the crew; Faizal runs the weekend pop-ups until the flagship opens.",
+     "The cold brew steeps for 12 hours, so the first batch starts the evening before."
+    ]
+   },
+   {
+    "name": "Launch video",
+    "goal": "Reach 40,000 short-video views by 14 February 2027",
+    "about": "One 20-second vertical video for the launch, made on the video team's board: claims table, script, voice-over, render and review. Done when Remy's checklist passes, the CEO approves the video and it is posted on 1 February 2027.",
+    "memory": [
+     "The CEO approves the script before anything is recorded.",
+     "The video is an MP4, 1080 by 1920, with captions."
+    ]
+   },
+   {
+    "name": "Corporate orders and pop-ups",
+    "goal": "Reach 2,500 app pre-orders for Gula Melaka Cold Brew by 31 January 2027",
+    "about": "Bring pre-orders from offices and from weekend pop-ups near Tiong Bahru: an offer for office orders, a list of offices to contact, a calendar of pop-ups and reply templates for customers. Done when ten offices have ordered and four pop-ups have run.",
+    "memory": [
+     "An office order of 20 cups or more is delivered free within one kilometre of the flagship.",
+     "LinkedIn is used for corporate orders only."
+    ]
+   },
+   {
+    "name": "Kopi Kaki website",
+    "goal": "Reach 2,500 app pre-orders for Gula Melaka Cold Brew by 31 January 2027",
+    "about": "A one-page website for Kopi Kaki Co. that Mia builds in a chat from website-brief.md in the kopi-kaki folder, with the skill frontend-design from skills.sh. It is one file, outputs/website/index.html, readable on a 375 px phone.",
+    "memory": [
+     "The hero shows Gula Melaka Cold Brew, SGD 6.80, from 1 February 2027.",
+     "One self-contained file: inline CSS, no outside libraries or fonts.",
+     "No health or halal claims. The footer says that Kopi Kaki Co. is a made-up company for a course.",
+     "Pre-orders open in the app on 15 January 2027."
+    ]
+   },
+   {
+    "name": "Bank pitch deck",
+    "goal": "Open the Tiong Bahru flagship on 1 February 2027",
+    "about": "The pitch deck for Friday's meeting with a bank relationship manager: 8 to 10 slides that Mia makes with the skill kopi-pitch-deck and the slides tool, saved as outputs/deck/kopi-kaki-pitch.pptx.",
+    "memory": [
+     "Every slide that shows a number names its source file in the speaker notes.",
+     "Never invent a figure, an award, a partner or a loan amount. The founder gives the ask.",
+     "Targets: 2,500 app pre-orders, 8% engagement, 40,000 video views. The campaign budget is SGD 15,000."
+    ]
+   },
+   {
+    "name": "Launch posts for three networks",
+    "goal": "Reach 2,500 app pre-orders for Gula Melaka Cold Brew by 31 January 2027",
+    "about": "One post each for LinkedIn, Facebook and Instagram for the launch on 1 February 2027, with a picture for each, made by the Kopi Social Team in a group chat and saved in outputs/social/. Nobody posts anything.",
+    "memory": [
+     "Rafi researches first; Lin, Farah and Ivy write from his research; Pixel draws the pictures.",
+     "LinkedIn: 120 to 180 words. Facebook: 60 to 100 words. Instagram: 40 to 80 words and 5 to 8 hashtags with #ShiokColdBrew.",
+     "The CEO decides on each post: APPROVE, EDIT or REJECT."
+    ]
+   }
+  ],
+  "ontology": [
+   {
+    "title": "Customers",
+    "text": "Who we serve, and where we talk to them. All names and numbers are made up for this sample.\n\n- Office workers\n    Age: 25 to 40\n    What they want: A good cup on the way to work, ordered ahead\n    Where we reach them: Instagram, the app\n- Students\n    Age: 18 to 24\n    What they want: Something new to share, at a fair price\n    Where we reach them: TikTok, Instagram\n- Families\n    Age: All ages\n    What they want: A friendly place near home at the weekend\n    Where we reach them: Facebook\n- Offices\n    Age: n/a\n    What they want: Coffee for meetings, delivered on time\n    Where we reach them: LinkedIn (corporate orders only)\n\nWHAT WE KNOW\n\n- Our customers follow us on a Telegram channel for opening news: 420 members before the opening.\n- At the weekend pop-ups, 6 in 10 people who taste the cold brew sign up for the app.\n- Office workers order between 8 and 9.30am; students after 3pm.\n\nRULES\n\n- We never publish a customer's name, photo or message without their written yes.\n- A customer's phone number and email stay in the app. No agent copies them into a task, a card or a post."
+   },
+   {
+    "title": "Suppliers",
+    "text": "Who we buy from, what, and on which terms. All names are made up for this sample.\n\n- Lorong Roast Works\n    What we buy: Nanyang-roast beans, roasted to our recipe\n    Order day: Monday\n    Lead time: 3 days\n    Terms: 30 days\n- Sweet Palm Trading\n    What we buy: Gula melaka blocks and syrup\n    Order day: Monday\n    Lead time: 5 days\n    Terms: 14 days\n- Island Coconut Supply\n    What we buy: Coconut cream\n    Order day: Monday and Thursday\n    Lead time: 2 days\n    Terms: 14 days\n- Oat Field Foods\n    What we buy: Oat milk\n    Order day: Monday\n    Lead time: 3 days\n    Terms: 30 days\n- Pack Right\n    What we buy: Cups, lids, straws and paper bags\n    Order day: First Monday of the month\n    Lead time: 10 days\n    Terms: 30 days\n\nRULES\n\n- Hui Min approves every order up to SGD 500. Above that, the CEO.\n- Keep two weeks of beans and one week of gula melaka syrup in the store room.\n- Coconut cream is used within three days of delivery.\n- For opening week, order 1.5 times the normal stock of syrup and coconut cream."
+   },
+   {
+    "title": "Processes",
+    "text": "How the work is done. Follow the steps in order.\n\nA POST\n\n1. Sasha's team writes the post and the picture brief.\n2. The post is checked against the brand voice and the ten compliance rules.\n3. The CEO approves it. Nothing is posted before that.\n4. It is posted at 7.30am or 12.30pm, when people decide where to buy.\n\nA VIDEO\n\n1. Vik builds the claims table: every claim with its source.\n2. Sam writes a 20-second script in four scenes. The CEO approves the script.\n3. Vera prepares the voice-over, and Hui Min films at the counter.\n4. Paco renders the MP4, 1080 by 1920.\n5. Remy checks it against the nine-point checklist. Then the CEO approves it.\n\nAN OFFICE ORDER\n\n1. Cory writes the quote from the Products page.\n2. The CEO approves any discount, and any order above SGD 500.\n3. Faizal or Hui Min delivers within one kilometre of the flagship.\n\nTHE COLD BREW, EVERY DAY\n\n1. Start the steep at 7pm: it takes 12 hours.\n2. Filter at 7am, taste, and write the batch time on the keg.\n3. A keg is used within two days."
+   },
+   {
+    "title": "Policies",
+    "text": "The ten compliance rules. Every post, script and video passes all ten before the CEO sees it.\n\n1. No health claims. Do not say \"healthy\" or \"boosts energy\".\n2. Prices and promotions are exact, as on the Products page.\n3. The terms of a promotion are shown with it: what, when, and how many times.\n4. No halal claim while the certification is pending.\n5. No comparison with another brand, and no competitor's name.\n6. No personal data of a customer.\n7. The brand voice has limits: at most one Singlish word and two emojis, never ALL CAPS.\n8. Nothing about alcohol or gambling.\n9. A picture or a voice made by AI is labelled.\n10. Every claim has a source.\n\nWHO APPROVES\n\nNothing goes public without the CEO's yes: not a post, not a reply on a public page, not a video.\n\nWHAT GOES TO A PERSON AT ONCE\n\n- A legal threat.\n- A food-safety complaint.\n- An allergic reaction.\n- A question from the media.\n- A refund above SGD 20.\n\nWORDS WE DO NOT USE\n\nHealthy, boosts energy, best in Singapore, cheapest."
+   },
+   {
+    "title": "Products",
+    "text": "What we sell. Prices are in Singapore dollars and include GST.\n\nGULA MELAKA COLD BREW (HERO DRINK)\n\n- Nanyang-roast coffee, steeped cold for 12 hours, with gula melaka syrup and coconut cream.\n- Regular SGD 6.80. Large SGD 7.80. Oat milk on request, at the same price.\n- Contains coconut. With oat milk it contains oats.\n- Hashtag: #ShiokColdBrew.\n\nSHIOK20\n\n- 20% off the first Gula Melaka Cold Brew ordered in the app.\n- Once per customer. Valid from 1 to 14 February 2027.\n\nTHE REST OF THE MENU\n\n- Kopi, Kopi C and Kopi O, hot or iced.\n- Kaya toast set.\n\nPOSITIONING\n\nHeritage kopi, modern craft: Nanyang roasting, made with the care of a specialty cafe. \"Kaki\" means buddy."
+   },
+   {
+    "title": "Campaign",
+    "text": "The launch campaign for Gula Melaka Cold Brew: 15 January to 14 February 2027.\n\n- Teaser\n    Dates: 15 to 21 January\n    What we say: Something slow is brewing at Tiong Bahru\n- Pre-order push\n    Dates: 22 to 31 January\n    What we say: Pre-order in the app, pick up on opening day\n- Launch\n    Dates: 1 to 7 February\n    What we say: We are open. SHIOK20 for your first one\n- Sustain\n    Dates: 8 to 14 February\n    What we say: Bring a kaki. Last week of SHIOK20\n\nBUDGET: SGD 15,000\n\n- Paid social: SGD 9,000\n- Creators: SGD 3,500\n- Production: SGD 1,500\n- Contingency: SGD 1,000\n\nWHAT WE COUNT\n\n- 2,500 app pre-orders by 31 January 2027\n- 1,200 app sign-ups\n- 8% engagement on our posts\n- 40,000 short-video views by 14 February 2027\n\nKEY DATES\n\n- Pre-orders open in the app: 15 January 2027.\n- The flagship opens and the drink launches: 1 February 2027."
+   }
+  ],
+  "handbook": [
+   {
+    "text": "Lead with the answer, then the reasons. Keep a report to one page.",
+    "kind": "instruction",
+    "why": "The CEO reads on the phone between the counter and the pop-up."
+   },
+   {
+    "text": "Nothing goes public without the CEO's yes: no post, no reply on a public page, no video.",
+    "kind": "instruction",
+    "why": "One wrong claim before the opening costs more than a late post."
+   },
+   {
+    "text": "Ask before anything that costs more than SGD 500 or changes a price.",
+    "kind": "instruction"
+   },
+   {
+    "text": "The CEO is at the Tiong Bahru flagship every morning until 11am, and at the pop-up on Saturdays."
+   },
+   {
+    "text": "Decided: the flagship opens and Gula Melaka Cold Brew launches on the same day, 1 February 2027."
+   }
+  ],
+  "teamMemory": [
+   {
+    "team": "Social media marketing",
+    "notes": [
+     "Posts with a photograph of the real cup at the counter get the most replies.",
+     "Post at 7.30am and 12.30pm, when people decide where to buy."
+    ]
+   },
+   {
+    "team": "Video production",
+    "notes": [
+     "Show the cup within the first two seconds.",
+     "The CEO approves the script before anything is recorded."
+    ]
+   },
+   {
+    "team": "Business development",
+    "notes": [
+     "Offices order on Monday for the week: send quotes by Friday noon."
+    ]
+   }
+  ],
+  "teams": [
+   {
+    "name": "Kopi Social Team",
+    "mode": "hub",
+    "members": [
+     "Sasha",
+     "Rafi",
+     "Lin",
+     "Farah",
+     "Ivy",
+     "Pixel"
+    ],
+    "lead": "Sasha"
+   }
+  ],
+  "departments": [
+   {
+    "name": "Social media marketing",
+    "mode": "hub",
+    "lead": "Sasha"
+   },
+   {
+    "name": "Video production",
+    "mode": "kanban",
+    "lead": "Paco"
+   },
+   {
+    "name": "Business development",
+    "mode": "a2a",
+    "lead": "Bella"
+   }
+  ],
+  "ceoNotes": [
+   {
+    "text": "Ask Lorong Roast Works for the price per kilo if we order 20 percent more beans for opening week.",
+    "color": "yellow"
+   },
+   {
+    "text": "Idea: a stamp card in the app, ninth cup free. Ask Bella what it costs us at 2,500 pre-orders.",
+    "color": "green"
+   },
+   {
+    "text": "Call the contractor about the signboard and the counter lights before the visit to the flagship.",
+    "color": "pink"
+   },
+   {
+    "text": "Reminder: listen to Vera's voice-over tonight. Paco cannot render before I say yes.",
+    "color": "blue"
+   },
+   {
+    "text": "Worry: one barista at the pop-up cannot pour and sign people up for the app. Could Hui Min join Faizal on Saturdays?",
+    "color": "orange"
+   },
+   {
+    "text": "Number to watch: app pre-orders. 1,140 today, 2,500 needed by 31 January 2027.",
+    "color": "purple"
+   }
+  ],
+  "runs": [
+   {
+    "member": "Mia",
+    "job": "Morning brief",
+    "hoursAgo": 3,
+    "minutes": 2,
+    "input": "Give the CEO the morning brief for today.\n\n1. Read the planner: list today's appointments and every task that is due or overdue.\n2. Read the board: note each card that waits for the CEO's review or is blocked, and who has it.\n3. Pick the three priorities for today: put first what keeps the opening and the launch on 1 February 2027.\n4. Write the brief: the three priorities, what is overdue, and one decision the CEO must make today.",
+    "output": "Today's three priorities:\n1. Approve the week 1 teaser posts. Sasha's pack passes the ten rules and waits for your yes.\n2. Listen to Vera's voice-over for the launch video. Paco cannot render before you approve it.\n3. Decide free delivery for office orders of 20 cups or more. Bella's offer waits for it.\n\nNothing is overdue. Tomorrow at 9am you meet Hui Min and Faizal.",
+    "steps": [
+     {
+      "kind": "tool",
+      "title": "Read the planner",
+      "detail": "14 open tasks, 3 appointments this week"
+     },
+     {
+      "kind": "tool",
+      "title": "Read the board",
+      "detail": "3 cards wait for review, 1 is blocked"
+     }
+    ]
+   },
+   {
+    "member": "Sasha",
+    "team": "Social media marketing",
+    "project": "Gula Melaka Cold Brew launch",
+    "task": "Draft the week 1 teaser posts for four channels",
+    "hoursAgo": 7,
+    "minutes": 9,
+    "input": "Draft the week 1 teaser posts for four channels",
+    "output": "The week 1 teaser pack is ready for your approval. Phase: teaser, 15 to 21 January 2027. Message: something slow is brewing at Tiong Bahru.\n\n- Instagram and TikTok (Ivy): \"Twelve hours. One cup. Something shiok is brewing at Tiong Bahru. Pre-order in the app from 15 January. #ShiokColdBrew #KopiKaki\"\n- Facebook (Farah): \"Neighbours, our first shop opens at Tiong Bahru on 1 February 2027. First on the menu: Gula Melaka Cold Brew, SGD 6.80 regular and SGD 7.80 large. Pre-order in the app from 15 January.\"\n- LinkedIn (Lin): \"Coffee for the whole office, from a new neighbour at Tiong Bahru. Orders of 20 cups or more are delivered free within one kilometre. Message us for a quote.\"\n- Picture (Pixel): one photograph of the real cup on the counter, morning light, the price in the corner. No AI picture this week.\n\nChecked against the brand voice and the ten rules: all pass. I need your yes before anything is posted.",
+    "steps": [
+     {
+      "kind": "tool",
+      "title": "Read the Campaign page",
+      "detail": "Company Ontology: the teaser phase, 15 to 21 January 2027"
+     }
+    ],
+    "children": [
+     {
+      "member": "Rafi",
+      "input": "Give me one fact, with its source, that the teaser posts can use.",
+      "output": "At our pop-ups, 6 in 10 people who taste the cold brew sign up for the app. Source: the Customers page. Confirmed by Faizal's count over three weekends. Do not use it as a public claim: it is our own count."
+     },
+     {
+      "member": "Ivy",
+      "input": "Write the teaser caption for Instagram and TikTok. Phase: teaser. No price yet.",
+      "output": "Twelve hours. One cup. Something shiok is brewing at Tiong Bahru. Pre-order in the app from 15 January. #ShiokColdBrew #KopiKaki"
+     },
+     {
+      "member": "Farah",
+      "input": "Write the teaser post for Facebook, for families near Tiong Bahru. Give the opening date and the prices.",
+      "output": "Neighbours, our first shop opens at Tiong Bahru on 1 February 2027. First on the menu: Gula Melaka Cold Brew, SGD 6.80 regular and SGD 7.80 large. Pre-order in the app from 15 January."
+     },
+     {
+      "member": "Lin",
+      "input": "Write the teaser post for LinkedIn, for office orders.",
+      "output": "Coffee for the whole office, from a new neighbour at Tiong Bahru. Orders of 20 cups or more are delivered free within one kilometre. Message us for a quote."
+     },
+     {
+      "member": "Pixel",
+      "input": "Give me the picture brief for the teaser week.",
+      "output": "One photograph of the real cup on the counter in morning light, the syrup still swirling, the price in the bottom corner. Square for Instagram and Facebook, upright for TikTok. No AI picture this week."
+     }
+    ]
+   },
+   {
+    "member": "Vera",
+    "card": "Record the voice-over for the launch video",
+    "project": "Launch video",
+    "hoursAgo": 22,
+    "minutes": 5,
+    "input": "Record the voice-over for the launch video\nRead the approved script word for word. Say how each line should sound.",
+    "output": "Narration for the launch video, from the approved script. 46 words, about 2.5 words a second.\n\n1. (0 to 5s) \"Twelve hours of patience, in one cup.\" Slow and low, like a secret.\n2. (5 to 10s) \"Nanyang roast, steeped slow, finished with coconut cream.\" Warm, with a smile on \"coconut cream\".\n3. (10 to 15s) \"Pre-order in the app from 15 January.\" Clear and bright. Pause for one second before the price appears on screen.\n4. (15 to 20s) \"See you at Tiong Bahru on 1 February, kaki.\" Friendly, a little faster.\n\nThe voice is made by AI, so the end card says \"AI voice\". I did not change a word of the script. Waiting for the CEO to listen.",
+    "steps": [
+     {
+      "kind": "tool",
+      "title": "Read the board",
+      "detail": "Sam's script: four scenes, approved by the CEO"
+     },
+     {
+      "kind": "tool",
+      "title": "Read the Policies page",
+      "detail": "Company Ontology: rule 9, a voice made by AI is labelled"
+     }
+    ]
+   },
+   {
+    "member": "Bella",
+    "team": "Business development",
+    "project": "Corporate orders and pop-ups",
+    "task": "Prepare the office order offer for offices near Tiong Bahru",
+    "hoursAgo": 28,
+    "minutes": 8,
+    "input": "Prepare the office order offer for offices near Tiong Bahru",
+    "output": "Proposed office order offer, for your approval.\n\n- The offer (Cory): Gula Melaka Cold Brew at SGD 6.80 regular and SGD 7.80 large, no discount. 20 cups or more are delivered free within one kilometre of the flagship. A quote is valid for 14 days.\n- Where we show it (Poppy): a tasting table at two office lobbies in the last week of January, staffed by Faizal on weekdays from 12 to 2pm. Each tasting should bring 60 app sign-ups.\n- Replies (Cara): three reply templates are ready: a request for a quote, a change of delivery time, and a late delivery.\n\nWhat I need from you: a yes to free delivery for 20 cups or more, and the two dates for Faizal.",
+    "steps": [
+     {
+      "kind": "tool",
+      "title": "Read the Products page",
+      "detail": "Company Ontology: prices"
+     }
+    ],
+    "children": [
+     {
+      "member": "Cory",
+      "input": "What do we offer an office that orders for a meeting? Prices from the Products page, no discount without the CEO.",
+      "output": "SGD 6.80 regular and SGD 7.80 large, no discount. 20 cups or more: free delivery within one kilometre of the flagship. The quote is valid for 14 days. Free delivery needs the CEO's yes.",
+      "children": [
+       {
+        "member": "Cara",
+        "input": "Which replies will offices need from us? Draft them.",
+        "output": "Three templates: a request for a quote, a change of delivery time, and a late delivery. A refund above SGD 20 goes to the CEO."
+       }
+      ]
+     },
+     {
+      "member": "Poppy",
+      "input": "Where can offices taste the cold brew before they order?",
+      "output": "A tasting table at two office lobbies in the last week of January, weekdays from 12 to 2pm, staffed by Faizal. Each should bring 60 app sign-ups. I need two dates from Faizal."
+     }
+    ]
+   },
+   {
+    "member": "Paco",
+    "job": "Weekly launch video",
+    "hoursAgo": 46,
+    "minutes": 1,
+    "input": "Make this week's short video for the CEO to approve.\n\n1. Read the Campaign page: pick this week's message.\n2. Put five cards on the team's board: claims table, script, voice-over, render and review.\n3. Stop after the script: the CEO approves it before anything is recorded.\n4. Render the video as an MP4, 1080 by 1920, 20 seconds.\n5. Send Remy's checklist and the video to the CEO.",
+    "output": "",
+    "error": "No video tool is connected, so the video could not be rendered. Connect one under Plugins, Connectors, or give Paco the footage and the voice-over as files.",
+    "steps": [
+     {
+      "kind": "tool",
+      "title": "Read the Campaign page",
+      "detail": "Company Ontology: this week's message"
+     }
+    ]
+   }
+  ]
  },
  {
   "id": "drama-mama",
@@ -265,7 +1060,7 @@ extension WFSample {
      {
       "name": "Morning brief",
       "time": "08:00",
-      "prompt": "Look at the planner and the board, then tell me which episode is at which stage, today's three priorities and anything overdue."
+      "prompt": "Give the CEO the morning brief for today.\n\n1. Read the planner: list today's appointments and every task that is due or overdue.\n2. Read the board: say which episode is at which stage, and what waits for the CEO.\n3. Pick the three priorities for today: put first what keeps the release date of 31 March.\n4. Write the brief: the three priorities, what is overdue, and one decision the CEO must make today."
      }
     ]
    },
@@ -297,7 +1092,13 @@ extension WFSample {
     "department": "Creative",
     "reportsTo": "Ah Long",
     "soul": "# Ah Lian\n\nI live for a good twist, but the viewer must believe it.\n\n- Every episode asks a question that the next one answers.\n- I protect the characters from cheap tricks.",
-    "systemPrompt": "You lead the story. Set the premise, the tone and the arc, then give the script to Ah Beng, the background facts and trends to Ah Mei, and the cast of characters to Ah Seng. Check that their work fits together, fix what does not, and return one finished piece to Ah Long."
+    "systemPrompt": "You lead the story. Set the premise, the tone and the arc, then give the script to Ah Beng, the background facts and trends to Ah Mei, and the cast of characters to Ah Seng. Check that their work fits together, fix what does not, and return one finished piece to Ah Long.",
+    "skills": [
+     "Cliffhanger check"
+    ],
+    "memory": [
+     "The CEO likes a twist the viewer could have seen coming but did not."
+    ]
    },
    {
     "name": "Ah Hua",
@@ -317,7 +1118,10 @@ extension WFSample {
     "department": "Production",
     "reportsTo": "Ah Huat",
     "soul": "# Ah Ming\n\nI see the scene before I read the line.\n\n- Faces first: the phone screen is small.\n- I keep a character looking the same in every shot.",
-    "systemPrompt": "You design the shots for a vertical 9:16 screen. For each scene list the shots with framing, movement, light and length, and a prompt for an AI video tool that keeps the character's look, clothes and place the same from shot to shot."
+    "systemPrompt": "You design the shots for a vertical 9:16 screen. For each scene list the shots with framing, movement, light and length, and a prompt for an AI video tool that keeps the character's look, clothes and place the same from shot to shot.",
+    "memory": [
+     "Mei Lin always wears the navy uniform with a red name tag."
+    ]
    },
    {
     "name": "Ah Ling",
@@ -367,7 +1171,20 @@ extension WFSample {
     "department": "Commercial",
     "reportsTo": "Ah Fatt",
     "soul": "# Ah Bao\n\nEvery episode has a price tag. I know it.\n\n- I show how I worked out each number.\n- I say which figures are guesses.",
-    "systemPrompt": "You look after money: the cost per episode, the budget for a series, the price of paid episodes, advertising and brand partners. Show each calculation in Singapore dollars with its assumptions, and leave every payment to the CEO."
+    "systemPrompt": "You look after money: the cost per episode, the budget for a series, the price of paid episodes, advertising and brand partners. Show each calculation in Singapore dollars with its assumptions, and leave every payment to the CEO.",
+    "skills": [
+     "Weekly numbers"
+    ],
+    "schedules": [
+     {
+      "name": "Weekly numbers",
+      "time": "09:00",
+      "prompt": "Report this week's numbers to the CEO.\n\n1. Collect the numbers: views, completion rate, paid unlocks and income for each platform.\n2. Name the best and the worst episode: say what the first three seconds of each did.\n3. Check the goals: episodes released against 30, and views against 1 million.\n4. End with one decision: the one thing the CEO should decide this week."
+     }
+    ],
+    "connectors": [
+     "Platform numbers"
+    ]
    },
    {
     "name": "Ah Beng",
@@ -383,6 +1200,9 @@ extension WFSample {
     ],
     "memory": [
      "Viewers liked the stories set in an office or a coffee shop most."
+    ],
+    "connectors": [
+     "Asset library"
     ]
    },
    {
@@ -393,7 +1213,10 @@ extension WFSample {
     "department": "Creative",
     "reportsTo": "Ah Lian",
     "soul": "# Ah Mei\n\nI check whether it could really happen.\n\n- I separate a fact from a rumour.\n- I look for the detail that makes a scene feel real.",
-    "systemPrompt": "You research stories: what viewers watch, how a job or a place really works, and what has been done before. Give each finding with where it came from and how sure you are, and end with how the script can use it."
+    "systemPrompt": "You research stories: what viewers watch, how a job or a place really works, and what has been done before. Give each finding with where it came from and how sure you are, and end with how the script can use it.",
+    "connectors": [
+     "Platform numbers"
+    ]
    },
    {
     "name": "Ah Seng",
@@ -413,7 +1236,14 @@ extension WFSample {
     "department": "Quality",
     "reportsTo": "Ah Hua",
     "soul": "# Ah Zhen\n\nI watch it twice: once as a fan, once with a list.\n\n- I give the exact place of every problem.\n- I say what is good too.",
-    "systemPrompt": "You check episodes before release: the story makes sense, characters look and sound the same, the subtitles match, the sound is clear and the length is right. List each problem with its scene, how serious it is and the fix."
+    "systemPrompt": "You check episodes before release: the story makes sense, characters look and sound the same, the subtitles match, the sound is clear and the length is right. List each problem with its scene, how serious it is and the fix.",
+    "schedules": [
+     {
+      "name": "Quality round",
+      "time": "16:00",
+      "prompt": "List every episode that waits for a quality check.\n\n1. Read the board: find each episode in review, and the step that sent it.\n2. Check each one: the hook in the first three seconds, the cliffhanger, the sound and the rights checklist.\n3. Say what fails: for each episode, what it still fails and which step must fix it.\n4. Write the list: episodes ready for release first, then those that go back."
+     }
+    ]
    },
    {
     "name": "Ah An",
@@ -423,7 +1253,13 @@ extension WFSample {
     "department": "Quality",
     "reportsTo": "Ah Hua",
     "soul": "# Ah An\n\nI keep us out of trouble so that the others can be brave.\n\n- When I am not sure, I say who to ask.\n- I give a safer version, not only a no.",
-    "systemPrompt": "You check rights, content ratings, advertising rules, platform rules and privacy: music, voices, faces, brands and sensitive topics. Give each risk with how serious it is and a safer version. This is not legal advice: say when a lawyer or the regulator should be asked."
+    "systemPrompt": "You check rights, content ratings, advertising rules, platform rules and privacy: music, voices, faces, brands and sensitive topics. Give each risk with how serious it is and a safer version. This is not legal advice: say when a lawyer or the regulator should be asked.",
+    "skills": [
+     "Rights checklist"
+    ],
+    "memory": [
+     "The music licence covers Southeast Asia only. Ask before a release anywhere else."
+    ]
    }
   ],
   "groups": [
@@ -480,62 +1316,483 @@ extension WFSample {
     "name": "Episode format",
     "description": "How a Drama Mama episode is built.",
     "instructions": "Vertical 9:16, one to two minutes. A hook in the first three seconds. No more than three characters and two places. Subtitles on every line. End on a cliffhanger that the next episode answers. Name no real people, companies or brands."
+   },
+   {
+    "name": "Cliffhanger check",
+    "description": "How to test the last five seconds of an episode.",
+    "instructions": "Read the last scene and answer three questions: What must the viewer know next? Could they guess it? Does it need this episode to make sense? If any answer is weak, propose two stronger endings in one line each. Never solve the cliffhanger inside the same episode."
+   },
+   {
+    "name": "Rights checklist",
+    "description": "What must be on file before an episode is released.",
+    "instructions": "For every track, voice and face in the episode, list where it came from, the licence or consent, the countries it covers and when it ends. Mark each line Pass or Missing. An episode with one Missing line is not released: say exactly what to get and from whom."
+   },
+   {
+    "name": "Weekly numbers",
+    "description": "How to report a week of views and income.",
+    "instructions": "Give four numbers first: views, completion rate, paid unlocks and income in Singapore dollars, each with the change from last week. Then the best and the worst episode with one reason each, and one decision for the CEO. One page at most."
    }
   ],
-  "connectors": [],
-  "cards": [
+  "connectors": [
    {
-    "title": "Choose the title of the first series",
-    "status": "todo",
-    "assignee": "You",
-    "result": ""
+    "name": "Platform numbers",
+    "url": "https://numbers.dramamama.example/mcp"
    },
+   {
+    "name": "Asset library",
+    "url": "https://assets.dramamama.example/mcp"
+   }
+  ],
+  "cards": [
    {
     "title": "Write episode 1: the new teller",
     "status": "review",
     "assignee": "Ah Beng",
-    "result": "Hook: on the first morning at the bank, the new teller is handed a slip that says “Do not press the button”. Twist: the customer who wrote it is the branch manager's mother. Cliffhanger: the button has already been pressed. Runs about 90 seconds, two characters, one place."
+    "result": "Hook: on the first morning at the bank, the new teller is handed a slip that says “Do not press the button”. Twist: the customer who wrote it is the branch manager's mother. Cliffhanger: the button has already been pressed. Runs about 90 seconds, two characters, one place.",
+    "project": "Series 1: The New Teller",
+    "task": "Write episode 1: the new teller"
    },
    {
-    "title": "Rights checklist for music and voices",
+    "title": "Write the rights checklist for music and voices",
     "status": "done",
     "assignee": "Ah An",
-    "result": "Checklist saved: where each track and voice came from, the licence, the countries it covers, when it ends, and who approved it."
+    "result": "Checklist saved: where each track and voice came from, the licence, the countries it covers, when it ends, and who approved it.",
+    "project": "Series 1: The New Teller",
+    "task": "Write the rights checklist for music and voices"
+   },
+   {
+    "title": "Draw the character sheets for Mei Lin and Madam Goh",
+    "status": "blocked",
+    "assignee": "Ah Seng",
+    "result": "Waiting for the CEO to pick the two lead characters.",
+    "project": "Series 1: The New Teller",
+    "detail": "Front, side and three expressions each. Fix the uniform colours.",
+    "task": "Draw the character sheets for Mei Lin and Madam Goh"
+   },
+   {
+    "title": "Compare ReelBox and StoryLah for series 1",
+    "status": "review",
+    "assignee": "Ah Kiat",
+    "result": "ReelBox pays 55 percent with no guarantee and has the larger audience in Singapore. StoryLah pays 50 percent with a minimum guarantee of $3,000 a series. Proposal: release on both, ReelBox one week earlier.",
+    "project": "Distribution",
+    "task": "Compare ReelBox and StoryLah for series 1"
+   },
+   {
+    "title": "Write the one-page offer for brand partners",
+    "status": "done",
+    "assignee": "Ah Fatt",
+    "result": "The page is ready: what a partner gets (a place in the story, a sponsor card, a monthly report), what it costs per series, and the rule that a brand never changes the plot.",
+    "project": "Brand partners",
+    "task": "Write the one-page offer for brand partners"
+   },
+   {
+    "title": "Cut the trailer for series 1",
+    "status": "blocked",
+    "assignee": "Ah Wei",
+    "result": "Waiting for episode 1: the trailer uses its first 20 seconds.",
+    "project": "Distribution",
+    "task": "Cut the trailer for series 1",
+    "detail": "30 seconds, 9:16, ends on the slip that says “Do not press the button”."
+   },
+   {
+    "title": "List ten brands that fit a story set in a bank",
+    "status": "review",
+    "assignee": "Ah Chai",
+    "result": "Ten brands, the best fit first. 1. Lucky Bee Bubble Tea: the tellers' lunch order. 2. Sunny Kaya Bakery: the box on the manager's desk. 3. QuickHop bicycles: how Mei Lin gets to work. The other seven are in the list, each with the scene it fits and who to write to. All are made-up names for this sample.",
+    "project": "Brand partners",
+    "task": "List ten brands that fit a story set in a bank"
+   },
+   {
+    "title": "Pick the two lead characters",
+    "status": "todo",
+    "assignee": "You",
+    "result": "",
+    "project": "Series 1: The New Teller",
+    "task": "Pick the two lead characters",
+    "detail": "Choose from the four character notes Ah Beng wrote. Ah Seng draws the sheets as soon as the two are picked."
    }
   ],
   "planner": {
-   "lists": [
-    "Series 1",
-    "Distribution"
-   ],
    "items": [
     {
-     "title": "Approve the script of episode 1",
+     "title": "Write the rights checklist for music and voices",
      "kind": "task",
-     "list": 0,
-     "days": 3
+     "project": "Series 1: The New Teller",
+     "days": null,
+     "done": true
+    },
+    {
+     "title": "Write episode 1: the new teller",
+     "kind": "task",
+     "project": "Series 1: The New Teller",
+     "days": 1
+    },
+    {
+     "title": "Draw the character sheets for Mei Lin and Madam Goh",
+     "kind": "task",
+     "project": "Series 1: The New Teller",
+     "days": 5
     },
     {
      "title": "Pick the two lead characters",
      "kind": "task",
-     "list": 0,
-     "days": null
+     "project": "Series 1: The New Teller",
+     "days": 2
     },
     {
-     "title": "Compare three platforms for the release",
+     "title": "Approve the script of episode 1",
      "kind": "task",
-     "list": 1,
-     "days": 7
+     "project": "Series 1: The New Teller",
+     "days": 3
+    },
+    {
+     "title": "Sign the voice consent forms",
+     "kind": "task",
+     "project": "Series 1: The New Teller",
+     "days": 4
+    },
+    {
+     "title": "Compare ReelBox and StoryLah for series 1",
+     "kind": "task",
+     "project": "Distribution",
+     "days": 2
+    },
+    {
+     "title": "Cut the trailer for series 1",
+     "kind": "task",
+     "project": "Distribution",
+     "days": 12
+    },
+    {
+     "title": "Decide the release date",
+     "kind": "task",
+     "project": "Distribution",
+     "days": 6
+    },
+    {
+     "title": "Translate the subtitles of episodes 1 to 8 into Mandarin",
+     "kind": "task",
+     "project": "Distribution",
+     "days": 20
+    },
+    {
+     "title": "Write the one-page offer for brand partners",
+     "kind": "task",
+     "project": "Brand partners",
+     "days": null,
+     "done": true
+    },
+    {
+     "title": "List ten brands that fit a story set in a bank",
+     "kind": "task",
+     "project": "Brand partners",
+     "days": 3
+    },
+    {
+     "title": "Prepare the meeting with Lucky Bee Bubble Tea",
+     "kind": "task",
+     "project": "Brand partners",
+     "days": 5
+    },
+    {
+     "title": "Set the price of a place in the story",
+     "kind": "task",
+     "project": "Brand partners",
+     "days": 8
     },
     {
      "title": "Table read of episode 1",
      "kind": "appointment",
-     "list": 0,
      "days": 2,
      "hour": 10
+    },
+    {
+     "title": "Call with ReelBox",
+     "kind": "appointment",
+     "days": 3,
+     "hour": 14
+    },
+    {
+     "title": "Meeting with Lucky Bee Bubble Tea",
+     "kind": "appointment",
+     "days": 6,
+     "hour": 11
+    },
+    {
+     "title": "Weekly production meeting",
+     "kind": "appointment",
+     "days": 1,
+     "hour": 9
     }
    ]
-  }
+  },
+  "goals": [
+   "Release all 30 episodes of The New Teller by 31 March",
+   "Reach 1 million views across platforms by 30 September",
+   "Sign two brand partners worth $20,000 in total by 31 December"
+  ],
+  "loops": [
+   {
+    "goal": "Release all 30 episodes of The New Teller by 31 March",
+    "state": "review",
+    "steps": [
+     {
+      "kind": "plan",
+      "text": "## Evaluation\nThe goal is clear, dated and easy to count: 30 episodes released. It is reachable only if scripts are approved fast: 30 episodes by 31 March is about two and a half a week. What is missing: the two lead characters, signed voice consent forms, and a script calendar.\n\n## Where we stand\nThe series outline is written: 30 episodes, one line each. Episode 1 is being written. No video is made, because you approve episodes 1 to 3 first.\n\n## Recommended plan\n1. Ah An writes the rights checklist for music and voices, this week.\n2. Ah Beng writes episode 1, then episodes 2 and 3, for your approval.\n3. You pick the two lead characters, so that Ah Seng can draw the character sheets for Mei Lin and Madam Goh.\n4. You sign the voice consent forms, so that Ah Ling can record.\n5. After your approval of episodes 1 to 3, the Episode crew produces three episodes a week.\n\n## What I need from the CEO\nApproval of each script within two days, and the two lead characters this week.\n\n## How we will know the goal is reached\nAll 30 episodes have passed the quality round and are public on the chosen platforms by 31 March."
+     },
+     {
+      "kind": "approval",
+      "text": ""
+     },
+     {
+      "kind": "report",
+      "text": "## What I did\nAh An wrote the rights checklist for music and voices (done). Ah Beng wrote episode 1, which waits for your review on the board. Ah Seng started the character sheets and stopped: they are blocked until you pick the two lead characters.\n\n## Results\nEpisode 1 runs about 90 seconds with two characters in one place, and ends on the cliffhanger “the button has already been pressed”. The rights checklist shows two voices without a signed consent. One of 30 scripts is written.\n\n## What is left\nApprove the script of episode 1, pick the two lead characters, sign the voice consent forms, then episodes 2 to 30 and all production.\n\n## Is the goal reached\nNo. One script of 30 is written and no episode is produced.\n\n## What I need from the CEO\nYour approval of episode 1, the two lead characters, and the signed consent forms. With those by Friday, production of episodes 1 to 3 starts next week."
+     }
+    ]
+   },
+   {
+    "goal": "Reach 1 million views across platforms by 30 September",
+    "state": "plan",
+    "steps": [
+     {
+      "kind": "plan",
+      "text": "## Evaluation\nThe goal is clear and dated, and each platform counts views. It cannot move before the first release, so it depends on the goal for series 1. What is missing: the choice of platform, a release date and a trailer.\n\n## Where we stand\nNothing is released, so the count is zero. Ah Kiat has compared ReelBox and StoryLah and proposes both, ReelBox one week earlier. The trailer is blocked until episode 1 is approved.\n\n## Recommended plan\n1. You choose the platforms from Ah Kiat's comparison of ReelBox and StoryLah.\n2. You decide the release date; I suggest the first Friday after episode 8 passes the quality round, at 8pm.\n3. Ah Wei cuts the trailer for series 1, and Ah Chai posts it two weeks before the release.\n4. Ah Kiat has the subtitles of episodes 1 to 8 translated into Mandarin for the second release.\n5. Ah Bao reports the views of every platform each Monday in the weekly numbers.\n\n## What I need from the CEO\nThe choice of platform, the release date, and whether paid promotion of the trailer is allowed, up to what amount.\n\n## How we will know the goal is reached\nThe weekly numbers show 1 million views in total across the platforms by 30 September."
+     }
+    ]
+   }
+  ],
+  "projects": [
+   {
+    "name": "Series 1: The New Teller",
+    "goal": "Release all 30 episodes of The New Teller by 31 March",
+    "about": "Thirty episodes of about 90 seconds, set in a neighbourhood bank. Every episode ends on a cliffhanger. Done when all 30 episodes have passed the quality round and the rights check and are scheduled for release by 31 March.",
+    "memory": [
+     "The lead is Mei Lin, 24, on her first job. She never lies, and that causes most of her trouble.",
+     "Every episode opens with the last five seconds of the one before."
+    ]
+   },
+   {
+    "name": "Distribution",
+    "goal": "Reach 1 million views across platforms by 30 September",
+    "about": "Where the series is released, in which languages, and how each platform pays. Done when the series is live on two platforms, the trailer is out, and the weekly numbers count the views of both.",
+    "memory": [
+     "Episodes 1 to 8 are free everywhere. From episode 9 a viewer pays or watches an advertisement."
+    ]
+   },
+   {
+    "name": "Brand partners",
+    "goal": "Sign two brand partners worth $20,000 in total by 31 December",
+    "about": "Brands that appear in a story in a way the viewer does not mind. Done when two brands have signed for series 1 or series 2, for $20,000 in total.",
+    "memory": [
+     "A brand never changes the plot. It may appear as a place, a product on the table or a sponsor card."
+    ]
+   }
+  ],
+  "ontology": [
+   {
+    "title": "Customers",
+    "text": "Drama Mama has three kinds of customer. All names are made up for this sample.\n\nVIEWERS\n\n- Mostly 18 to 35, watching on the phone on the train and before sleep.\n- They decide in the first 3 seconds whether to keep watching.\n- They pay for the next episode when the cliffhanger is strong, about 4 in 100 viewers.\n\nPLATFORMS\n\n- Short-video apps: they bring reach, and pay a share of advertising.\n- Micro drama apps: they pay per unlocked episode. ReelBox pays 55 percent to the studio and StoryLah pays 50 percent with a minimum guarantee.\n\nBRAND PARTNERS\n\n- Neighbourhood brands that want to be seen in a local story.\n- In talks: Kampung Bank (the setting of series 1) and Lucky Bee Bubble Tea.\n- A partner pays a fixed fee per series and sees the script, but cannot change the plot.\n\nWHAT VIEWERS COMPLAIN ABOUT\n\n1. Episodes that end without a real cliffhanger.\n2. Voices that do not match the lips.\n3. Too many advertisements before a paid episode."
+   },
+   {
+    "title": "Suppliers",
+    "text": "The tools and people we pay. All names are made up for this sample.\n\n- FrameForge\n    What we buy: AI video generation credits\n    Billing: Monthly plan\n    Notes: Ah Ming keeps the prompts and seeds\n- VoiceKaki\n    What we buy: AI voices in English, Mandarin and Malay\n    Billing: Per minute\n    Notes: A voice needs a signed consent on file\n- TuneBarn\n    What we buy: Licensed music and sound effects\n    Billing: Yearly\n    Notes: Covers Southeast Asia only\n- SubWise\n    What we buy: Subtitles and translation checks\n    Billing: Per episode\n    Notes: A person checks every translated episode\n- Lim & Partners\n    What we buy: Legal advice on rights and contracts\n    Billing: Per hour\n    Notes: Ask Ah An before calling\n\nRULES\n\n- Ah Bao approves spending up to $1,000. Above that goes to the CEO.\n- No tool is used on a series before Ah An has read its licence.\n- Keep the invoice and the licence of every track and voice in the rights folder."
+   },
+   {
+    "title": "Processes",
+    "text": "How an episode goes from idea to release.\n\nFROM IDEA TO SCRIPT\n\n1. Ah Mei brings three story ideas with the audience each is for.\n2. Ah Lian picks one and writes the series outline: 30 episodes, one line each.\n3. Ah Beng writes each episode: hook in 3 seconds, one twist, one cliffhanger, about 220 words.\n4. The CEO approves episodes 1 to 3 before any video is made.\n\nPRODUCTION\n\n1. Ah Seng fixes the look of each character on a character sheet.\n2. Ah Ming makes the shots, 9:16, from the sheet and the script.\n3. Ah Ling adds voices, music and sound.\n4. Ah Wei cuts the episode to 60 to 120 seconds and adds subtitles.\n\nQUALITY CHECK\n\n1. Ah Zhen watches the episode on a phone with the sound off, then on.\n2. Ah An checks rights: every track, voice and face has a licence on file.\n3. A failed check goes back to the step that caused it, with one clear note.\n\nRELEASE\n\n1. Ah Kiat uploads to each platform with its own title and cover.\n2. Ah Chai posts the trailer and the first three episodes.\n3. After 7 days Ah Bao reports views, completion and income per episode."
+   },
+   {
+    "title": "Policies",
+    "text": "What is allowed, and who decides.\n\nSTORIES\n\n- No real person, living or dead, appears as a character.\n- No story makes fun of a race, a religion or a disability.\n- Violence happens off screen. Nothing is shown that a 13-year-old should not see.\n\nAI AND RIGHTS\n\n- A face or a voice is used only with a signed consent or a licence on file.\n- Every episode carries the line \"Made with AI tools\" in its description.\n- Music comes from the licensed library only.\n\nMONEY\n\n- Only the CEO signs a contract with a platform or a brand.\n- Ah Bao approves spending up to $1,000. Above that goes to the CEO.\n\nRELEASE\n\n- Nothing is released without a pass from Ah Zhen (quality) and Ah An (rights).\n- A complaint about an episode is answered within one working day, and the CEO is told.\n\nVIEWER DATA\n\n- We read the numbers the platforms give us. We do not collect viewers' personal data ourselves."
+   },
+   {
+    "title": "Series bible",
+    "text": "THE IDEA\n\nA new teller at a neighbourhood bank cannot lie, and every customer brings a secret to her counter.\n\nCHARACTERS\n\n- Mei Lin, 24: the new teller. Honest to a fault, sharp with numbers.\n- Madam Goh, 58: the branch manager. Strict, and hiding that the branch may close.\n- Uncle Tan, 70: a customer who comes every day and is never who he seems.\n- Jason, 27: the security guard who sees everything on the cameras.\n\nTHE WORLD\n\n- One place: the branch, with a counter, a vault door and a waiting bench.\n- One rule: every episode ends with something the viewer must know.\n\nDO NOT\n\n- Do not show real bank names or real banknotes close up.\n- Do not solve a cliffhanger in the first 10 seconds of the next episode."
+   },
+   {
+    "title": "Platforms",
+    "text": "- ReelBox\n    Kind: Micro drama app\n    How it pays: 55 percent of each unlocked episode\n    Episode length: 60 to 120 seconds\n- StoryLah\n    Kind: Micro drama app\n    How it pays: 50 percent, with a minimum guarantee\n    Episode length: 60 to 180 seconds\n- Short-video apps\n    Kind: Reach\n    How it pays: A share of advertising\n    Episode length: Under 90 seconds does best\n\nCOVERS AND TITLES\n\n- A cover shows one face and one object, never text over the face.\n- A title is under 40 characters and asks a question or makes a promise."
+   }
+  ],
+  "handbook": [
+   {
+    "text": "Every episode must hook in the first 3 seconds and end on a cliffhanger.",
+    "kind": "instruction",
+    "why": "Viewers decide in 3 seconds, and the cliffhanger is what they pay for."
+   },
+   {
+    "text": "Never use a face, a voice or a track without a licence or a signed consent on file.",
+    "kind": "instruction"
+   },
+   {
+    "text": "Show me episodes 1 to 3 of any series before production starts.",
+    "kind": "instruction",
+    "why": "Changing the story after the video is made costs ten times more."
+   },
+   {
+    "text": "The CEO watches drafts on the phone, sound off first."
+   },
+   {
+    "text": "Decided: series 1 is released in English first, then Mandarin, then Malay."
+   }
+  ],
+  "teamMemory": [
+   {
+    "team": "Creative",
+    "notes": [
+     "Stories set in an office or a coffee shop did best in our tests.",
+     "Keep a script to about 220 words: more does not fit in 90 seconds."
+    ]
+   },
+   {
+    "team": "Production",
+    "notes": [
+     "Use the same seed and character sheet for a character in every shot, or the face drifts."
+    ]
+   },
+   {
+    "team": "Commercial",
+    "notes": [
+     "Post the trailer at 8pm on Friday. That slot gave the most views so far."
+    ]
+   },
+   {
+    "team": "Quality",
+    "notes": [
+     "Check the subtitles on a small phone: two lines at most."
+    ]
+   }
+  ],
+  "teams": [
+   {
+    "name": "Episode crew",
+    "mode": "kanban",
+    "members": [
+     "Ah Beng",
+     "Ah Seng",
+     "Ah Ming",
+     "Ah Ling",
+     "Ah Wei",
+     "Ah Zhen"
+    ],
+    "lead": "Ah Huat"
+   }
+  ],
+  "ceoNotes": [
+   {
+    "text": "Episode 1 title idea: “Do Not Press the Button”. Test it against “The New Teller” on the cover.",
+    "color": "yellow"
+   },
+   {
+    "text": "Ask ReelBox on the call: a minimum guarantee for series 2 if series 1 passes 300,000 views?",
+    "color": "pink"
+   },
+   {
+    "text": "Mei Lin needs a catchphrase. Something she says each time she refuses to lie.",
+    "color": "green"
+   },
+   {
+    "text": "Lucky Bee Bubble Tea meeting: bring the one-page offer. Do not go below $8,000 for a place in the story.",
+    "color": "blue"
+   },
+   {
+    "text": "Worry: 30 episodes by 31 March is two and a half a week. Only one is written. Ask Ah Lian for a script calendar.",
+    "color": "orange"
+   },
+   {
+    "text": "Number to check: how many viewers pay at episode 9? Ah Bao says 4 percent is normal for a first series.",
+    "color": "purple"
+   }
+  ],
+  "runs": [
+   {
+    "member": "Ah Long",
+    "job": "Morning brief",
+    "hoursAgo": 3,
+    "minutes": 2,
+    "input": "Give the CEO the morning brief for today.\n\n1. Read the planner: list today's appointments and every task that is due or overdue.\n2. Read the board: say which episode is at which stage, and what waits for the CEO.\n3. Pick the three priorities for today: put first what keeps the release date of 31 March.\n4. Write the brief: the three priorities, what is overdue, and one decision the CEO must make today.",
+    "output": "Today's three priorities:\n1. Approve the script of episode 1. Ah Beng's draft is in review, and the character sheets and the trailer wait for it.\n2. Choose between ReelBox and StoryLah. Ah Kiat proposes both, with ReelBox one week earlier.\n3. Sign the voice consent forms: two voices are unsigned, and Ah Ling cannot record without them.\n\nNothing is overdue. Tomorrow at 9am is the production meeting, and Lucky Bee Bubble Tea is in six days.",
+    "steps": [
+     {
+      "kind": "tool",
+      "title": "Read the planner",
+      "detail": "11 open tasks, 4 appointments this week"
+     },
+     {
+      "kind": "tool",
+      "title": "Read the board",
+      "detail": "3 cards wait for review, 2 are blocked"
+     }
+    ]
+   },
+   {
+    "member": "Ah Beng",
+    "project": "Series 1: The New Teller",
+    "hoursAgo": 28,
+    "minutes": 7,
+    "input": "Write episode 1: the new teller",
+    "output": "Hook: on the first morning at the bank, the new teller is handed a slip that says “Do not press the button”. Twist: the customer who wrote it is the branch manager's mother. Cliffhanger: the button has already been pressed. Runs about 90 seconds, two characters, one place.",
+    "steps": [
+     {
+      "kind": "tool",
+      "title": "Read the Series bible",
+      "detail": "Company Ontology"
+     },
+     {
+      "kind": "handoff",
+      "title": "Asked Ah Mei what viewers liked",
+      "detail": "Office and coffee shop stories did best"
+     }
+    ],
+    "task": "Write episode 1: the new teller"
+   },
+   {
+    "member": "Ah Kiat",
+    "project": "Distribution",
+    "hoursAgo": 52,
+    "minutes": 5,
+    "input": "Compare ReelBox and StoryLah for series 1",
+    "output": "ReelBox pays 55 percent with no guarantee and has the larger audience in Singapore. StoryLah pays 50 percent with a minimum guarantee of $3,000 a series. Proposal: release on both, ReelBox one week earlier. I need your decision before I ask for the contracts.",
+    "steps": [
+     {
+      "kind": "tool",
+      "title": "Read the Platforms page",
+      "detail": "Company Ontology"
+     },
+     {
+      "kind": "handoff",
+      "title": "Asked Ah Bao for the income per 1,000 views",
+      "detail": "Both platforms"
+     }
+    ],
+    "task": "Compare ReelBox and StoryLah for series 1"
+   },
+   {
+    "member": "Ah An",
+    "project": "Series 1: The New Teller",
+    "hoursAgo": 76,
+    "minutes": 3,
+    "input": "Write the rights checklist for music and voices",
+    "output": "Checklist saved: where each track and voice came from, the licence, the countries it covers, when it ends, and who approved it. Two voices still need a signed consent before episode 1 is released.",
+    "steps": [
+     {
+      "kind": "tool",
+      "title": "Read the Policies page",
+      "detail": "Company Ontology"
+     }
+    ],
+    "task": "Write the rights checklist for music and voices"
+   },
+   {
+    "member": "Ah Bao",
+    "job": "Weekly numbers",
+    "hoursAgo": 22,
+    "minutes": 1,
+    "input": "Report this week's numbers to the CEO.\n\n1. Collect the numbers: views, completion rate, paid unlocks and income for each platform.\n2. Name the best and the worst episode: say what the first three seconds of each did.\n3. Check the goals: episodes released against 30, and views against 1 million.\n4. End with one decision: the one thing the CEO should decide this week.",
+    "output": "",
+    "error": "There are no numbers yet: no episode is released. This report starts working after the first release, or paste a platform report into the task."
+   }
+  ]
  }
 ]
 """#

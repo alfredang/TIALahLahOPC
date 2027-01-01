@@ -152,6 +152,9 @@ struct AttachmentChips: View {
 
 /// The round + of a chat box and its menu (spec section 57): files and photos, or a folder.
 struct AttachMenu: View {
+    /// The folder of the loaded sample company, when it brings one (spec section 71): a third row attaches it.
+    var sample: String?
+    var chooseSample: () -> Void = {}
     var choose: (_ folder: Bool) -> Void
 
     var body: some View {
@@ -159,6 +162,11 @@ struct AttachMenu: View {
             Section(WFFiles.menuHeading) {
                 Button { choose(false) } label: { Label(WFFiles.filesItem, systemImage: "doc") }
                 Button { choose(true) } label: { Label(WFFiles.folderItem, systemImage: "folder") }
+                if let sample {
+                    Button(action: chooseSample) { Label(WFSampleFolder.row(sample), systemImage: "folder.badge.plus") }
+                        .help("The files of the sample company. They are made in Documents ▸ \(SampleFolders.homeName) when they are not there.")
+                        .accessibilityIdentifier("chat.attach.sample")
+                }
             }
         } label: {
             Image(systemName: "plus").font(.system(size: 14, weight: .semibold)).foregroundStyle(LL.ink)

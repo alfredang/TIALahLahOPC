@@ -152,6 +152,7 @@ struct WFSyncState: Equatable {
             out.doc.ontology = remote.doc.ontology
             out.doc.teamMemory = remote.doc.teamMemory
             out.doc.memoryRules = remote.doc.memoryRules
+            out.doc.sample = remote.doc.sample
             out.doc.extra = remote.doc.extra
         }
         out.deleted = local.deleted.merging(remote.deleted) { max($0, $1) }
@@ -601,8 +602,9 @@ final class WorkforceStore {
         update { $0.cards.removeAll { $0.id == id } }
     }
 
-    /// Loads a sample company (spec section 14) in place of the company profile, members, skills,
-    /// connectors and cards. Refused, changing nothing, when the team has members and `replace` is off.
+    /// Loads a sample company (spec sections 14 and 30) in place of the company profile, projects, ontology pages,
+    /// company and team memory, CEO notes, teams, members, skills, connectors and cards. Refused, changing nothing,
+    /// when the team has members and `replace` is off.
     @discardableResult
     func loadSampleCompany(_ sample: WFSample = WFSample.all[0], replace: Bool = false, now: Date = Date()) -> Bool {
         guard replace || doc.members.isEmpty else { return false }
@@ -610,8 +612,13 @@ final class WorkforceStore {
         next.mode = doc.mode
         next.reviewBeforeDone = doc.reviewBeforeDone
         put(next, now: now)
+        // Its finished work, but only into an empty history (spec section 30). The newest ends up first.
+        if runs.isEmpty { for run in doc.sampleRuns(sample, now: now).reversed() { record(run) } }
         return true
     }
+
+    /// Takes away every goal's loop: a sample's loops, when its goals could not be added to a planner in use.
+    func clearGoalLoops() { if !doc.goalLoops.isEmpty { update(meta: true) { $0.goalLoops = [] } } }
 
     /// Adds one agent from a role template and returns it. Its name, soul and instructions are
     /// filled in, and it starts on this device's default model.

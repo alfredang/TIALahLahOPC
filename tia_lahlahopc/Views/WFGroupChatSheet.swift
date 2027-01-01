@@ -42,6 +42,12 @@ struct WFGroupChatSheet: View {
     private func start() {
         if let wrong = WFAssistant.groupChatCheck(name: name, ticked: ticked) { problem = wrong; return }
         guard !WFAssistantPanel.busy else { problem = "Wait for the answer that is being made, then start the chat."; return }
+        // The same group chat is there already (a sample company brings one): it is opened, not made twice (spec section 71).
+        if let there = WFAssistant.sameGroupChat(workforce.store.doc.teams, name: name, ticked: ticked, chosen: chosen) {
+            WFAssistantPanel.open(WFAssistant.teamPrefix + there)
+            dismiss()
+            return
+        }
         let record = WFAssistant.groupChat(name: name, ticked: ticked, chosen: chosen)
         problem = workforce.store.save(record)
         guard problem == nil else { return }

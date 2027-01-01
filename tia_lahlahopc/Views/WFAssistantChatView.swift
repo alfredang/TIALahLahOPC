@@ -203,7 +203,7 @@ struct WFAssistantChatView: View {
                     .accessibilityIdentifier("assistant.skillLine")
             }
             HStack(spacing: 6) {
-                AttachMenu { files.choose(folder: $0) }
+                AttachMenu(sample: WFSampleFolder.of(workforce.store.doc.sample)?.folder, chooseSample: { SampleFolders.attach(workforce.store.doc.sample, to: files) }) { files.choose(folder: $0) }
                 modelMenu
                 Spacer(minLength: 0)
                 WFVoiceButton { focused = true }

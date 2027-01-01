@@ -254,7 +254,7 @@ struct WFTeamFileSection: View {
     }
 
     private var warning: String {
-        "Your company profile, \(doc.members.count) members, connectors, skills and \(doc.cards.count) cards are replaced, on all your Apple devices. Export the team file first to keep them."
+        "Your company profile, projects, ontology pages, company and team memory, CEO notes, teams, \(doc.members.count) members, connectors, skills and \(doc.cards.count) cards are replaced, on all your Apple devices. Export the team file first to keep them."
     }
 
     private func load(_ sample: WFSample, replace: Bool = false) {
