@@ -181,7 +181,7 @@ enum WFConnectorGroup: String, CaseIterable, Identifiable, Sendable {
         switch self {
         case .google: ["Google Workspace", "Gmail", "Google Calendar", "Google Drive"]
         case .microsoft: ["Microsoft 365", "Microsoft Outlook", "Microsoft SharePoint"]
-        case .communication: ["Resend", "LahLah Post", "LahLah Voice"]
+        case .communication: ["Resend", "LahLah Post", "LahLah Card", "LahLah Voice"]
         case .productivity: ["Linear", "Jira", "ClickUp", "Asana", "Todoist"]
         case .documents: ["Notion", "Airtable", "Confluence", "Box", "Dropbox", "PandaDoc"]
         case .design: ["Canva", "Higgsfield", "LahLah Drama", "LahLah Video"]

@@ -190,6 +190,8 @@ struct WFReadyConnector: Identifiable, Equatable, Sendable {
     var about: String
     /// For a program on the Mac: its command. Empty for a remote server.
     var command: [String] = []
+    /// The page where the owner makes the key, when the connector's sheet links to it.
+    var keyPage = ""
     var id: String { url }
     var isProgram: Bool { !command.isEmpty }
 
@@ -197,6 +199,10 @@ struct WFReadyConnector: Identifiable, Equatable, Sendable {
                                             about: "Searches the web and turns pages into clean text.")
     static let resend = WFReadyConnector(name: "Resend", url: "https://mcp.resend.com/mcp", key: "A Resend API key",
                                          about: "Sends email from a domain you verified at Resend.")
+    /// The CEO's contacts and leads (spec section 77).
+    static let lahlahCard = WFReadyConnector(name: "LahLah Card", url: "https://lahlahcard.tertiaryinfotech.com/api/mcp", key: "A LahLah Card API key",
+                                             about: "Saves people to your LahLah Card contacts and leads, from an email, a signature or a business card.",
+                                             keyPage: "https://lahlahcard.tertiaryinfotech.com/settings#api-keys")
     /// Remote servers.
     static let all = [
         firecrawl,
@@ -206,6 +212,7 @@ struct WFReadyConnector: Identifiable, Equatable, Sendable {
         WFReadyConnector(name: "Stripe", url: "https://mcp.stripe.com", key: "A Stripe restricted API key", about: "Customers, payments and invoices in your Stripe account."),
         WFReadyConnector(name: "LahLah Post", url: "https://lahlahpost.tertiaryinfotech.com/api/mcp", key: "A LahLah Post API key, from its API keys page",
                          about: "Writes, schedules and publishes social media posts."),
+        lahlahCard,
         WFReadyConnector(name: "Neon", url: "https://mcp.neon.tech/mcp", key: "A Neon API key", about: "Postgres databases: projects, branches and queries."),
         WFReadyConnector(name: "Supabase", url: "https://mcp.supabase.com/mcp", key: "A Supabase access token", about: "Databases, sign-in and storage for your apps."),
         WFReadyConnector(name: "Apify", url: "https://mcp.apify.com", key: "An Apify API token", about: "Ready-made scrapers for websites and social media."),
