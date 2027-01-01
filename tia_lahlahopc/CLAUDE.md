@@ -268,9 +268,12 @@ the workspace `memory/` folder.
   at a 127.0.0.1 door like the programs (`RemoteTools`). A tool the server does not mark read-only, and whose name has no
   reading word (`RemoteTools.reads`), waits for the owner's yes; a job on the timetable is refused it. Before 4.11 a remote
   connector's calls ran unasked.
-- **Ready-made remote connectors** (`WFReadyConnector.all`, "Add ready-made" on Connectors): Firecrawl, LahLah Post, Neon,
+- **Ready-made remote connectors** (`WFReadyConnector.all`, "Add ready-made" on Connectors): Firecrawl, LahLah Post, LahLah Card, Neon,
   Supabase, Exa, Context7, Hugging Face, Stripe, Apify. Each takes a key as the bearer token; there is no browser sign-in
   for remote servers in this app. Firecrawl is added once for every agent, with the key of the earlier setup.
+- **LahLah Card** (spec 77): the CEO pastes a signature, a card or an email into the chat and an agent adds the lead to
+  LahLah Card (contact, lead, opportunity) with `add_lead`, after the owner's yes. The server is the website's own
+  `/api/mcp`; its key is made at LahLah Card ▸ Settings ▸ API keys (`WFReadyConnector.keyPage` links there).
 - **Claude account connectors** (`mac://claude/<server>`, `WFConnector.isClaude`): what `claude mcp list` shows as
   connected (Microsoft 365, Google Sheets and Slides, Higgsfield, Neon, and servers added in Claude Code such as LahLah
   Post). Only an agent on the Claude plan can use one. Its run drops `--strict-mcp-config`, switches tool search on

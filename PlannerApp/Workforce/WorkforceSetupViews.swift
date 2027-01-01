@@ -571,6 +571,8 @@ struct WFConnectorEditor: View {
     @State private var failed = false
 
     private var isNew: Bool { !workforce.store.doc.connectors.contains { $0.id == connector.id } }
+    /// The ready-made connector this is, when it takes a key.
+    private var ready: WFReadyConnector? { WFReadyConnector.all.first { $0.url == connector.url && !$0.key.isEmpty } }
 
     var body: some View {
         NavigationStack {
@@ -580,7 +582,10 @@ struct WFConnectorEditor: View {
                         TextField("Name", text: $connector.name, prompt: Text("e.g. Team notes")).accessibilityIdentifier("workforce.connector.name")
                         TextField("https://…/mcp", text: $connector.url).wfPlainInput().accessibilityIdentifier("workforce.connector.url")
                         Toggle("Enabled", isOn: $connector.enabled)
-                        SecureField("Access token (optional)", text: $token)
+                        SecureField(ready?.key ?? "Access token (optional)", text: $token).accessibilityIdentifier("workforce.connector.token")
+                        if let ready, let page = URL(string: ready.keyPage) {
+                            Link("Create a \(ready.name) API key", destination: page).accessibilityIdentifier("workforce.connector.keyPage")
+                        }
                     } header: { Text("MCP server") } footer: {
                         Text("Remote MCP servers over Streamable HTTP. The token is sent as a Bearer header and stays in this device's Keychain. Tools appear to agents as \(connector.slug)__<tool>.")
                     }

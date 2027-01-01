@@ -3199,7 +3199,7 @@ with its heading, in this order. A group without a card is left out.
 |---|---|
 | `Google` | The app's own Google cards (Google Workspace; or Gmail, Google Calendar, Google Drive) |
 | `Microsoft` | Microsoft 365, Microsoft Outlook, Microsoft SharePoint |
-| `Communication` | Resend, LahLah Post, LahLah Voice |
+| `Communication` | Resend, LahLah Post, LahLah Card, LahLah Voice |
 | `Productivity` | Linear, Jira, ClickUp, Asana, Todoist |
 | `Documents and files` | Notion, Airtable, Confluence, Box, Dropbox, PandaDoc |
 | `Design` | Canva, Higgsfield, LahLah Drama, LahLah Video |
@@ -5050,3 +5050,25 @@ asks before a change, as for a webhook.
 - Requests: `{` → -32700; `[]` → -32600; no version header → -32009; `tasks/get` → -32601; a message without parts →
   -32602; a `url` part → -32005; `GetTask` of an unknown id → -32001 with the reason `TASK_NOT_FOUND`; of a task of the
   company itself → -32001; `CancelTask` of a finished task → -32002; `SendStreamingMessage` → -32004.
+
+## 77. LahLah Card: the CEO adds a lead from the chat
+
+LahLah Card (https://lahlahcard.tertiaryinfotech.com) keeps the CEO's digital business card, contacts, leads and
+opportunities, on its website and in its phone apps. With its connector an agent saves a person there.
+
+- **The card** is in the group `Communication` (section 63), after LahLah Post. Way: `key`. Address:
+  `https://lahlahcard.tertiaryinfotech.com/api/mcp`. Its words: "Saves people to your LahLah Card contacts and leads, from an
+  email, a signature or a business card."
+- **The key** is made by the CEO on LahLah Card, under Settings ▸ API keys, and starts with `llc_`. The dialog has a link to that
+  page, **Create a LahLah Card API key**: `https://lahlahcard.tertiaryinfotech.com/settings#api-keys`. Deleting the key there ends the
+  access at once. The key is kept in secure storage, as every key is.
+- **Its tools.** `add_lead` saves the person as a contact, as an entry in Leads, and what they want as an opportunity linked to
+  the contact. A person who is saved already (the same email, phone or full name) is updated, not added twice. `list_leads` and
+  `find_contacts` only read. `add_lead` is not marked read-only, so it waits for the CEO's yes like every change (section 9).
+- **How the CEO uses it.** Switch the connector on for an agent, or put it on the company's defaults (section 69). Then paste a picture
+  of a signature or a business card into the chat (section 57), or the words of an email, and write "Add this lead to LahLah Card".
+- The app keeps no copy of a lead: LahLah Card is the only place where it is.
+
+### Test vectors
+- LahLah Card → Communication, after LahLah Post and before LahLah Voice. It takes a key, and its address starts with `https://`.
+- The tool is `lahlah_card__add_lead` to the agent (section 4).
