@@ -62,7 +62,7 @@ struct MacSettingsPane: View {
             tabs
             Group {
                 switch tab {
-                case .agents: Form { agentsSection; safetySection; webhookSection; CompanySystemsSection(); terminalSection }
+                case .agents: Form { agentsSection; WFDefaultsSection(); WFResignedSection(); safetySection; webhookSection; CompanySystemsSection(); terminalSection }
                 case .general: Form { appearanceSection; meSection; alertSection; whatsAppSection; startupSection }
                 case .data: Form { WFTeamFileSection(); backupSection; CalendarSyncSection(); maintenanceSection; morePagesSection }
                 case .about: Form { UpdatesSection(); aboutSection }

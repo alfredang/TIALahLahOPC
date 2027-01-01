@@ -186,6 +186,8 @@ final class Workforce {
                                    secrets: WFKeychainSecrets(), cloud: WFUbiquitousCloud())
         }
         engine = WorkforceEngine(store: store)
+        // Gives the agents their badges and the company's defaults when the file was written by an older version.
+        store.update { _ in }
         #if DEBUG
         if CommandLine.arguments.contains("-workforceDemo") { Workforce.seedDemo(store) }
         if CommandLine.arguments.contains("-workforceLiveDemo") { Workforce.playDemo(store) }

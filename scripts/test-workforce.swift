@@ -1,7 +1,7 @@
 // Tests for the Workforce engine (docs/WORKFORCE-SPEC.md, section 10): schedules, the org chart,
 // the team file, iCloud merge, the model wire formats, the MCP client and the agent run loop,
 // against a scripted network. Nothing here calls a real provider.
-// Run: xcrun swiftc -D DEBUG -parse-as-library PlannerApp/Workforce/Workforce{JSON,Models,Schedule,Providers,MCP,Store,Engine,Roster,Live,Flow,Samples,Teams,Goals,Assistant,Files,Readable,Outputs,Slides,SkillShop,MemoryFile,Sound,Accounts,OwnAccounts,MemoryRules,MemoryTidy}.swift scripts/test-workforce.swift -o /tmp/lahlah-workforce-tests && /tmp/lahlah-workforce-tests   (prints "OK: N checks passed")
+// Run: xcrun swiftc -D DEBUG -parse-as-library PlannerApp/Workforce/Workforce{JSON,Models,Schedule,Providers,MCP,Store,Engine,Roster,Live,Flow,Samples,Teams,Goals,Assistant,Files,Readable,Outputs,Slides,SkillShop,MemoryFile,Sound,Accounts,OwnAccounts,MemoryRules,MemoryTidy,Defaults}.swift scripts/test-workforce.swift -o /tmp/lahlah-workforce-tests && /tmp/lahlah-workforce-tests   (prints "OK: N checks passed")
 import Foundation
 
 /// A network that answers from a script and remembers what it was sent.
@@ -1576,11 +1576,95 @@ struct WorkforceTests {
         await testGroupChat()
         await memoryTidy()
         await agentsFile()
+        defaultsAndBadges()
         print(failures == 0 ? "OK: \(checks) checks passed" : "\(failures) of \(checks) checks FAILED")
         exit(failures == 0 ? 0 : 1)
     }
 
     // MARK: The names of section 65, the six groups of 66, and the daily tidy of 67
+
+    /// Spec sections 69 and 70: the company's defaults, the AI account's connectors per agent, and badge IDs.
+    static func defaultsAndBadges() {
+        func made(_ name: String, _ kind: WFMemberKind) -> WFMember { var member = WFMember(); (member.name, member.kind) = (name, kind); return member }
+        var doc = WorkforceDoc.starter()
+        check(doc.json["defaults"].isNull && (try? WorkforceDoc(json: doc.json))?.defaults == nil, "69: no field, no set-up yet")
+        doc.defaults = WFSwitchedOff()
+        equal(doc.json["defaults"], [:], "69: set up and empty is written as {}")
+        check((try? WorkforceDoc(json: doc.json))?.defaults != nil, "69: and read back as set up")
+        var c1 = WFConnector(); c1.id = "c1"; c1.name = "Gmail"
+        var c2 = WFConnector(); c2.id = "c2"; c2.name = "Firecrawl"
+        var s1 = WFSkill(); s1.id = "s1"; s1.name = "Quotes"
+        doc.connectors = [c1, c2]
+        doc.skills = [s1]
+        var extra = made("Mia", .agent), has = made("Noah", .agent)
+        extra.switchedOff.connectorIds = ["c1"]
+        has.skillIds = ["s1"]
+        (extra.builtinTools, has.builtinTools) = ([], [])
+        doc.members += [extra, has]
+        for index in doc.members.indices where doc.members[index].id != has.id { (doc.members[index].connectorIds, doc.members[index].builtinTools, doc.members[index].skillIds) = ([], [], []) }
+        var lists = WFSwitchedOff()
+        (lists.connectorIds, lists.builtinTools, lists.skillIds) = (["c1", "c1", "gone"], ["planner"], ["s1"])
+        doc.defaults = lists
+        doc.applyDefaults()
+        equal(doc.defaults?.connectorIds, ["c1"], "69: each default once, and only what the company has")
+        let plain = doc.members.first { $0.isAgent && $0.id != extra.id && $0.id != has.id }!
+        check(plain.connectorIds == ["c1"] && plain.builtinTools == ["planner"] && plain.skillIds == ["s1"], "69: an agent with nothing gets all three")
+        let mia = doc.member(extra.id)!, noah = doc.member(has.id)!
+        check(mia.connectorIds.isEmpty && mia.switchedOff.connectorIds == ["c1"] && mia.builtinTools == ["planner"] && mia.skillIds == ["s1"], "69: switched off stays off")
+        equal(noah.skillIds, ["s1"], "69: what it has already is unchanged")
+        check(doc.members.filter { !$0.isAgent }.allSatisfy { $0.connectorIds.isEmpty && $0.skillIds.isEmpty }, "69: a person gets nothing")
+        let once = doc
+        doc.applyDefaults()
+        check(doc == once, "69: applying it twice changes nothing more")
+        doc.setDefault("c2", in: .connectors, true)
+        check(doc.members.filter(\.isAgent).allSatisfy { $0.connectorIds.contains("c2") }, "69: a new default reaches every agent")
+        doc.setDefault("c1", in: .connectors, false)
+        check(doc.member(plain.id)?.connectorIds.contains("c1") == true && !doc.isDefault("c1", in: .connectors), "69: taken off the defaults, the agents keep it")
+        var off = made("Ada", .agent)
+        check(off.json["accountConnectorsOff"].isNull, "69: on is left out")
+        off.accountConnectorsOff = true
+        check(WFMember(json: off.json).accountConnectorsOff, "69: off is written and read back")
+        var read = off.json
+        read["accountConnectorsOff"] = "yes"
+        check(!WFMember(json: read).accountConnectorsOff, "69: another value counts as on")
+        var gmail = WFConnector(); gmail.name = "Gmail"; gmail.url = "https://gmail.example/mcp"
+        let accounts: [WFRunnerKind: WFAccounts.List] = [.claudeCode: WFAccounts.claude("claude.ai Gmail: https://x - ✔ Connected\nclaude.ai Microsoft 365: https://y - ✔ Connected")]
+        if case .account = WFAccounts.door(gmail, kind: .claudeCode, own: false, accounts: accounts) {} else { check(false, "69: on, the account's Gmail") }
+        equal(WFAccounts.door(gmail, kind: .api, own: false, accounts: accounts), .own, "69: off, the app's own")
+
+        // 70: badges.
+        equal([WFBadge.text(1), WFBadge.text(123), WFBadge.text(10000)], ["A0001", "A0123", "A10000"], "70: the form of a badge")
+        equal([WFBadge.number("A0002"), WFBadge.number("B7"), WFBadge.number("A12"), WFBadge.number("A0000"), WFBadge.number("A10000"), WFBadge.number("A00012")], [2, nil, nil, nil, 10000, nil], "70: what is a badge")
+        var team = WorkforceDoc.starter()
+        team.members = [made("Boss", .human), made("A", .agent), made("B", .agent), made("C", .agent)]
+        team.giveBadges()
+        check(team.members.map(\.badge) == ["", "A0001", "A0002", "A0003"] && team.lastBadge == 3, "70: in the order of the file, a person none")
+        equal((try? WorkforceDoc(json: team.json))?.members.map(\.badge), ["", "A0001", "A0002", "A0003"], "70: badges go round")
+        let second = team.members[2]
+        team.members[2].role = "Marketing"
+        team.removeMember(second.id, now: at("2027-01-01T00:00:00Z"))
+        team.members.append(made("D", .agent))
+        team.giveBadges()
+        check(team.members.last?.badge == "A0004" && team.lastBadge == 4 && team.resigned.map(\.badge) == ["A0002"], "70: a resigned badge is not given again")
+        check(team.resigned.first?.line.hasPrefix("A0002 · B, Marketing · resigned ") == true, "70: the line of a resigned agent")
+        equal((try? WorkforceDoc(json: team.json))?.resigned.first?.badge, "A0002", "70: resigned goes round")
+        team.members[1].badge = "A0004"
+        team.members[2].badge = "B7"
+        team.giveBadges()
+        check(team.members[1].badge == "A0004" && team.members[2].badge == "A0005" && team.members[3].badge == "A0006", "70: the first keeps a double badge, a wrong one is given anew")
+        var high = WorkforceDoc.starter()
+        high.members = [made("A", .agent), made("B", .agent)]
+        high.lastBadge = 2
+        high.members[0].badge = "A0009"
+        high.giveBadges()
+        check(high.lastBadge == 10 && high.members[1].badge == "A0010", "70: the highest badge counts")
+        var left = WorkforceDoc.starter()
+        left.members = [made("A", .agent)]
+        left.lastBadge = 2
+        left.resigned = [WFResigned(badge: "A0007", name: "X", role: "", at: Date())]
+        left.giveBadges()
+        equal(left.members[0].badge, "A0008", "70: a resigned badge counts too")
+    }
 
     @MainActor
     /// Spec section 68: the switch of an agent's own memory, Delete all memory, and AGENTS.md.
@@ -1656,11 +1740,14 @@ struct WorkforceTests {
         let memory = [alpha, note("Beta", "2026-11-03")]
         let now = at("2027-01-01T00:00:00Z")
         let taken = WFAgentsFile.take("# Memory of Mia\n\n## Instructions\n\n## Facts\n\n## Preferences\n- alpha (Why: new reason)\n- Gamma\n\n## Commitments\n", memory: memory, now: now) ?? []
-        equal(taken.map(\.text), ["Alpha", "Gamma"], "68: what stayed, then what is new; Beta is gone")
+        equal(taken.map(\.text), ["Alpha", "Gamma"], "68: what stayed, then what is new")
+        let written = WFMemoryFile.text(name: "Mia", notes: memory)
+        equal(WFAgentsFile.take("## Preferences\n- alpha (Why: new reason)\n- Gamma\n", memory: memory, now: now, last: WFMemoryFile.text(name: "Mia", notes: [alpha]))?.map(\.text), ["Alpha", "Beta", "Gamma"], "68: Beta stays when the last text did not have it")
+        equal(WFAgentsFile.take("## Preferences\n- alpha (Why: new reason)\n- Gamma\n", memory: memory, now: now, last: written)?.map(\.text), ["Alpha", "Gamma"], "68: Beta is gone when the last text had it")
         check(taken.first?.part == .preference && taken.first?.keep == true && taken.first?.by == "Mia" && taken.first?.at == alpha.at && taken.first?.why == "new reason", "68: an entry that stayed keeps its date, by and keep, in the file's part with its reason")
-        check(taken.last?.part == .preference && taken.last?.at == now && taken.last?.by == "", "68: a new entry is the CEO's own, dated now")
+        check(taken.last?.text == "Gamma" && taken.last?.part == .preference && taken.last?.at == now && taken.last?.by == "", "68: a new entry is the CEO's own, dated now")
         check(WFAgentsFile.take("hello", memory: memory, now: now) == nil, "68: no heading, not taken in")
-        equal(WFAgentsFile.take("## Instructions\n## Facts\n## Preferences\n## Commitments\n", memory: memory, now: now)?.count, 0, "68: the headings and no entry empty the memory")
+        equal(WFAgentsFile.take("## Instructions\n## Facts\n## Preferences\n## Commitments\n", memory: memory, now: now, last: written)?.count, 0, "68: the headings and no entry empty the memory")
         equal(WFAgentsFile.take(WFMemoryFile.text(name: "Mia", notes: memory), memory: memory, now: now), memory, "68: the file the app writes gives the same memory")
     }
 

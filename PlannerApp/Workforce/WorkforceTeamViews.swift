@@ -417,6 +417,7 @@ struct WFMemberEditor: View {
                             memory
                             WFSharedMemorySections(member: member)
                         case .capabilities:
+                            accountConnectors
                             tools
                             skills
                         case .channels:
@@ -539,6 +540,7 @@ struct WFMemberEditor: View {
         Section {
             TextField("Name", text: $member.name).accessibilityIdentifier("workforce.member.name")
             LabeledContent("Avatar") { WFAvatarPicker(member: $member, doc: workforce.store.doc) }
+            if member.isAgent, !member.badge.isEmpty { LabeledContent("Badge ID", value: member.badge).accessibilityIdentifier("workforce.member.badge") }
             TextField("Role", text: $member.role, prompt: Text("e.g. Head of Marketing")).accessibilityIdentifier("workforce.member.role")
             TextField("Responsibilities", text: $member.responsibilities, prompt: Text("What this \(member.isAgent ? "agent" : "person") answers for, one per line"), axis: .vertical)
                 .lineLimit(2...6).accessibilityIdentifier("workforce.member.responsibilities")
@@ -921,6 +923,16 @@ struct WFMemberEditor: View {
     }
 
     /// The tools of the allow list (spec section 56), each with its switch, and what can be added to it.
+    /// The switch of the AI account's connectors (spec section 69).
+    private var accountConnectors: some View {
+        Section {
+            Toggle("Use the connectors of its AI account", isOn: Binding(get: { !member.accountConnectorsOff }, set: { member.accountConnectorsOff = !$0 }))
+                .accessibilityIdentifier("workforce.member.accountConnectors")
+        } footer: {
+            Text("On: an agent on a Claude or ChatGPT subscription reaches a connector through that account when you have not connected it in the app. Off: it uses only what you connected in the app, or an account of its own.")
+        }
+    }
+
     private var tools: some View {
         Section {
             let builtin = [("planner", "Planner", "Read tasks and appointments, add new ones"), ("board", "Team board", "List, add and update cards")]
@@ -967,7 +979,8 @@ struct WFMemberEditor: View {
 
     private func allowed(_ id: String, in list: WFAllowList, _ name: String, _ hint: String, removes: Bool = true) -> some View {
         WFAllowRow(name: name, hint: hint, isOn: Binding(get: { member.place(of: id, in: list) == .on }, set: { member.put(id, in: list, $0 ? .on : .off) }),
-                   remove: removes ? { member.put(id, in: list, .gone) } : nil)
+                   remove: removes && !doc.isDefault(id, in: list) ? { member.put(id, in: list, .gone) } : nil,
+                   tag: doc.isDefault(id, in: list) ? "Company default" : "")
     }
 
     private var skills: some View {

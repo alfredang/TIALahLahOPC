@@ -371,6 +371,8 @@ final class WorkforceStore {
         next.keepPersonOnTop()
         next.trimCards()
         next.tidyAccounts()
+        next.applyDefaults()
+        next.giveBadges()
         guard next != doc || meta else { return }
         if meta { metaAt = Date() }
         let before = doc

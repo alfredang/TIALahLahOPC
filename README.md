@@ -310,6 +310,10 @@ The iPhone and iPad apps share one private iCloud database. A team moves between
   and what went can be put back for 30 days (Company Memory). Agents look back after a task that failed and save what
   to do differently. Each agent has a switch **Use its own memory** and a **Delete all memory** button, and on the Mac its
   memory is also a file of its own, `AGENTS.md`, that you can edit by hand.
+- 🧰 **Company defaults and badges (4.39 on the Mac, 4.7 on iPhone)** — **Company Setting ▸ Agents** has the company's
+  **default tools and skills**: every agent has them, switched on, and you switch one off for a single agent on its page.
+  An agent can leave the connectors of its Claude or ChatGPT account alone and use only what you connected in the app.
+  Every agent has a **badge ID** (A0001, A0002, …) that is never given twice; a deleted agent is listed as resigned.
 - 🧠 **memory.md (iPhone + Mac)** — **Export memory.md…** and **Import memory.md…** in an agent's editor move its
   memory between agents, devices and the Windows app.
 - 🪪 **An agent's page in six groups (iPhone + Mac)** — **Profile** (name, avatar, persona, instructions, a

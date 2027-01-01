@@ -561,6 +561,10 @@ struct WFMember: Hashable, Sendable, Identifiable {
     var learns = true
     /// Its own memory is switched off (spec section 68): nothing is read from it and nothing saved to it. Only written when off.
     var memoryOff = false
+    /// It does not reach a connector through its AI account (spec section 69). Only written when off.
+    var accountConnectorsOff = false
+    /// Its badge ID (spec section 70): `A0001`. Given once by the company, for an agent only.
+    var badge = ""
     static let memoryOffText = "Your own memory is switched off. The CEO can switch it on on your page, under Memory."
     var schedules: [WFSchedule] = []
     var webhooks: [WFWebhook] = []
@@ -604,6 +608,8 @@ struct WFMember: Hashable, Sendable, Identifiable {
         let accountsRead = WFOwnAccounts.read(reader.take("accounts"))
         learns = reader.bool("learns", true)
         memoryOff = reader.bool("memoryOff", false)
+        accountConnectorsOff = reader.bool("accountConnectorsOff", false)
+        badge = reader.string("badge")
         schedules = reader.array("schedules").map(WFSchedule.init(json:))
         webhooks = reader.array("webhooks").map(WFWebhook.init(json:))
         contact = reader.string("contact")
@@ -645,6 +651,8 @@ struct WFMember: Hashable, Sendable, Identifiable {
         if isAgent, !memoryRules.isEmpty { object["memoryRules"] = memoryRules.json }
         if !learns { object["learns"] = .bool(false) }
         if memoryOff { object["memoryOff"] = .bool(true) }
+        if accountConnectorsOff { object["accountConnectorsOff"] = .bool(true) }
+        if isAgent, !badge.isEmpty { object["badge"] = .string(badge) }
         object["schedules"] = .array(schedules.map(\.json))
         object["webhooks"] = .array(webhooks.map(\.json))
         object["contact"] = .string(contact)
@@ -1364,6 +1372,11 @@ struct WorkforceDoc: Hashable, Sendable {
     var memoryRules = WFMemoryRules()
     /// When the last daily tidy of the memories started (spec section 67). Left out before the first one.
     var memoryTidiedAt: Date?
+    /// The company's default tools and skills (spec section 69). Nil until the first set-up.
+    var defaults: WFSwitchedOff?
+    /// The highest badge number given so far, and the agents that resigned (spec section 70).
+    var lastBadge = 0
+    var resigned: [WFResigned] = []
     var members: [WFMember] = []
     var connectors: [WFConnector] = []
     var skills: [WFSkill] = []
@@ -1406,10 +1419,15 @@ struct WorkforceDoc: Hashable, Sendable {
         }
         memoryRules = WFMemoryRules(json: reader.take("memoryRules"))
         memoryTidiedAt = reader.date("memoryTidiedAt")
+        let defaultsRead = reader.take("defaults")
+        if defaultsRead.objectValue != nil { defaults = WFSwitchedOff(json: defaultsRead) }
+        lastBadge = max(0, reader.int("lastBadge", 0))
+        resigned = reader.array("resigned").map(WFResigned.init(json:)).filter { !$0.badge.isEmpty }
         members = reader.array("members").map(WFMember.init(json:))
         connectors = reader.array("connectors").map(WFConnector.init(json:))
         tidyAccounts()
         skills = reader.array("skills").map(WFSkill.init(json:))
+        applyDefaults()
         cards = reader.array("cards").map(WFCard.init(json:))
         extra = reader.rest
         try validate()
@@ -1449,6 +1467,9 @@ struct WorkforceDoc: Hashable, Sendable {
         if !teamMemory.isEmpty { object["teamMemory"] = .object(teamMemory.mapValues { .array($0.map(\.json)) }) }
         if !memoryRules.isEmpty { object["memoryRules"] = memoryRules.json }
         if let memoryTidiedAt { object["memoryTidiedAt"] = WFTime.json(memoryTidiedAt) }
+        if let defaults { object["defaults"] = defaults.json }
+        if lastBadge > 0 { object["lastBadge"] = .number(Double(lastBadge)) }
+        if !resigned.isEmpty { object["resigned"] = .array(resigned.map(\.json)) }
         object["members"] = .array(members.map(\.json))
         object["connectors"] = .array(connectors.map(\.json))
         object["skills"] = .array(skills.map(\.json))
@@ -1648,6 +1669,7 @@ struct WorkforceDoc: Hashable, Sendable {
     /// Removes a member: its reports move up to its manager and its cards lose their assignee.
     mutating func removeMember(_ id: String, now: Date = Date()) {
         guard let leaving = member(id) else { return }
+        noteResigned(leaving, at: now)
         for index in members.indices where members[index].managerId == id {
             members[index].managerId = leaving.managerId
             members[index].updatedAt = now

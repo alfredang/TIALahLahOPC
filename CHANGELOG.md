@@ -10,6 +10,9 @@ iPhone and iPad. Includes 4.5 and 4.6, which 4.7 replaced before their review.
 - **Delete all memory**: one button removes every entry of an agent's memory, after asking
 - **Agents learn from a task that failed**: after a failure they look back once and save what to do differently
 - Agents are told to save only what will matter in a later task
+- **Badge ID**: every agent has a badge, A0001 and up, that is never given twice. An agent you delete has resigned and keeps its number
+- **Company defaults**: tools and skills the company set as defaults are on every agent's list, marked Company default, each with its switch
+- **Use the connectors of its AI account**: a switch on each agent, for a desktop where it runs on a Claude or ChatGPT subscription
 - **MiniMax** is a new provider: connect it with your own API key or the Subscription Key of an M Plan, and choose MiniMax-M4,
   M4 Highspeed or M3.1 Flash for an agent
 - **An agent's page in five groups**: Who am I, How I think, My capabilities, My channels and My routines

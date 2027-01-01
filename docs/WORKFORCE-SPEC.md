@@ -3522,11 +3522,13 @@ tools or more in it, with the same limits (10 a day, one at a time, the switches
   - an entry whose text the memory has already stays as it was (its date, `by`, `keep`), in the part and with the reason
     the file gives;
   - a new entry is the CEO's own, dated now, in the part of its heading;
-  - an entry the file no longer has is deleted, a kept one too: the CEO changed the file;
+  - an entry the file no longer has is deleted, a kept one too: the CEO changed the file. But an entry that is in
+    neither the file nor L stays: an agent saved it while the file was being changed;
   - the order is the entries that stayed, in the order they had, then the new ones in the order of the file;
-  - past 10 instructions or 100 entries in all, the rest of the file is left out.
+  - an entry of the file that does not fit (past 40 instructions, or 100 entries in all) is left out.
 - **When.** The files are compared when the app starts, after each change of the team file, and when the app's window
-  comes to the front. The folder of an agent that is no longer in the team file is removed.
+  comes to the front. For an agent that is no longer in the team file, its `AGENTS.md` is deleted, and its folder too when nothing else
+  is in it.
 - In **Agent memory**, under the buttons: "Kept in AGENTS.md on this computer. Change the file and the memory follows."
   and the button **Show AGENTS.md**, which shows the file in Finder or Explorer.
 
@@ -3543,5 +3545,93 @@ tools or more in it, with the same limits (10 a day, one at a time, the switches
 - Memory: the fact `Alpha` of 2026-11-02, kept, by `Mia`, and the fact `Beta`. File: under `## Preferences` the lines
   `- alpha (Why: new reason)` and `- Gamma`, under `## Facts` nothing. After taking in at 2027-01-01: `Alpha`, a
   preference, kept, by `Mia`, of 2026-11-02, with the reason `new reason`; then `Gamma`, a preference of 2027-01-01,
-  the CEO's own. `Beta` is gone.
+  the CEO's own. `Beta` is gone when L had it, and stays when L did not.
 - A file `hello` (no heading) is not taken in. A file with the four headings and no entry empties the memory.
+
+## 69. The company's default tools and skills, and an agent that leaves its AI account's connectors alone
+
+### The default list
+The company has one list of tools and skills that every agent has: its **defaults**. The allow list of section 56 stays
+as it is; the defaults fill it.
+
+- In the team file: `defaults: { "connectorIds": […], "builtinTools": […], "skillIds": […] }`, the three names of
+  section 56. Each is left out when empty. `defaults` itself is written once the company has it, also as `{}`: a team
+  file without the field has not had its first set-up yet. A connector or a skill that is deleted leaves the defaults.
+- **Every agent has them.** A default that is neither on an agent's allow list nor switched off for it
+  (`switchedOff`, section 56) is put on its list, switched on. This is done each time the team file changes, so a new
+  agent has the defaults from the start and a new default reaches every agent. A person gets nothing.
+- The CEO switches a default off for one agent with its switch, as anything on the list. On an agent's list a default
+  has no **Remove**: in its place stands `Company default`.
+- Taking something off the defaults changes no agent: each keeps it on its list, now with Remove.
+- **How an agent reaches a default connector** is section 52: an agent on a Claude or ChatGPT subscription uses its
+  account's connector when the owner has not connected it in the app, and no sign-in is asked for.
+
+### The first set-up (desktop, once)
+When a desktop app opens a team file without `defaults`, it writes them once. The phone never does.
+
+- **LahLah OPC**: the ready-made connectors **Gmail**, **Google Calendar** and **Firecrawl**. One that the company does
+  not have yet is added to its connectors, without a sign-in, as Add does on the Connectors page.
+- **TIA LahLah OPC**: the same three, which there are its Google Workspace connector (Gmail and Google Calendar) and
+  Firecrawl; and the company's own: every connector that Mac gave the team itself (an address that starts with
+  `mac://`, such as GitHub and Company systems), and every skill the company has at that time, without the skills an
+  agent learnt by itself.
+- A company made later (section 42) gets the same set-up when it is first opened.
+
+### Screens
+- **Company Setting ▸ Agents** has the part **Default tools and skills**, with "Every agent has these, switched on.
+  Switch one off for a single agent on its page, under Tools & Skills." It lists the defaults, tools first, each with
+  **Remove**, and **Add to the defaults**: Planner and Board, then the company's connectors, then the company's skills,
+  without what is on the list. With none: "No defaults. Each agent has only what is on its own list."
+
+### An agent that leaves its AI account's connectors alone
+- An agent's page, group **Tools & Skills**, starts with the switch **Use the connectors of its AI account**, on for
+  every agent. Under it: "On: an agent on a Claude or ChatGPT subscription reaches a connector through that account
+  when you have not connected it in the app. Off: it uses only what you connected in the app, or an account of its own."
+- In the team file an agent that has it off has `"accountConnectorsOff": true`. On, the field is left out.
+- Off, the agent is treated as one with an API key in section 52: way 2 is left out. A connector that only an account
+  has is then `not available` for it. An account of its own (section 54) works as before.
+
+### Test vectors
+- No `defaults` in the file → not set up; `defaults: {}` → set up, and written back as `{}`.
+  `defaults: {"connectorIds": ["c1", "c1", "gone"], "skillIds": []}` with the connector `c1` only →
+  `{"connectorIds": ["c1"]}`.
+- Defaults `c1`, `planner` (built in) and the skill `s1`. An agent with nothing gets all three on its list. An agent
+  with `c1` in `switchedOff` keeps it off and gets the other two. An agent that has `s1` already is unchanged there. A
+  person gets nothing. Applying it twice changes nothing more.
+- A new default `c2` reaches every agent that has not switched it off. Taking `c1` off the defaults leaves `c1` on each
+  agent's list.
+- `{"accountConnectorsOff": true}` is read as off and written back; `false` or `"yes"` → on, and left out.
+- Gmail, not connected in the app, an agent on Claude whose account has Gmail: on → the account's Gmail; off → the
+  app's own (needs a sign-in). `account:Microsoft 365` with it off → not available.
+
+## 70. An agent's badge ID
+
+Every agent has a badge ID that the company gives once and never gives again: `A0001`, `A0002`, and so on. It tells
+agents apart when names change, and an agent that is deleted has **resigned**: its badge stays its own.
+
+- `member.badge`, for an agent only: `A` and the number with at least four digits (`A0001`, `A0123`, `A10000`). A person
+  has none. It cannot be changed in the app.
+- `lastBadge` in the team file is the highest number given so far; left out while it is 0. The next agent gets
+  `lastBadge + 1`.
+- **Giving badges** is done each time the team file changes, on every device:
+  - `lastBadge` is raised to the highest number of any badge in the file, also of the resigned ones.
+  - A badge that is not of that form, or that an agent earlier in the file has already, is taken off.
+  - Each agent without one, in the order of the file, gets the next number. So the agents a company has when it first
+    opens in a version with badges are numbered in the order of the file.
+- **Resigned.** When an agent is deleted, the team file keeps `resigned: [ { "badge", "name", "role", "at" } ]`, the
+  newest last: its badge, its name and role at that time, and when. The newest 500 are kept. Left out when empty. A
+  person who is removed is not listed.
+- **Screens.** The badge stands on the agent's card, and in the group Profile as the line
+  **Badge ID** with the badge, not to be changed. **Company Setting ▸ Agents** has the part **Resigned agents**, the
+  newest first, one a line: `A0003 · Mia, Marketing · resigned 1 Jan 2027` (without `, <role>` when it had none). With
+  none the part is left out.
+
+### Test vectors
+- Three agents and a person, no badges, no `lastBadge` → `A0001`, `A0002`, `A0003` in the order of the file, the person
+  none, `lastBadge: 3`.
+- `lastBadge: 3`, the agent `A0002` is deleted, a new agent is added → the new one is `A0004`, `lastBadge: 4`, and
+  `resigned` holds `A0002` with its name.
+- Two agents with `A0002` → the first keeps it, the second gets the next number. A badge `B7` or `A12` is taken off and
+  a new one given.
+- `lastBadge: 2` and an agent with `A0009` → `lastBadge: 9`, and the next agent is `A0010`. Number 10000 → `A10000`.
+- `lastBadge: 2` and `resigned` with `A0007` → the next agent is `A0008`.

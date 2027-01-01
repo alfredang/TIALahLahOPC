@@ -978,5 +978,14 @@ Spec sections 65, 66 and 67.
   this Mac wrote last). The team file still carries the memory between devices. A file changed by hand is taken in at
   launch, after a change of the team file and when the app comes to the front. **Not tried**: a hand edit in the signed app
   (the rules are tested; a `-seedSampleData` run has a new folder each time).
+- **Section 69.** `WorkforceDoc.defaults` (the company's default tools and skills, the shape of `switchedOff`; nil until
+  the first set-up) and `applyDefaults()` in `WorkforceDefaults.swift`, run in every `store.update`: a default that an
+  agent has neither on its list nor switched off is put on its list. The first set-up here is `MacConnectors.setUpDefaults`:
+  every `mac://` connector (Google Workspace, GitHub, the programs, Company systems), Firecrawl, and every skill no agent
+  learnt. `link()` still gives a new Mac connector to every agent once. The screens are `WFDefaultsSection` (Company Setting
+  ▸ Agents) and the tag "Company default" in the editor. `WFMember.accountConnectorsOff`: `MacConnectors.account` then
+  treats the agent as one with an API key.
+- **Section 70.** `WFMember.badge`, `WorkforceDoc.lastBadge` and `resigned`; `giveBadges()` runs in every `store.update`,
+  and `removeMember` notes who resigned. `WFResignedSection` lists them.
 - Pictures: `-debugSidebar scheduledJobs`, `-debugSidebar aiProviders`, `-debugSidebar archive -debugSidebarEnd YES`.
 - **Not tried**: a tidy with a real model (the tests use a scripted one), and the signed build's first daily tidy.

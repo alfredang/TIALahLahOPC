@@ -122,7 +122,7 @@ enum WFAgentsFile {
     }
 
     /// The memory a file changed by hand gives. Nil when the file is not taken in: too large, or none of the four headings.
-    static func take(_ text: String, memory: [WFMemoryNote], now: Date) -> [WFMemoryNote]? {
+    static func take(_ text: String, memory: [WFMemoryNote], now: Date, last: String? = nil) -> [WFMemoryNote]? {
         guard text.utf8.count <= WFMemoryFile.max else { return nil }
         guard WFMemoryFile.hasPart(text) else { return nil }
         func key(_ text: String) -> String { text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
@@ -141,10 +141,16 @@ enum WFAgentsFile {
             order.append(k)
             if !had.contains(k) { fresh.append(entry) }
         }
+        // An entry that neither the file nor the text written last has was saved while the file was being changed: it stays.
+        let written = last.map { Set(WFMemoryFile.read($0).map { key($0.text) }) }
         var seen = Set<String>()
         for var note in memory {
             let k = key(note.text)
-            guard let entry = wanted[k], seen.insert(k).inserted else { continue }
+            guard let entry = wanted[k] else {
+                if let written, !written.contains(k), seen.insert(k).inserted { holder.memory.append(note) }
+                continue
+            }
+            guard seen.insert(k).inserted else { continue }
             note.kind = entry.part.kind
             note.section = entry.part.section
             note.why = entry.why

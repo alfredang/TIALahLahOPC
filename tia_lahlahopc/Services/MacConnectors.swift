@@ -217,6 +217,7 @@ final class MacConnectors: WFLocalConnectors, WFAccountDesk {
         dropBlender()
         addFirecrawl()
         link()
+        setUpDefaults()
         Task { await addFromClaude() }
     }
 
@@ -300,6 +301,17 @@ final class MacConnectors: WFLocalConnectors, WFAccountDesk {
         connector.name = title
         connector.url = WFConnector.localScheme + name
         return connector
+    }
+
+    /// The first set-up of the company's defaults (spec section 69), once: Gmail and Google Calendar (the Google Workspace
+    /// connector here), Firecrawl, every connector this Mac gave the team itself, and every skill that no agent learnt.
+    private func setUpDefaults() {
+        let store = Workforce.shared.store
+        guard store.doc.defaults == nil else { return }
+        var lists = WFSwitchedOff()
+        lists.connectorIds = store.doc.connectors.filter { $0.isLocal || $0.id == Self.firecrawlId || $0.url == WFReadyConnector.firecrawl.url }.map(\.id)
+        lists.skillIds = store.doc.skills.filter { !$0.isLearned }.map(\.id)
+        store.update { $0.defaults = lists }
     }
 
     /// Gives each connector to every AI agent once. One the owner takes away stays away.
@@ -617,7 +629,8 @@ final class MacConnectors: WFLocalConnectors, WFAccountDesk {
     }
 
     func account(_ connector: WFConnector, for member: WFMember) async -> (entries: [WFConnector], problem: String)? {
-        let kind = member.runnerKind
+        // An agent that leaves its AI account's connectors alone is as one with an API key (spec section 69).
+        let kind = member.accountConnectorsOff ? .api : member.runnerKind
         let own = ownConnected(connector)
         // The app's own connection needs no list, so a run never waits for one.
         if own { return nil }

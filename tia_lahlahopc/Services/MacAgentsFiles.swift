@@ -54,7 +54,7 @@ final class MacAgentsFiles {
             switch WFAgentsFile.step(file: onDisk, memory: text, last: last[agent.id]) {
             case .nothing: break
             case .take:
-                if let onDisk, let taken = WFAgentsFile.take(onDisk, memory: agent.memory, now: Date()) {
+                if let onDisk, let taken = WFAgentsFile.take(onDisk, memory: agent.memory, now: Date(), last: last[agent.id]) {
                     store.update { doc in
                         guard let index = doc.members.firstIndex(where: { $0.id == agent.id }) else { return }
                         doc.members[index].memory = taken
@@ -72,7 +72,9 @@ final class MacAgentsFiles {
         for name in (try? manager.contentsOfDirectory(atPath: folder.path)) ?? [] where !ids.contains(name) {
             let url = folder.appendingPathComponent(name)
             var isFolder: ObjCBool = false
-            if manager.fileExists(atPath: url.path, isDirectory: &isFolder), isFolder.boolValue { try? manager.removeItem(at: url) }
+            guard manager.fileExists(atPath: url.path, isDirectory: &isFolder), isFolder.boolValue else { continue }
+            try? manager.removeItem(at: url.appendingPathComponent(WFAgentsFile.name))
+            if ((try? manager.contentsOfDirectory(atPath: url.path)) ?? ["?"]).isEmpty { try? manager.removeItem(at: url) }
         }
         last = last.filter { ids.contains($0.key) }
         if last != before, let url = lastURL, let data = try? JSONEncoder().encode(last) {

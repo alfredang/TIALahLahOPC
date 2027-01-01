@@ -68,6 +68,8 @@ struct WFAllowRow: View {
     @Binding var isOn: Bool
     /// Nil for what cannot be taken off, such as a skill the agent learned itself.
     var remove: (() -> Void)?
+    /// Said in the place of Remove, such as "Company default".
+    var tag = ""
 
     var body: some View {
         HStack(spacing: 10) {
@@ -85,6 +87,8 @@ struct WFAllowRow: View {
                 Button(action: remove) { Image(systemName: "xmark") }
                     .buttonStyle(.borderless).foregroundStyle(Theme.secondaryText)
                     .help("Take it off the list").accessibilityLabel("Remove \(name) from the list")
+            } else if !tag.isEmpty {
+                Text(tag).font(.ll(.caption)).foregroundStyle(Theme.secondaryText)
             }
         }
     }

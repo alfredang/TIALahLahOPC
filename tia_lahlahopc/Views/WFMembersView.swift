@@ -259,7 +259,7 @@ struct WFMembersView: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(member.role.isEmpty ? "No role" : member.role).font(.ll(size: 13)).foregroundStyle(LL.ink)
                             .lineLimit(2, reservesSpace: true).multilineTextAlignment(.leading)
-                        if member.isAgent { Text(member.modelLine).font(.ll(size: 12.5)).foregroundStyle(LL.muted).lineLimit(1) }
+                        if member.isAgent { Text(member.badge.isEmpty ? member.modelLine : "\(member.badge) · \(member.modelLine)").font(.ll(size: 12.5)).foregroundStyle(LL.muted).lineLimit(1) }
                         Text(reportsTo(member)).font(.ll(size: 12.5)).foregroundStyle(LL.muted).lineLimit(1)
                     }
                 }
