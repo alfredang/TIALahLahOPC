@@ -4671,6 +4671,8 @@ Jobs…** makes one template from each, so that they can be used by hand and wit
   name as the title, the job's instructions as the text (cut to 8,000 characters), the group `Scheduled Jobs`, the
   line `From the scheduled job <name>.`, and the job's agent as `to`. A job that runs a program, and a job without
   instructions, gives none.
+- The job `ontology-scan` (section 74) gives none: the app runs it itself with tools that read, and its text is never sent to
+  an agent as a task.
 - A template with that id that is in the library already is left as it is, also when the CEO changed it.
 - Then the page says `Added <n> templates to the group Scheduled Jobs.` (`Added 1 template to the group Scheduled Jobs.`),
   followed by ` <n> were cut to 8,000 characters.` (` 1 was cut to 8,000 characters.`) when that happened. With nothing

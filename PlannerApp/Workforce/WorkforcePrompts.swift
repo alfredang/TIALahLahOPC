@@ -346,7 +346,8 @@ extension WorkforceDoc {
     /// Adds the templates made from scheduled jobs. One that is in the library already, by its id, is left as it is.
     mutating func bringIn(jobPrompts: [WFPrompt]) -> (added: Int, already: Int) {
         var added = 0, already = 0
-        for prompt in jobPrompts {
+        // The job Ontology scan (section 74) is run by the app itself with reading tools only: its text is never a template.
+        for prompt in jobPrompts where prompt.id != WFPrompt.jobPrefix + "ontology-scan" {
             if prompts.contains(where: { $0.id == prompt.id }) { already += 1 } else if prompts.count < WFPrompt.limit {
                 prompts.append(prompt)
                 added += 1

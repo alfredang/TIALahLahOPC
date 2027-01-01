@@ -1026,6 +1026,49 @@ extension WFSample {
      }
     ]
    }
+  ],
+  "prompts": [
+   {
+    "title": "Launch Post for a Drink",
+    "text": "Write a post for {{platform|Instagram}} about {{drink|Gula Melaka Kopi}} at {{company}}.\n\nWho it is for: {{audience|office workers near the flagship}}. Offer: {{offer|none}}. Length: up to {{words|80}} words.\n\nStart with a line that makes people stop. Say what the drink tastes like and where to get it. End with: {{call to action|Order ahead in the app}}. Give two versions and three hashtags. Do not post it.",
+    "about": "Two versions of a post for one drink. Nothing is posted.",
+    "group": "Marketing",
+    "to": "Sasha"
+   },
+   {
+    "title": "Fifteen-Second Drink Video",
+    "text": "Make an upright video of {{seconds|15}} seconds of {{drink|Gula Melaka Kopi}} with {{food|kaya toast}}.\n\nMood: {{mood|warm, morning, kopitiam}}. Show the pour, the first sip and the toast being cut. End on the cup with the words: {{closing words|Your kaki for kopi}}\n\nWrite the shot list first, one line a shot. Then make the video with the tools you have and give me the file. Do not post it.",
+    "about": "A shot list and a short upright video of a drink with its food.",
+    "group": "Marketing",
+    "to": "Video production"
+   },
+   {
+    "title": "Daily Sales Summary",
+    "text": "Today is {{weekday}}, {{today}}. Write the sales summary of {{company}} for {{day|yesterday}} at {{outlet|the flagship}}.\n\nGive: cups sold, the three best sellers, kaya toast sets sold, takings, and what ran out. Compare with the same day last week. End with one thing to change tomorrow. Keep it to ten lines. Say so where a number is missing.",
+    "about": "Ten lines on a day's sales, against the same day last week.",
+    "group": "Daily",
+    "to": "Mia"
+   },
+   {
+    "title": "Reply to a Customer Review",
+    "text": "Draft a reply to this review of {{company}}. Do not post it.\n\nThe review:\n{{the review}}\n\nStars: {{stars|3}}. What happened on our side: {{what happened|not known yet}}\n\nThank the customer by name if there is one. Say sorry once if we were wrong, and say what we will do. No excuses. Under {{words|60}} words. Sign it as {{ceo}}, {{company}}.",
+    "about": "A short, honest reply to a review. Nothing is posted.",
+    "group": "Customers",
+    "to": "Mia"
+   },
+   {
+    "title": "Office Kopi Subscription Pitch",
+    "text": "Write a short email to {{office name}} that offers our office kopi subscription.\n\nContact: {{contact name|the office manager}}. Staff in the office: {{staff|30}}. Price for a month: {{price|to be confirmed}}.\n\nSay what they get each week and why their staff will like it, and offer a free tasting on {{tasting day|a morning next week}}. Under 120 words. Draft only: do not send it.",
+    "about": "A short email that offers an office the monthly kopi subscription.",
+    "group": "Sales",
+    "to": "Bella"
+   },
+   {
+    "title": "Supplier Price Check",
+    "text": "Compare the prices of {{item|kaya}} from {{how many|3}} suppliers in Singapore. Use only public sources.\n\nWe buy about {{amount|20 kg}} a month. Give for each supplier: the price, the smallest order, the delivery, and the link. Say which one you would choose and why. Do not contact anyone.",
+    "about": "Prices for one item from a few suppliers, from public sources.",
+    "group": "Operations"
+   }
   ]
  },
  {
@@ -1791,6 +1834,50 @@ extension WFSample {
     "input": "Report this week's numbers to the CEO.\n\n1. Collect the numbers: views, completion rate, paid unlocks and income for each platform.\n2. Name the best and the worst episode: say what the first three seconds of each did.\n3. Check the goals: episodes released against 30, and views against 1 million.\n4. End with one decision: the one thing the CEO should decide this week.",
     "output": "",
     "error": "There are no numbers yet: no episode is released. This report starts working after the first release, or paste a platform report into the task."
+   }
+  ],
+  "prompts": [
+   {
+    "title": "Episode Script",
+    "text": "Write episode {{episode number}} of {{series title}}.\n\nLength: {{seconds|90}} seconds, upright video. What happens: {{what happens}}\n\nCharacters in it: {{characters}}\n\nOpen in the middle of the action. Keep every line of dialogue under 12 words. End on this cliffhanger: {{cliffhanger|one you choose}}\n\nWrite it as scenes, each with the place, the action and the lines. Use Singapore English where it fits the character.",
+    "about": "One episode as scenes, ending on a cliffhanger.",
+    "group": "Writing",
+    "to": "Ah Beng"
+   },
+   {
+    "title": "Series Ideas",
+    "text": "Give {{how many|3}} ideas for a micro drama series in the genre {{genre|family drama}} for {{audience|women aged 25 to 40 in Singapore}}.\n\nFor each idea give: the title, the idea in one sentence, the two lead characters, and the cliffhanger of each of the {{episodes|10}} episodes in one line. Set it in everyday Singapore life. Say which idea you would make first and why.",
+    "about": "A few series ideas, each with the cliffhanger of every episode.",
+    "group": "Writing",
+    "to": "Ah Mei"
+   },
+   {
+    "title": "Character Sheet",
+    "text": "Write the character sheet of {{character name}} in {{series title}}.\n\nRole: {{role|lead}}. Age: {{age}}.\n\nGive: the look in one paragraph, clear enough to draw the same face every time; the clothes; how the character speaks, with three sample lines; what the character wants; and the secret. Keep it to one page.",
+    "about": "One page on a character: the look, the voice, the want and the secret.",
+    "group": "Production",
+    "to": "Ah Seng"
+   },
+   {
+    "title": "Episode Caption and Hashtags",
+    "text": "Write the caption for episode {{episode number}} of {{series title}} on {{platform|TikTok}}.\n\nWhat the episode ends on: {{cliffhanger}}\n\nTease the cliffhanger without giving it away. Under {{words|30}} words. Add five hashtags and a line that asks viewers to follow for the next episode. Give three versions. Do not post it.",
+    "about": "Three captions that tease the cliffhanger. Nothing is posted.",
+    "group": "Marketing",
+    "to": "Ah Chai"
+   },
+   {
+    "title": "Weekly Views Report",
+    "text": "Today is {{today}}. Write the views report of {{company}} for the last {{days|7}} days.\n\nSeries: {{series title|all series}}. Give for each episode: the views, how many watched to the end, and the new followers. Say which episode did best and why, which one lost viewers and where, and one thing to change in the next episode. One page. Say so where a number is missing.",
+    "about": "One page on the views of each episode, and what to change.",
+    "group": "Reports",
+    "to": "Ah Long"
+   },
+   {
+    "title": "Rights Check for an Episode",
+    "text": "Read only. Do not change anything. Check episode {{episode number}} of {{series title}} before it is released.\n\nList every piece of music, every voice, face, brand and place in it. For each one say whether we have the right to use it, and where that is written. Mark what is missing as a question for {{ceo}}.",
+    "about": "Read only: the music, voices, faces and brands of an episode, and our right to each.",
+    "group": "Quality",
+    "to": "Ah An"
    }
   ]
  }
