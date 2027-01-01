@@ -1,5 +1,39 @@
 # Changelog
 
+## [4.8] — 2027-01-01
+
+iPhone and iPad. Includes 4.5, 4.6 and 4.7, which 4.8 replaced before their review.
+
+- **A2A teams use the open A2A protocol**: the agents of an A2A team hold one conversation for each task, and an agent that
+  needs something asks back before it goes on. An execution shows which A2A task it belongs to
+- **Outside agents**: an agent made with other software that speaks A2A 1.0 can join your team. Give its address on the agent's page,
+  under AI Model. It gets only the text of each message you or your agents send to it
+- **Alerts and reminders from your agents**: each new alert and reminder of CEO Update comes as a notification, with a number on the app's icon. The switch is in Settings
+- **CEO Calendar**: the calendar under Company has its new name and sits before CEO Notes
+- **Employee ID**: a person's profile shows the ID from the company's HR system when there is one
+- **Routines**: the Schedules tab is now Routines, and its page is Scheduled Jobs
+- **An agent's page in six groups**: Profile, AI Model, Memory, Tools & Skills, Channels and Routines. Memory holds the agent's memory, its rules and what it learnt by itself
+- **Use its own memory**: a switch on each agent. Off, the agent reads nothing from its own memory and saves nothing to it; the entries stay
+- **Delete all memory**: one button removes every entry of an agent's memory, after asking
+- **Agents learn from a task that failed**: after a failure they look back once and save what to do differently
+- Agents are told to save only what will matter in a later task
+- **Badge ID**: every agent has a badge, A0001 and up, that is never given twice. An agent you delete has resigned and keeps its number
+- **Company defaults**: tools and skills the company set as defaults are on every agent's list, marked Company default, each with its switch
+- **Use the connectors of its AI account**: a switch on each agent, for a desktop where it runs on a Claude or ChatGPT subscription
+- **MiniMax** is a new provider: connect it with your own API key or the Subscription Key of an M Plan, and choose MiniMax-M4,
+  M4 Highspeed or M3.1 Flash for an agent
+- **An agent's page in five groups**: Who am I, How I think, My capabilities, My channels and My routines
+- **Conversational style**: choose how an agent talks, from concise or technical to teacher, Shakespeare or noir
+- **Tokens used**: a chart of tokens per day for one agent or all of them, and the share of each agent
+- **An allow list for each agent**: choose the tools and skills an agent may use, and switch each one on or off
+- **Rules for the memory**: say how long an agent keeps a kind of note, and keep an entry for good
+- **memory.md**: export an agent's memory as one text file and import it into another agent or device
+- **Skills from skills.sh**: on the Skills page, add a skill from a repository. Only its text is read
+- **CEO Update**: a report is shown in points, with a link that opens the email it is about
+- **Lock with Face ID**: turn it on in Settings and LahLah OPC asks for your face, finger or passcode before it opens and each time you come back to it
+- Settings and About show the app's version, and tell you when a newer version is in the App Store
+- **Theme**: Dark, Light or System in Settings
+
 ## [4.7] — 2027-01-01
 
 iPhone and iPad. Includes 4.5 and 4.6, which 4.7 replaced before their review.

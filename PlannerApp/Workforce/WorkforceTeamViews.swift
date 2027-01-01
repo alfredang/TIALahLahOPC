@@ -20,36 +20,52 @@ struct WFTeamView: View {
 
     private var doc: WorkforceDoc { workforce.store.doc }
 
+    @ViewBuilder private var addButtons: some View {
+        if kind != .human {
+            Button { editing = newMember(.agent) } label: { Label("Add agent", systemImage: "plus").lineLimit(1).fixedSize() }
+                .llButton(prominent: true)
+                .accessibilityIdentifier("workforce.addAgent")
+        }
+        if kind != .agent {
+            Button { editing = newMember(.human) } label: { Label("Add person", systemImage: "person.badge.plus").lineLimit(1).fixedSize() }
+                .llButton()
+        }
+    }
+
+    @ViewBuilder private var templateMenu: some View {
+        if kind != .human {
+            Menu {
+                ForEach(WFRoleTemplate.all) { template in
+                    Button(template.title) { editing = workforce.store.add(template) }
+                }
+            } label: { Label("Add from a template", systemImage: "square.grid.2x2") }
+                .menuStyle(.borderlessButton)
+                .fixedSize()
+                .accessibilityIdentifier("workforce.addTemplate")
+        }
+    }
+
+    @ViewBuilder private var importButton: some View {
+        #if os(macOS)
+        Button { importingAgents = true } label: { Label("Import Claude Code agents", systemImage: "square.and.arrow.down") }
+            .llButton()
+        #endif
+    }
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 if doc.members.isEmpty { WFEmptyTeam() }
                 if kind != .human { group("AI agents", doc.members.filter(\.isAgent)) }
                 if kind != .agent { group("People", doc.members.filter { !$0.isAgent }) }
-                HStack(spacing: 10) {
-                    if kind != .human {
-                        Button { editing = newMember(.agent) } label: { Label("Add agent", systemImage: "plus") }
-                            .llButton(prominent: true)
-                            .accessibilityIdentifier("workforce.addAgent")
+                // One row where it fits; on an iPhone the template menu goes on a second one.
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 10) { addButtons; templateMenu; importButton }
+                    VStack(alignment: .leading, spacing: 12) {
+                        HStack(spacing: 10) { addButtons }
+                        templateMenu
+                        importButton
                     }
-                    if kind != .agent {
-                        Button { editing = newMember(.human) } label: { Label("Add person", systemImage: "person.badge.plus") }
-                            .llButton()
-                    }
-                    if kind != .human {
-                    Menu {
-                        ForEach(WFRoleTemplate.all) { template in
-                            Button(template.title) { editing = workforce.store.add(template) }
-                        }
-                    } label: { Label("Add from a template", systemImage: "square.grid.2x2") }
-                        .menuStyle(.borderlessButton)
-                        .fixedSize()
-                        .accessibilityIdentifier("workforce.addTemplate")
-                    }
-                    #if os(macOS)
-                    Button { importingAgents = true } label: { Label("Import Claude Code agents", systemImage: "square.and.arrow.down") }
-                        .llButton()
-                    #endif
                 }
             }
             .padding(18)
@@ -1166,12 +1182,14 @@ struct WFOutsideFields: View {
     private var hasToken: Bool { removed >= 0 && !workforce.store.secrets.secret(WFSecretKey.a2a(memberID)).isEmpty }
 
     var body: some View {
-        TextField("Address", text: $url, prompt: Text("https://agent.example.com"))
-            .wfPlainInput()
-            .accessibilityIdentifier("workforce.member.a2a.address")
-            .onChange(of: url) { (card, note) = (nil, "") }
-        SecureField("Access token", text: $token, prompt: Text(hasToken ? "Saved. Type a new one to replace it." : "Not set"))
-            .accessibilityIdentifier("workforce.member.a2a.token")
+        // `verbatim`, or the example is drawn as a link. An iPhone's form shows no labels of its own.
+        #if os(iOS)
+        LabeledContent("Address") { address.multilineTextAlignment(.trailing) }
+        LabeledContent("Access token") { secret.multilineTextAlignment(.trailing) }
+        #else
+        address
+        secret
+        #endif
         if hasToken {
             Button("Remove the access token", role: .destructive) {
                 workforce.store.secrets.setSecret("", for: WFSecretKey.a2a(memberID))
@@ -1193,6 +1211,18 @@ struct WFOutsideFields: View {
             }
             .accessibilityIdentifier("workforce.member.a2a.card")
         }
+    }
+
+    private var address: some View {
+        TextField("Address", text: $url, prompt: Text(verbatim: "https://agent.example.com"))
+            .wfPlainInput()
+            .accessibilityIdentifier("workforce.member.a2a.address")
+            .onChange(of: url) { (card, note) = (nil, "") }
+    }
+
+    private var secret: some View {
+        SecureField("Access token", text: $token, prompt: Text(hasToken ? "Saved. Type to replace it" : "Not set"))
+            .accessibilityIdentifier("workforce.member.a2a.token")
     }
 
     private func read() {

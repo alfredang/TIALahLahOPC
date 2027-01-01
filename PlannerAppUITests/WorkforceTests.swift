@@ -136,6 +136,35 @@ final class WorkforceTests: XCTestCase {
         shot(app, "memory-kept")
     }
 
+    /// Spec section 76: an agent on another A2A server has an address and a token, no model, and is not saved without a good address.
+    func testOutsideAgentNeedsAnAddress() {
+        let app = launch(["-workforceDemo", "-workforceTeam"])
+        let nova = element(app, "workforce.member.Nova")
+        XCTAssertTrue(nova.waitForExistence(timeout: 10))
+        nova.tap()
+        let think = element(app, "workforce.member.group.think")
+        XCTAssertTrue(think.waitForExistence(timeout: 5))
+        think.tap()
+        let powered = scroll(app, to: "workforce.member.runner")
+        powered.tap()
+        let outside = app.buttons["Outside agent (A2A)"].firstMatch
+        XCTAssertTrue(outside.waitForExistence(timeout: 5))
+        outside.tap()
+        let address = element(app, "workforce.member.a2a.address")
+        XCTAssertTrue(address.waitForExistence(timeout: 5))
+        XCTAssertTrue(element(app, "workforce.member.a2a.token").exists)
+        XCTAssertFalse(app.buttons["workforce.member.a2a.read"].isEnabled)
+        shot(app, "outside-agent")
+        element(app, "workforce.member.save").tap()
+        XCTAssertTrue(text(app, containing: "Type the address of the outside agent.").waitForExistence(timeout: 3))
+        address.tap()
+        address.typeText("https://agent.example.com")
+        element(app, "workforce.member.save").tap()
+        XCTAssertTrue(text(app, containing: "Outside agent (A2A)").waitForExistence(timeout: 5))
+        XCTAssertFalse(address.exists, "the editor is closed")
+        shot(app, "outside-agent-list")
+    }
+
     private func shot(_ app: XCUIApplication, _ name: String) {
         guard let folder = ProcessInfo.processInfo.environment["SHOT_DIR"] else { return }
         try? app.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: folder).appendingPathComponent("\(name).png"))
