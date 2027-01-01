@@ -54,6 +54,8 @@ final class AgentAlerts {
 
     private init() {
         let defaults = UserDefaults.standard
+        // The sample alerts have the same ids in every run: one shown in an earlier run would rightly not show again.
+        if Self.isDemo { [Self.seenKey, Self.toldKey].forEach(defaults.removeObject(forKey:)) }
         enabled = defaults.object(forKey: Self.enabledKey) == nil ? true : defaults.bool(forKey: Self.enabledKey)
         route = WFPhoneAlerts.Route(rawValue: defaults.string(forKey: Self.routeKey) ?? "") ?? .device
     }

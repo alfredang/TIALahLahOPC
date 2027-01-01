@@ -8,6 +8,8 @@ iPhone and iPad. Includes 4.5, 4.6 and 4.7, which 4.8 replaced before their revi
   needs something asks back before it goes on. An execution shows which A2A task it belongs to
 - **Outside agents**: an agent made with other software that speaks A2A 1.0 can join your team. Give its address on the agent's page,
   under AI Model. It gets only the text of each message you or your agents send to it
+- **Start onboarding on an agent's page**: under Profile, with where the agent stands
+- **Opportunities are revenue growth**: CEO Update lists a quotation, a proposal, a tender, a lead or a partnership, and leaves small things out
 - **Alerts and reminders from your agents**: each new alert and reminder of CEO Update comes as a notification, with a number on the app's icon. The switch is in Settings
 - **CEO Calendar**: the calendar under Company has its new name and sits before CEO Notes
 - **Employee ID**: a person's profile shows the ID from the company's HR system when there is one
@@ -22,7 +24,6 @@ iPhone and iPad. Includes 4.5, 4.6 and 4.7, which 4.8 replaced before their revi
 - **Use the connectors of its AI account**: a switch on each agent, for a desktop where it runs on a Claude or ChatGPT subscription
 - **MiniMax** is a new provider: connect it with your own API key or the Subscription Key of an M Plan, and choose MiniMax-M4,
   M4 Highspeed or M3.1 Flash for an agent
-- **An agent's page in five groups**: Who am I, How I think, My capabilities, My channels and My routines
 - **Conversational style**: choose how an agent talks, from concise or technical to teacher, Shakespeare or noir
 - **Tokens used**: a chart of tokens per day for one agent or all of them, and the share of each agent
 - **An allow list for each agent**: choose the tools and skills an agent may use, and switch each one on or off
