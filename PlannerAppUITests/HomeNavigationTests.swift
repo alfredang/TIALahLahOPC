@@ -64,7 +64,8 @@ final class HomeNavigationTests: XCTestCase {
     func testSixTabsOpenOnCEOUpdate() {
         let app = launch(["-workforceDemo"])
         XCTAssertTrue(tab(app, "Company").waitForExistence(timeout: 10))
-        for name in ["Workforce", "Project", "Routines", "Workflows", "Settings"] { XCTAssertTrue(tab(app, name).exists, "\(name) tab") }
+        // The Routines tab keeps its first identifier, tab.schedules: only the name on screen changed.
+        for name in ["Workforce", "Project", "Schedules", "Workflows", "Settings"] { XCTAssertTrue(tab(app, name).exists, "\(name) tab") }
         // The bar is the app's own, so six tabs show and the system adds no More tab.
         XCTAssertEqual(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'tab.'")).count, 6)
         XCTAssertFalse(app.tabBars.firstMatch.exists)
@@ -88,7 +89,7 @@ final class HomeNavigationTests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Schedule"].waitForExistence(timeout: 5))
         shoot("schedule")
         // Routines has one page since the Calendar moved to Company, so it shows no bar of pages.
-        go(app, "Routines")
+        go(app, "Schedules")
         XCTAssertTrue(app.navigationBars["Scheduled Jobs"].waitForExistence(timeout: 5))
         go(app, "Project", "Projects")
         XCTAssertTrue(app.navigationBars["Projects"].waitForExistence(timeout: 5))

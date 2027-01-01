@@ -47,7 +47,7 @@ struct MacSettingsPane: View {
     /// The tabs of Company Setting (spec section 65). The one last opened stays open until the app is closed.
     /// What new agents run on has a page of its own, AI Providers.
     enum Tab: String, CaseIterable {
-        case agents = "Agents", general = "General", data = "Data", about = "About"
+        case agents = "Agents", credentials = "Credentials", general = "General", data = "Data", about = "About"
         #if DEBUG
         /// `-debugSettingsTab General` for pictures.
         static var last = UserDefaults.standard.string(forKey: "debugSettingsTab").flatMap(Tab.init) ?? .agents
@@ -62,7 +62,8 @@ struct MacSettingsPane: View {
             tabs
             Group {
                 switch tab {
-                case .agents: Form { agentsSection; WFDefaultsSection(); WFResignedSection(); safetySection; webhookSection; CompanySystemsSection(); terminalSection }
+                case .agents: Form { agentsSection; WFDefaultsSection(); WFResignedSection(); safetySection; webhookSection; terminalSection }
+                case .credentials: Form { CompanySystemsSection(); CompanyCredentialsSection(); CredentialPlacesSection() }
                 case .general: Form { appearanceSection; meSection; alertSection; whatsAppSection; startupSection }
                 case .data: Form { WFTeamFileSection(); backupSection; CalendarSyncSection(); maintenanceSection; morePagesSection }
                 case .about: Form { UpdatesSection(); aboutSection }

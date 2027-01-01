@@ -901,7 +901,7 @@ extension WorkforceMacSupport {
                     store.save(project)
                 }
             }
-            // Two goals with a loop, so CEO Goal shows a report to review and a plan to approve.
+            // Two goals with a loop, so CEO Goals shows a report to review and a plan to approve.
             if store.doc.goalLoops.isEmpty, let lead = store.doc.coordinator {
                 let ids = Self.sampleGoals.map { $0.1.uuidString.lowercased() }, names = Self.sampleGoals.map(\.0)
                 var first = WFGoalLoop(goal: ids[0], name: names[0], agent: lead.id)

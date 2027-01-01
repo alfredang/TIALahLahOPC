@@ -650,7 +650,10 @@ final class WorkforceEngine {
                 }
             }
             if let problem = context.connectorErrors[key] {
-                note(context.connectorSignIns.contains(key) ? WFOwnAccounts.needTitle(connector.name) : "Connector \(connector.name) is not available", problem)
+                // A company default that cannot be reached is left out quietly (spec section 69): every agent has it, used or not.
+                if !doc.isDefault(connector.id, in: .connectors) {
+                    note(context.connectorSignIns.contains(key) ? WFOwnAccounts.needTitle(connector.name) : "Connector \(connector.name) is not available", problem)
+                }
                 continue
             }
             for tool in context.connectors[key]?.tools ?? [] {
@@ -809,20 +812,22 @@ final class WorkforceEngine {
                 // The connectors the agent reaches through its own Claude or ChatGPT account, by name (spec section 52).
                 var through: [String] = []
                 for connector in connectorIds.compactMap({ id in doc.connectors.first { $0.id == id && $0.enabled } }) {
+                    // A company default that cannot be reached is left out quietly (spec section 69).
+                    let quiet = doc.isDefault(connector.id, in: .connectors)
                     // An account of its own goes before the AI account's (spec section 54), and is never replaced by it.
                     if WFOwnAccounts.use(member, connector) == nil, let door = await localConnectors?.account(connector, for: member) {
                         try Task.checkCancellation()
-                        if door.entries.isEmpty { note(.note, "Connector \"\(connector.name)\" is not available", door.problem) }
+                        if door.entries.isEmpty, !quiet { note(.note, "Connector \"\(connector.name)\" is not available", door.problem) }
                         connectors += door.entries.map { ($0, "") }
                         through += door.entries.map(\.name)
                         continue
                     }
                     do { connectors.append(try await reach(connector)) } catch let error as WFNeedsSignIn {
                         try Task.checkCancellation()
-                        note(.note, WFOwnAccounts.needTitle(connector.name), error.detail)
+                        if !quiet { note(.note, WFOwnAccounts.needTitle(connector.name), error.detail) }
                     } catch {
                         try Task.checkCancellation()
-                        note(.note, "Connector \(connector.name) is not available", WorkforceEngine.text(of: error))
+                        if !quiet { note(.note, "Connector \(connector.name) is not available", WorkforceEngine.text(of: error)) }
                     }
                 }
                 let told = WFAccounts.prompt(runner, names: through)

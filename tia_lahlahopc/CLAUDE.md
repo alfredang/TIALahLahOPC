@@ -556,7 +556,7 @@ Spec section 48. Checks: `scripts/test-workforce.swift` (866).
 
 Checks: `scripts/test-workforce.swift` (859), `scripts/test-self-update.swift`. A version that waits is announced as "New version …
 is available. Restart to update." (spec 45), and Settings ▸ About then has a dot. Agents' former names: spec 51. The picture of the
-loop on CEO Goal: `Views/WFGoalPictureView.swift`, spec 36.
+loop on CEO Goals: `Views/WFGoalPictureView.swift`, spec 36.
 
 ### Settings in tabs and choosing the AI (spec section 50)
 

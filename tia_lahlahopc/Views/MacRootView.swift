@@ -25,7 +25,7 @@ enum SidebarItem: String, CaseIterable, Identifiable, Hashable {
         case .todos:        return "Tasks"
         case .appointments: return "Appointments"
         case .pages:        return "All documents"
-        case .goals:        return "CEO Goal"
+        case .goals:        return "CEO Goals"
         case .ideas:        return "CEO Notes"
         case .calendar:     return "Calendar"
         case .jobs:         return "Agentic Workflows"

@@ -1,7 +1,7 @@
 import SwiftData
 import SwiftUI
 
-/// CEO ▸ CEO Goal (spec section 36): the goals, and the loop an agent runs on each.
+/// CEO ▸ CEO Goals (spec section 36): the goals, and the loop an agent runs on each.
 /// The goals are the planner's goal items, so the phone shows the same ones; a loop is kept in the team file
 /// under the goal's id. `pages` is the planner's own view of the goals with their researched pages.
 struct WFGoalsPage<Pages: View>: View {
@@ -10,7 +10,7 @@ struct WFGoalsPage<Pages: View>: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            LLPageHeader(title: "CEO Goal", subtitle: "You set the goal. An agent evaluates it, plans, acts after your approval, and reports for your review.") {
+            LLPageHeader(title: "CEO Goals", subtitle: "You set the goal. An agent evaluates it, plans, acts after your approval, and reports for your review.") {
                 LLSegmented(options: [("loops", "Goals"), ("pages", "Researched pages")], selection: $look)
                     .accessibilityIdentifier("ceoGoal.look")
             }

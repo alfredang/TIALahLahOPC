@@ -472,8 +472,8 @@ tia_lahlahopc/                          — macOS desktop edition (DMG)
                 HumanWorkforceChartView.swift — Human Workforce and Trainers charts
                 LahLahVoiceLink.swift   — mic button: dictate to the agent with LahLah Voice
                 MacSettingsPane.swift   — owner, appearance, WhatsApp, agent safety
-                WFGoalView.swift        — CEO Goal: each goal as a loop (evaluate, plan, approve, act, review)
-                WFGoalPictureView.swift — the moving picture of that loop at the top of CEO Goal
+                WFGoalView.swift        — CEO Goals: each goal as a loop (evaluate, plan, approve, act, review)
+                WFGoalPictureView.swift — the moving picture of that loop at the top of CEO Goals
 
 PlannerAppUITests/                      — iOS UI tests (tabs, Home, Projects, More menu, appointment edits,
                                           calendar swipe-to-delete, Workforce team, org chart, Kanban, runs, About links)

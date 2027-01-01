@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The loop picture on CEO Goal (spec section 36): how agents reach a goal for the CEO. An agent recommends actions, the
+/// The loop picture on CEO Goals (spec section 36): how agents reach a goal for the CEO. An agent recommends actions, the
 /// CEO approves, the agent acts, the CEO reviews and gives the next actions, until the goal is reached. It plays an example,
 /// or follows the loop of the goal that is open. What it says is in `WFGoalPicture`; this file only draws, with the same
 /// two layouts as LahLah OPC (src/workforce/GoalPicture.tsx).

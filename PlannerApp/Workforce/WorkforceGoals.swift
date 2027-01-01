@@ -239,7 +239,7 @@ struct WFGoalLoop: Hashable, Sendable, Identifiable {
 extension WorkforceDoc {
     func goalLoop(_ goal: String) -> WFGoalLoop? { goalLoops.first { $0.goal == goal } }
 
-    /// How many goals wait for the CEO: the number beside CEO Goal in the sidebar.
+    /// How many goals wait for the CEO: the number beside CEO Goals in the sidebar.
     var goalsWaiting: Int { goalLoops.filter(\.waitsForCEO).count }
 
     /// The agent may work on a goal: it is there, an agent, and active.
@@ -248,7 +248,7 @@ extension WorkforceDoc {
 
 // MARK: The loop picture: how agents reach a goal for the CEO
 
-/// What the picture on CEO Goal says (spec section 36, "The loop picture"). The same words as LahLah OPC's goalLoop.ts.
+/// What the picture on CEO Goals says (spec section 36, "The loop picture"). The same words as LahLah OPC's goalLoop.ts.
 struct WFGoalPicture: Equatable, Sendable {
     enum Mark: Sendable { case working, waiting, failed, reached }
     struct Stop: Sendable { var title: String; var isAgent: Bool; var line: String }
