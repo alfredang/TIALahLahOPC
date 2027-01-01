@@ -957,6 +957,8 @@ Removing a company (the rest of section 64) is LahLah OPC only: this app has one
 - `WFTopic.rule` and `WFTelling.rule` (`WorkforceLive.swift`, spec sections 23 and 39): an opportunity is a chance to grow revenue, and every
   quotation to send, re-send or follow up, also for a sale already agreed (owner's decision). Small things that staff can settle get no
   line. `LINES_RULE` in LahLah OPC's `telling.ts` has the same words: change both.
+- **Start onboarding** on an agent's own page, in Identity (`WFMemberEditor.onboardingRow`, spec section 29). It works on the saved agent, not
+  on the draft that is open.
 
 ## 4.42: A2A teams speak the A2A protocol 1.0 (1 Jan 2027, build 126)
 
