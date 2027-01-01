@@ -4081,8 +4081,9 @@ LahLah OPC for Windows and Mac has no part in this: it has no phone app that sha
 
 The CEO can let one agent read the company's email and chosen files, to find what belongs in the Company Ontology
 (section 26). The agent only reads, and only proposes. The CEO authorises each scan, and accepts or rejects each proposal.
-Section 26 stays as it is: only the CEO changes the ontology. Section 78 adds the calendar, meeting minutes and transcripts,
-the accounting records and the team's own work to what a scan can read.
+Section 26 stays as it is: the CEO changes the ontology, and a page can also arrive through its intake address; a scan
+itself only proposes. Section 78 adds the calendar, meeting minutes and transcripts, the accounting records and the team's
+own work to what a scan can read.
 
 ### The four guarantees
 1. **Nothing is read without the CEO's press.** A scan starts only when the CEO presses **Authorise This Scan** on the
