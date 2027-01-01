@@ -1336,6 +1336,11 @@ terminate it.
   opens its Execution tab. Its runs are in the list Execution of all workflows as `Agent onboarding`. It opens on the
   five boxes (Company Profile, Company Ontology, What the CEO told all agents, Role and team, Confirmation), the agents with
   their status, an **Onboard** button for each and one for all that are owed, and an Execution tab with the onboarding runs.
+- **On the agent's own page** (its editor), in the group `Profile`, a button starts the same run, with where the agent stands
+  beside it: **Start onboarding**, or **Onboard again** once it has confirmed. It is not shown for a person, an outside agent
+  (section 76) or an agent that is not saved yet, and is off while the agent's onboarding runs or while the agent is stopped. It
+  asks for the AI data notice first, as every task does. The agent is onboarded as it was last saved. Saving the page never
+  changes or removes the confirmation: `onboardedAt` and `onboardingNote` are kept from the team file, not from the open page.
 - An onboarding run is not a CEO Update, does not start a look back, and gives no standing instruction.
 - **What the agents know about the CEO** (the CEO's instructions and notes, section 17) is shown and edited in Company
   Ontology, as its first row "About the CEO". It is still the CEO's memory in the file, not a page of `ontology`.
@@ -1348,6 +1353,8 @@ terminate it.
 - An agent confirmed one minute before a page was changed stands at `Pages changed`; one minute after, at `Onboarded`.
 - Onboarding runs, newest first: succeeded, failed. The row says `Completed`, with the marks Failed, Completed. No run: `Not run yet`.
 - A member that was never onboarded is written without `onboardedAt` and `onboardingNote`.
+- An agent confirms while its page is open, and the page is then saved with a new role: the role is saved and the confirmation
+  is kept.
 
 ## 30. A sample company fills every section
 

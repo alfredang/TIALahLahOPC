@@ -109,7 +109,8 @@ The iPhone and iPad apps share one private iCloud database. A team moves between
   and **Key opportunities** (your team's latest opportunity scan, with a button to ask for a new one).
 - 🟢 **Active, Stopped and onboarding** — every agent shows **Active** (green) or **Stopped** (red). You can
   stop an agent, make it active again or terminate it. **Agent onboarding** has the agent read your company
-  pages and answer Confirmed; it is the first row of the agentic workflows.
+  pages and answer Confirmed; it is the first row of the agentic workflows. **Start onboarding** on an agent's own
+  page does the same for that one agent.
 - 🧑‍🤝‍🧑 **Team of agents and people** — the **Workforce** tab (Team & Agents on Mac) lists your AI
   agents and your people. On first use you choose how to start: people and AI agents, AI agents
   only, or a sample company.
