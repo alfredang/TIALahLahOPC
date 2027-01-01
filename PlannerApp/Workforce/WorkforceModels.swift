@@ -342,6 +342,7 @@ extension WFRun {
         case "review": "Learning"
         case "tidy": "Memory tidy"
         case "card": "Board card"
+        case "a2a": "Another A2A agent"
         default: origin.capitalized
         }
     }
@@ -545,6 +546,10 @@ struct WFMember: Hashable, Sendable, Identifiable {
     /// "api" everywhere; the Mac also runs "claude-code" and "codex" (the owner's Claude or ChatGPT
     /// subscription through the app installed on it, no API key). See `WFRunnerKind`.
     var runner = "api"
+    /// An agent that answers on another A2A server (spec section 76): the address of its card. Its token is on the device.
+    /// Left out of the file when empty. `runner` stays `api`, so an older app keeps the member.
+    var outsideURL = ""
+    private var outsideExtra: [String: JSONValue] = [:]
     /// The group this member is shown in. Left out of the file when there is none.
     var groupId: String?
     var connectorIds: [String] = []
@@ -598,6 +603,9 @@ struct WFMember: Hashable, Sendable, Identifiable {
         memory = reader.array("memory").map(WFMemoryNote.init(json:))
         model = WFModelRef(json: reader.take("model"))
         runner = reader.string("runner", "api")
+        var outside = JSONReader(reader.take("a2a"))
+        let outsideRead = outside.string("url").trimmingCharacters(in: .whitespacesAndNewlines)
+        if kind == .agent, !outsideRead.isEmpty { (outsideURL, outsideExtra) = (String(outsideRead.prefix(2_000)), outside.rest) }
         groupId = reader.optionalString("groupId").flatMap { $0.isEmpty ? nil : $0 }
         connectorIds = reader.strings("connectorIds")
         builtinTools = reader.strings("builtinTools")
@@ -640,6 +648,7 @@ struct WFMember: Hashable, Sendable, Identifiable {
         if !memory.isEmpty { object["memory"] = .array(memory.map(\.json)) }
         object["model"] = model.json
         object["runner"] = .string(runner)
+        if isOutside { object["a2a"] = .object(outsideExtra.merging(["url": .string(outsideURL.trimmingCharacters(in: .whitespacesAndNewlines))]) { $1 }) }
         if let groupId { object["groupId"] = .string(groupId) }
         object["connectorIds"] = .strings(connectorIds)
         let own = WFOwnAccounts.kept(accounts, isAgent: isAgent, connectorIds: allowed(.connectors))
@@ -661,6 +670,9 @@ struct WFMember: Hashable, Sendable, Identifiable {
         object["updatedAt"] = .string(WFTime.string(updatedAt))
         return .object(object)
     }
+
+    /// It answers on another A2A server, and gets its messages and nothing else.
+    var isOutside: Bool { isAgent && !outsideURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
     var instructions: [WFMemoryNote] { memory.filter { $0.kind == .instruction } }
     var notes: [WFMemoryNote] { memory.filter { $0.kind == .note } }
@@ -1698,11 +1710,17 @@ struct WorkforceDoc: Hashable, Sendable {
         members.removeAll { $0.id == id }
     }
 
+    /// The agents to choose a lead from: an outside agent has no tools, so it leads only when there is no other.
+    static func ableToLead(_ agents: [WFMember]) -> [WFMember] {
+        let own = agents.filter { !$0.isOutside }
+        return own.isEmpty ? agents : own
+    }
+
     /// Who gets new work: the chosen coordinator, else the first enabled agent at the top of the
     /// chart, else the first enabled agent.
     var coordinator: WFMember? {
         if let chosen = member(coordinatorId), chosen.isAgent, chosen.enabled { return chosen }
-        let agents = members.filter { $0.isAgent && $0.enabled }
+        let agents = WorkforceDoc.ableToLead(members.filter { $0.isAgent && $0.enabled })
         // The top of the chart: an agent with no manager, else (a team led by a person, like the
         // starter team) the first agent that does not report to another agent.
         return agents.first { $0.managerId == nil }
@@ -1740,12 +1758,12 @@ struct WorkforceDoc: Hashable, Sendable {
     /// The AI agents "Use this model for all AI agents" would change: those not already on this
     /// provider and model with the default effort. People are never among them.
     func agents(notOn ref: WFModelRef) -> [WFMember] {
-        members.filter { $0.isAgent && $0.model != $0.switched(to: ref).model }
+        members.filter { $0.isAgent && !$0.isOutside && $0.model != $0.switched(to: ref).model }
     }
 
     /// The AI agents "Use for all AI agents" would change: those not on this runner, provider and model with the default effort.
     func agents(notOn ref: WFModelRef, runner: WFRunnerKind) -> [WFMember] {
-        members.filter { $0.isAgent && ($0.runnerKind != runner || $0.model != $0.moved(to: ref, runner: runner).model) }
+        members.filter { $0.isAgent && !$0.isOutside && ($0.runnerKind != runner || $0.model != $0.moved(to: ref, runner: runner).model) }
     }
 
     /// The team a new company starts with: you, the CEO, then Atlas, who runs Oracle, Nova, Forge and
@@ -1933,6 +1951,7 @@ struct WorkforceDoc: Hashable, Sendable {
                 run.origin = parent != nil ? (mode == WFMode.a2a.rawValue ? "message" : "delegate") : card != nil ? "card" : job != nil ? "schedule" : "task"
                 (run.status, run.steps, run.startedAt, run.endedAt, run.teamId, run.projectId) = (.succeeded, steps, from, to, crew, project)
                 let place = out.count
+                if run.origin == "message" { run.a2a = WFRunA2A(context: out.first?.id ?? run.id, task: run.id, from: out.first { $0.id == parent }?.memberId) }
                 out.append(run)
                 let kids = children.filter { who($0.member) != nil }, length = to.timeIntervalSince(from), slot = length * 0.7 / Double(max(1, kids.count))
                 for (index, kid) in kids.enumerated() {

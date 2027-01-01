@@ -952,6 +952,22 @@ program's own sign-in (`codex login --device-auth`, `claude auth login`) and `WF
 parsing is `WFSignIn` in `WorkforceProviders.swift`. New provider `.minimax`. **Not tried with a real account sign-in.**
 Removing a company (the rest of section 64) is LahLah OPC only: this app has one company.
 
+## 4.42: A2A teams speak the A2A protocol 1.0 (1 Jan 2027, build 126)
+
+- Spec section 76, code in `PlannerApp/Workforce/WorkforceA2A.swift` (pure logic, client and answers), tests `testA2A`.
+- **In a team**: `send_message` between two agents is an A2A message. `WFRun.a2a` holds its conversation (the top-level
+  run), task and message ids, and an answer that starts with "Input required:" asks back, so the next message goes on
+  with the same task. The Execution page shows `WFA2A.line`.
+- **Outside agent (A2A)**: Edit agent ▸ Powered by. `WFMember.outsideURL` is `a2a.url` in the team file, and the token is in
+  the Keychain under `WFSecretKey.a2a(member id)`. It gets the text of the message and nothing else, its answer is marked
+  as coming from outside, and it is left out of onboarding, ontology scan, tidy and "Use for all agents".
+- **Reached from outside**: Company Setting ▸ Agents ▸ A2A (`WFA2ASection`), off at first. `WFLoopbackServer` listens on
+  127.0.0.1 when the webhooks or A2A is on, and `WorkforceMacSupport.receive` answers each only when its own switch is
+  on. Cards need no token; every call does (`WFSecretKey.a2a("server")`). No streaming and no files.
+- **Checked with the official SDK** (`a2a-sdk` 1.4.1 for Python) on both sides: its client calling the app, and its server as
+  the outside agent. Sample data for that and for pictures: `-seedSampleData YES -workforceStarterTeam YES -debugA2A YES
+  [-debugA2AOutside <address>] [-debugA2AModel <base URL>]` (`showA2ASample`). Not tried with an agent on the internet.
+
 ## 4.41: Prompt Library is the last row of the CEO part, after CEO Notes (1 Jan 2027, build 125)
 
 ## 4.40: Prompt Library, the ontology scan, CEO Appointments, Credentials, alerts on the phone (1 Jan 2027, build 124)

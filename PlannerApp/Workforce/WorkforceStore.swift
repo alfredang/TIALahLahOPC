@@ -54,6 +54,8 @@ struct WFRun: Hashable, Sendable, Codable, Identifiable {
     /// The tokens of this run's own calls to the model, as the provider reported them (spec section 61). Nil when it reported none.
     var tokensIn: Int?
     var tokensOut: Int?
+    /// The A2A message that started it (spec section 76). Nil for every other run.
+    var a2a: WFRunA2A?
 
     var id8: String { String(id.prefix(8)) }
 }
@@ -75,6 +77,8 @@ enum WFSecretKey {
     static func provider(_ provider: WFProvider) -> String { "provider.\(provider.rawValue)" }
     static func connector(_ id: String) -> String { "connector.\(id)" }
     static func webhook(_ id: String) -> String { "webhook.\(id)" }
+    /// The access token of an agent on another A2A server, by member id, or `server`: the one other programs need here (spec section 76).
+    static func a2a(_ id: String) -> String { "a2a.\(id)" }
     /// The sign-in or key of one agent's own account for one connector (spec section 54).
     static func account(_ memberId: String, _ connectorId: String) -> String { "account.\(memberId).\(connectorId)" }
     /// The name that sign-in was made for, where the app itself holds the sign-in (Google).
@@ -202,6 +206,8 @@ struct WFDeviceSettings: Equatable {
     var baseURLs: [String: String] = [:]
     var webhookListenerOn = false
     var webhookPort = 8765
+    /// Mac only: other A2A agents on this Mac may reach the agents of the A2A teams. Same listener and port as the webhooks.
+    var a2aServerOn = false
     /// Mac only: Claude Code agents may also use the shell and edit files.
     var claudeCodeFullAccess = false
     /// Mac only: keep the copy of each agent's Claude Code file in the team up to date.
@@ -323,6 +329,7 @@ final class WorkforceStore {
         loaded.baseURLs = stored["baseURLs"] as? [String: String] ?? [:]
         loaded.webhookListenerOn = stored["webhookListenerOn"] as? Bool ?? false
         loaded.webhookPort = stored["webhookPort"] as? Int ?? 8765
+        loaded.a2aServerOn = stored["a2aServerOn"] as? Bool ?? false
         loaded.claudeCodeFullAccess = stored["claudeCodeFullAccess"] as? Bool ?? false
         loaded.mirrorsRoster = stored["mirrorsRoster"] as? Bool ?? true
         loaded.agentsLearn = stored["agentsLearn"] as? Bool ?? true
@@ -340,6 +347,7 @@ final class WorkforceStore {
             "baseURLs": settings.baseURLs,
             "webhookListenerOn": settings.webhookListenerOn,
             "webhookPort": settings.webhookPort,
+            "a2aServerOn": settings.a2aServerOn,
             "claudeCodeFullAccess": settings.claudeCodeFullAccess,
             "mirrorsRoster": settings.mirrorsRoster,
             "agentsLearn": settings.agentsLearn,
@@ -516,6 +524,7 @@ final class WorkforceStore {
         for item in doc.member(id).map({ $0.schedules.map(\.id) + $0.webhooks.map(\.id) }) ?? [] {
             secrets.setSecret("", for: WFSecretKey.webhook(item))
         }
+        secrets.setSecret("", for: WFSecretKey.a2a(id))
         clearDiary(id)
         update { $0.removeMember(id) }
     }

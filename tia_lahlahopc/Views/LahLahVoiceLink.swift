@@ -19,7 +19,7 @@ final class LahLahVoiceLink: ObservableObject {
     private static let bundleID = "com.tertiaryinfotech.novavoice.mac"
     private static let toggle = Notification.Name("com.tertiaryinfotech.lahlahvoice.toggleDictation")
     private static let stateChanged = Notification.Name("com.tertiaryinfotech.lahlahvoice.state")
-    private static let website = URL(string: "https://alfredang.github.io/lahlahvoiceapp/")!
+    private static let website = URL(string: "https://alfredang.github.io/LahLahVoice/")!
 
     private init() {
         DistributedNotificationCenter.default().addObserver(

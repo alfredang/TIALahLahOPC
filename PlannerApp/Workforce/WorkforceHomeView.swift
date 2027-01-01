@@ -543,6 +543,9 @@ struct WFRunBody: View {
                 Spacer(minLength: 0)
                 Text(run.startedAt.formatted(date: .omitted, time: .shortened)).font(.ll(.caption)).foregroundStyle(Theme.faintText)
             }
+            if let line = WFA2A.line(run) {
+                Text(line).font(.ll(.caption)).foregroundStyle(Theme.secondaryText).textSelection(.enabled).accessibilityIdentifier("workforce.run.a2a")
+            }
             block("Task", run.input)
             if run.status == .failed {
                 block("Could not finish", run.error, tint: Theme.calendarMissed)

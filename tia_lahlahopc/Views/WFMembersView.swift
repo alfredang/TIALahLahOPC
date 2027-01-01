@@ -61,7 +61,7 @@ struct WFMembersView: View {
         .llPage(only?.name ?? (kind == .agent ? "Agent" : "Human")) { bar }
         .sheet(item: $editing) { WFMemberEditor(member: $0) }
         #if DEBUG
-        .onAppear { if kind == .agent, UserDefaults.standard.bool(forKey: "debugAgentEdit") { editing = doc.members.first(where: \.isAgent) } }
+        .onAppear { if kind == .agent, UserDefaults.standard.bool(forKey: "debugAgentEdit") { editing = doc.members.first(where: \.isOutside) ?? doc.members.first(where: \.isAgent) } }
         #endif
         .sheet(isPresented: $importingAgents) { WFClaudeAgentImportView() }
         .wfConfirmRemoval($deleting)
@@ -189,7 +189,7 @@ struct WFMembersView: View {
         if doc.ceo?.id == member.id { LLTag("CEO") }
         if member.isAgent {
             WFStatusPill.status(member)
-            WFStatusPill.onboarding(workforce.onboarding(member))
+            if !member.isOutside { WFStatusPill.onboarding(workforce.onboarding(member)) }
         }
     }
 
@@ -231,7 +231,7 @@ struct WFMembersView: View {
         if member.isAgent {
             Button("Chat") { WFAssistantPanel.open(member.id) }.disabled(!member.enabled)
             Button(member.enabled ? "Stop" : "Make active") { var changed = member; changed.enabled.toggle(); try? store.save(changed) }
-            Button(member.onboardedAt == nil ? "Onboard" : "Onboard again") { workforce.engine.onboard(member) }.disabled(!member.enabled)
+            if !member.isOutside { Button(member.onboardedAt == nil ? "Onboard" : "Onboard again") { workforce.engine.onboard(member) }.disabled(!member.enabled) }
             Button("Terminate…", role: .destructive) { deleting = member }
             Divider()
         }

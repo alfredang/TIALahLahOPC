@@ -743,7 +743,7 @@ enum WFOnboarding {
 
     /// `1 of 4 active agents onboarded`.
     static func line(_ doc: WorkforceDoc) -> String {
-        let active = doc.members.filter { $0.isAgent && $0.enabled }, through = active.filter { state($0, doc: doc) == .confirmed }.count
+        let active = doc.members.filter { $0.isAgent && $0.enabled && !$0.isOutside }, through = active.filter { state($0, doc: doc) == .confirmed }.count
         return active.isEmpty ? "No active agent yet" : "\(through) of \(active.count) active agent\(active.count == 1 ? "" : "s") onboarded"
     }
 

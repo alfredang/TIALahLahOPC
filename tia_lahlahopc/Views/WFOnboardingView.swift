@@ -54,7 +54,7 @@ struct WFOnboardingView: View {
         _tab = State(initialValue: opensOn)
     }
 
-    private var agents: [WFMember] { workforce.store.doc.members.filter(\.isAgent) }
+    private var agents: [WFMember] { workforce.store.doc.members.filter { $0.isAgent && !$0.isOutside } }
 
     var body: some View {
         VStack(spacing: 0) {

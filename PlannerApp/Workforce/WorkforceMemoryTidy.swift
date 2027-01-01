@@ -44,7 +44,8 @@ enum WFMemoryTidy {
     /// The coordinator reads the shared ones; without one they are left.
     static func targets(_ doc: WorkforceDoc, since last: Date?) -> [Target] {
         var found: [Target] = []
-        if let reader = doc.coordinator?.id {
+        if let lead = doc.coordinator, !lead.isOutside {
+            let reader = lead.id
             if let ceo = doc.ceo { found.append(Target(keeper: ceo.id, what: "the company's memory, shared by every agent", name: "Company", reader: reader)) }
             for project in doc.projects where !project.archived {
                 found.append(Target(keeper: WFMemoryLevel.project(project.id), what: "the memory of the project \(project.name)", name: "Project \(project.name)", reader: reader))
@@ -53,7 +54,7 @@ enum WFMemoryTidy {
                 found.append(Target(keeper: WFMemoryLevel.team(team.id), what: "the memory of the team \(team.name)", name: "Team \(team.name)", reader: reader))
             }
         }
-        for agent in doc.members where agent.isAgent && agent.enabled && !agent.memoryOff {
+        for agent in doc.members where agent.isAgent && agent.enabled && !agent.isOutside && !agent.memoryOff {
             found.append(Target(keeper: agent.id, what: "your own memory", name: agent.displayName, reader: agent.id))
         }
         return found.filter { isRead(doc.memory(of: $0.keeper), since: last) }

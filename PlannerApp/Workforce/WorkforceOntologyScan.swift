@@ -354,7 +354,7 @@ enum WFOntologyScan {
     }
 
     /// The agents the sheet offers: active, and on a runner that can be held to the list of tools.
-    static func canScan(_ member: WFMember) -> Bool { member.isAgent && member.enabled && member.runnerKind != .codex }
+    static func canScan(_ member: WFMember) -> Bool { member.isAgent && member.enabled && !member.isOutside && member.runnerKind != .codex }
 
     /// The AI provider the text goes to, as the sheet names it.
     static func providerName(_ member: WFMember) -> String {

@@ -469,7 +469,7 @@ struct OnboardingPhoneView: View {
     }
 
     var body: some View {
-        let agents = doc.members.filter(\.isAgent)
+        let agents = doc.members.filter { $0.isAgent && !$0.isOutside }
         let runs = workforce.store.topLevelRuns.filter { $0.origin == WFOnboarding.origin }
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {

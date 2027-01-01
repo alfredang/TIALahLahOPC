@@ -409,7 +409,7 @@ private struct WFTeamJobs: View {
 
     /// The one workflow every company has: what each agent goes through before it works.
     private var onboardingRow: some View {
-        let active = agents.filter(\.enabled), all = !active.isEmpty && active.allSatisfy { workforce.onboarding($0) == .confirmed }
+        let active = agents.filter { $0.enabled && !$0.isOutside }, all = !active.isEmpty && active.allSatisfy { workforce.onboarding($0) == .confirmed }
         let status = WFWorkflowStatus(runs: store.topLevelRuns.filter { $0.origin == WFOnboarding.origin })
         return VStack(alignment: .leading, spacing: 0) {
         Button { onRuns = false; opened = WFOnboarding.origin } label: {

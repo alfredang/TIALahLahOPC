@@ -62,7 +62,7 @@ struct MacSettingsPane: View {
             tabs
             Group {
                 switch tab {
-                case .agents: Form { agentsSection; WFDefaultsSection(); WFResignedSection(); safetySection; webhookSection; terminalSection }
+                case .agents: Form { agentsSection; WFDefaultsSection(); WFResignedSection(); safetySection; webhookSection; WFA2ASection(); terminalSection }
                 case .credentials: Form { CompanySystemsSection(); CompanyCredentialsSection(); CredentialPlacesSection() }
                 case .general: Form { appearanceSection; meSection; alertSection; whatsAppSection; startupSection }
                 case .data: Form { WFTeamFileSection(); backupSection; CalendarSyncSection(); maintenanceSection; morePagesSection }
@@ -241,6 +241,7 @@ struct MacSettingsPane: View {
             switch WorkforceMacSupport.shared.listener {
             case .off: EmptyView()
             case .starting: note("Starting…")
+            case .on where !store.settings.webhookListenerOn: EmptyView()
             case .on(let port): Text("Listening on http://127.0.0.1:\(String(port))").font(.ll(.caption)).foregroundStyle(.green).textSelection(.enabled)
             case .failed(let why): Text(why).font(.ll(.caption)).foregroundStyle(.orange)
             }

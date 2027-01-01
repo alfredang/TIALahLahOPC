@@ -1,7 +1,7 @@
 // Tests for the Workforce engine (docs/WORKFORCE-SPEC.md, section 10): schedules, the org chart,
 // the team file, iCloud merge, the model wire formats, the MCP client and the agent run loop,
 // against a scripted network. Nothing here calls a real provider.
-// Run: xcrun swiftc -D DEBUG -parse-as-library PlannerApp/Workforce/Workforce{JSON,Models,Schedule,Providers,MCP,Store,Engine,Roster,Live,Flow,Samples,Teams,Goals,Assistant,Files,Readable,Outputs,Slides,SkillShop,MemoryFile,Sound,Accounts,OwnAccounts,MemoryRules,MemoryTidy,Defaults,SampleFolder,SampleFiles,Prompts,OntologyScan}.swift scripts/test-workforce.swift -o /tmp/lahlah-workforce-tests && /tmp/lahlah-workforce-tests   (prints "OK: N checks passed")
+// Run: xcrun swiftc -D DEBUG -parse-as-library PlannerApp/Workforce/Workforce{JSON,Models,Schedule,Providers,MCP,Store,Engine,Roster,Live,Flow,Samples,Teams,Goals,Assistant,Files,Readable,Outputs,Slides,SkillShop,MemoryFile,Sound,Accounts,OwnAccounts,MemoryRules,MemoryTidy,Defaults,SampleFolder,SampleFiles,Prompts,OntologyScan,A2A}.swift scripts/test-workforce.swift -o /tmp/lahlah-workforce-tests && /tmp/lahlah-workforce-tests   (prints "OK: N checks passed")
 import Foundation
 
 /// A network that answers from a script and remembers what it was sent.
@@ -1555,6 +1555,7 @@ struct WorkforceTests {
         await engineErrors()
         await engineAnthropic()
         await engineA2AAndSchedules()
+        await testA2A()
         await mcpClient()
         await ownAccounts()
         await memoryRules()
@@ -5128,4 +5129,314 @@ extension WorkforceTests {
         check(blind.status == .done && door.plain == 0 && blindRun?.steps.contains { $0.title == "Connector Gmail is not available" } == true, "74: when it cannot be held to reading, no email is read")
         equal(Set((modelBodies().last?["tools"].arrayValue ?? []).compactMap { $0["function"]["name"].stringValue }), ["ontology_read", "ontology_search"], "74: and the run has no email tool")
     }
+}
+
+// MARK: A2A (spec section 76)
+
+/// The app's own A2A server behind a network for an engine or the client, with every request it was sent.
+final class LoopHTTP: WFHTTP, @unchecked Sendable {
+    let engine: WorkforceEngine, base = "http://127.0.0.1:8765", model: FakeHTTP
+    var seen: [URLRequest] = []
+    init(engine: WorkforceEngine, model: FakeHTTP) { (self.engine, self.model) = (engine, model) }
+
+    func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+        guard request.url?.host == "127.0.0.1" else { return try await model.send(request) }
+        seen.append(request)
+        let headers = Dictionary(uniqueKeysWithValues: (request.allHTTPHeaderFields ?? [:]).map { ($0.key.lowercased(), $0.value) }).merging(["host": "127.0.0.1:8765"]) { $1 }
+        let reply = await WFA2A.answer(WFA2A.Request(method: request.httpMethod ?? "GET", path: request.url!.path, headers: headers, body: request.httpBody ?? Data()), engine: engine, base: base)
+        return (reply.json?.data() ?? Data(), HTTPURLResponse(url: request.url!, statusCode: reply.status, httpVersion: nil, headerFields: reply.headers)!)
+    }
+}
+
+extension WorkforceTests {
+    private static func said(_ id: String, _ input: String, _ output: String, task: String? = nil, status: WFRun.Status = .succeeded, error: String = "") -> WFRun {
+        var run = WFRun()
+        (run.id, run.memberId, run.origin, run.input, run.output, run.status, run.error) = (id, "nova", WFA2A.origin, input, output, status, error)
+        run.startedAt = WFTime.date("2027-01-01T08:00:00Z")!
+        run.endedAt = status == .running ? nil : WFTime.date("2027-01-01T08:01:00Z")
+        run.a2a = WFRunA2A(context: "c1", task: task ?? id, message: "m-\(id)")
+        return run
+    }
+
+    private static func words(_ request: URLRequest) -> (system: String, tools: [String]) {
+        let messages = ((try? JSONValue.parse(request.httpBody ?? Data())) ?? .null)["messages"].arrayValue ?? []
+        return (messages.first?["content"].stringValue ?? "", messages.filter { $0["role"] == "tool" }.compactMap { $0["content"].stringValue })
+    }
+
+    @MainActor
+    private static func thrown(_ work: () async throws -> Void) async -> String {
+        do { try await work(); return "" } catch { return WorkforceEngine.text(of: error) }
+    }
+
+    @MainActor
+    static func testA2A() async {
+        // Asking back, states and the line of a run.
+        for text in ["Input required: Which week?", "**Input required:** Which week?", " input REQUIRED:   Which week? "] { equal(WFA2A.question(text), "Which week?", "a2a: “\(text)” asks back") }
+        for text in ["Input required:", "No input required: done.", "Done."] { equal(WFA2A.question(text), nil, "a2a: “\(text)” does not ask back") }
+        equal([said("r", "", "", status: .running), said("r", "", "Input required: Who?"), said("r", "", "Done."), said("r", "", "", status: .failed, error: "Stopped."), said("r", "", "", status: .failed, error: "No key")].map { WFA2A.state($0) },
+              [.working, .inputRequired, .completed, .canceled, .failed], "a2a: the states of a run")
+        equal([WFCardStatus.triage, .todo, .running, .review, .blocked, .done].map { WFA2A.state($0) }, [.submitted, .submitted, .working, .working, .inputRequired, .completed], "a2a: the states of a card")
+        equal(WFA2A.line(said("12345678-9abc", "", "Input required: Who?")), "A2A task 12345678 · Needs an answer", "a2a: the line on the Execution page")
+        equal(WFA2A.line(WFRun()), nil, "a2a: another run has no line")
+
+        // The Task object.
+        let one = WFA2A.task([said("r1", "Hi", "Done.")])
+        equal(one.text(), (["id": "r1", "contextId": "c1", "status": ["state": "TASK_STATE_COMPLETED", "timestamp": "2027-01-01T08:01:00.000Z"],
+                            "artifacts": [["artifactId": "r1-answer", "name": "Answer", "parts": [["text": "Done.", "mediaType": "text/markdown"]]]],
+                            "history": [["messageId": "m-r1", "contextId": "c1", "taskId": "r1", "role": "ROLE_USER", "parts": [["text": "Hi", "mediaType": "text/plain"]]]]] as JSONValue).text(), "a2a: a finished task")
+        let two = [said("r1", "Plan", "Input required: Which city?"), said("r2", "Singapore", "Done.", task: "r1")]
+        equal(WFA2A.task(two)["history"].arrayValue?.map { "\($0["role"].stringValue ?? "") \($0["parts"].arrayValue?[0]["text"].stringValue ?? "")" }, ["ROLE_USER Plan", "ROLE_AGENT Which city?", "ROLE_USER Singapore"], "a2a: the history of two runs")
+        equal(WFA2A.task(two, history: 1)["history"].arrayValue?.map { $0["messageId"].stringValue }, ["m-r2"], "a2a: the last message only")
+        check(WFA2A.task(two, history: 0).objectValue?["history"] == nil, "a2a: historyLength 0 has no history")
+        let asks = WFA2A.task([two[0]])
+        check(asks["status"]["state"] == "TASK_STATE_INPUT_REQUIRED" && asks["status"]["message"]["parts"].arrayValue?[0]["text"] == "Which city?" && asks["status"]["message"]["messageId"] == "r1-reply" && asks.objectValue?["artifacts"] == nil, "a2a: a task that asks back")
+
+        // Cards.
+        var doc = WorkforceDoc()
+        var nova = WFMember()
+        (nova.id, nova.name, nova.role, nova.responsibilities, nova.systemPrompt, nova.soul, nova.contact) = ("nova", "Nova", "Researcher", "Finds facts", "SECRET", "SECRET", "SECRET")
+        let card = WFA2A.card(nova, doc: doc, base: "http://127.0.0.1:8765")
+        equal(card["description"].stringValue, "Researcher. Finds facts", "a2a: a card's description")
+        equal(card["skills"].text(), (["id": "role", "name": "Researcher", "description": "Researcher. Finds facts", "tags": ["agent"]] as JSONValue).text().wrapped, "a2a: an agent without skills has its role as one")
+        equal(card["supportedInterfaces"].text(), (["url": "http://127.0.0.1:8765/a2a/nova", "protocolBinding": "JSONRPC", "protocolVersion": "1.0"] as JSONValue).text().wrapped, "a2a: a card's interface")
+        var skill = WFSkill()
+        (skill.id, skill.name, skill.instructions) = ("s1", "House Style", "SECRET")
+        doc.skills = [skill]
+        nova.skillIds = ["s1"]
+        let skilled = WFA2A.card(nova, doc: doc, base: "")
+        equal(skilled["skills"].arrayValue?[0]["tags"].arrayValue, ["house-style"], "a2a: a skill's tag")
+        check(!card.text().contains("SECRET") && !skilled.text().contains("SECRET"), "a2a: a card never holds instructions")
+        equal(WFA2A.card(WFMember(), doc: doc, base: "")["description"].stringValue, "An AI agent.", "a2a: a card without a role")
+
+        // Addresses and interfaces.
+        let known = "https://a.example/.well-known/agent-card.json"
+        equal(["https://a.example", " https://a.example/ ", "https://a.example/x/", "https://a.example/c.json"].map { WFA2A.cardAddress($0) }, [known, known, "https://a.example/x/.well-known/agent-card.json", "https://a.example/c.json"], "a2a: card addresses")
+        for bad in ["http://a.example", "ftp://a.example", "https://u:p@a.example", "a.example", ""] { equal(WFA2A.cardAddress(bad), nil, "a2a: “\(bad)” is no address") }
+        func door(_ binding: String, _ version: String, _ url: String = "https://a.example/rpc") -> JSONValue { ["protocolBinding": .string(binding), "protocolVersion": .string(version), "url": .string(url)] }
+        func read(_ doors: [JSONValue]) async -> String { await thrown { _ = try WFA2A.read(card: ["supportedInterfaces": .array(doors)], from: known) } }
+        equal(try? WFA2A.read(card: ["name": "A", "supportedInterfaces": [door("HTTP+JSON", "1.0", "https://a.example/rest"), door("JSONRPC", "1.0")]], from: known).url, "https://a.example/rpc", "a2a: the JSON-RPC interface is used")
+        let refused = (await read([door("JSONRPC", "0.3")]), await read([door("JSONRPC", "1.0", "http://a.example/rpc")]), await read([door("JSONRPC", "1.0", "https://evil.example/rpc")]))
+        check(refused.0.contains("does not offer A2A 1.0") && refused.1.contains("does not offer A2A 1.0"), "a2a: an old version and plain http are not used")
+        equal(refused.2, "The card sends its messages to another host (evil.example), so the app does not use it.", "a2a: another host is refused")
+
+        // What an outside agent answers.
+        func task(_ state: String, _ more: [String: JSONValue] = [:], says: String = "") -> JSONValue {
+            var status: JSONValue = ["state": .string(state)]
+            if !says.isEmpty { status["message"] = ["parts": [["text": .string(says)]]] }
+            return ["task": .object(more.merging(["id": "t", "contextId": "c", "status": status]) { $1 })]
+        }
+        let there = WFRunA2A.Remote(task: "t", context: "c")
+        equal(try? WFA2A.outcome(task("TASK_STATE_COMPLETED", ["artifacts": [["parts": [["text": "A"]]], ["parts": [["data": ["n": 1]]]]]]), name: "Bo"), .done("A\n\n{\"n\":1}", there), "a2a: the text of the artifacts")
+        equal(try? WFA2A.outcome(task("TASK_STATE_COMPLETED", says: "B"), name: "Bo"), .done("B", there), "a2a: without artifacts the status message")
+        equal(try? WFA2A.outcome(["message": ["role": "ROLE_AGENT", "messageId": "m", "parts": [["text": "C"]]]], name: "Bo"), .done("C", nil), "a2a: a message is an answer")
+        equal(try? WFA2A.outcome(task("TASK_STATE_INPUT_REQUIRED", says: "Which one?"), name: "Bo"), .done("Input required: Which one?", there), "a2a: an outside agent asks back")
+        equal(try? WFA2A.outcome(task("TASK_STATE_WORKING"), name: "Bo"), .working(there), "a2a: it still works")
+        equal(await thrown { _ = try WFA2A.outcome(task("TASK_STATE_REJECTED", says: "Not my work"), name: "Bo") }, "Bo did not do it: Not my work", "a2a: refused, with the reason")
+        equal(await thrown { _ = try WFA2A.outcome(task("TASK_STATE_FAILED"), name: "Bo") }, "Bo did not do it.", "a2a: failed without a reason")
+
+        await a2aTeam()
+        await a2aServer()
+        await a2aOutside()
+    }
+
+    /// An A2A team of Mia and Leo, who reports to Mia.
+    @MainActor
+    private static func a2aStore(_ change: (inout WorkforceDoc) -> Void = { _ in }) -> WorkforceStore {
+        let store = makeStore()
+        store.settings.agentsLearn = false
+        store.update(meta: true) { doc in
+            let old = doc.members.filter(\.isAgent)
+            let people = doc.members.filter { !$0.isAgent }
+            var mia = old[0], leo = old[1]
+            (mia.id, mia.name, leo.id, leo.name) = ("mia", "Mia", "leo", "Leo")
+            leo.managerId = "mia"
+            (doc.members, doc.coordinatorId, doc.mode, doc.teams) = (people + [mia, leo], "mia", .a2a, [])
+            change(&doc)
+        }
+        return store
+    }
+
+    @MainActor
+    private static func a2aTeam() async {
+        let store = a2aStore(), http = FakeHTTP(), engine = WorkforceEngine(store: store, http: http)
+        let moment = Date(timeIntervalSince1970: 1_798_790_400)
+        engine.now = { moment }
+        var answers = ["Input required: Which city?", "Done.", "Done again."]
+        let messages = ["Plan the launch", "Singapore", "Now the next one"]
+        http.handler = { request, _ in
+            let asked = words(request)
+            if asked.system.hasPrefix("You are Leo") { return chat(answers.removeFirst()) }
+            return asked.tools.count < 3 ? toolCall("send_message", ["to": "Leo", "message": .string(messages[asked.tools.count])]) : chat("All done.")
+        }
+        let top = await engine.run(store.doc.member("mia")!, input: "Launch it", origin: "task")
+        equal(top.output, "All done.", "a2a: the team finishes: \(top.error)")
+        equal(top.a2a, nil, "a2a: the top-level run is no message")
+        let leo = WFA2A.conversation(store.runs, context: top.id, from: "mia", to: "leo")
+        equal(leo.map(\.input), messages, "a2a: one conversation, in order also within one second")
+        equal(leo.map { $0.a2a?.task }, [leo[0].id, leo[0].id, leo[2].id], "a2a: the answer goes on with the open task, then a new one starts")
+        equal(leo.map { $0.a2a?.refs }, [nil, nil, [leo[0].id]], "a2a: the new task names the one before")
+        let toLeo = http.requests.map { words($0) }.filter { $0.system.hasPrefix("You are Leo") }, toMia = http.requests.map { words($0) }.filter { $0.system.hasPrefix("You are Mia") }
+        check(toLeo[0].system.hasSuffix("If you cannot finish without something only Mia knows, start your reply with \"Input required:\" and your question. Mia can then answer you."), "a2a: the receiver knows how to ask back")
+        check(!toLeo[0].system.contains("## Earlier in this conversation") && toLeo[1].system.contains("## Earlier in this conversation\nMia: Plan the launch\nYou: Input required: Which city?"), "a2a: and reads what was said before")
+        check(!toMia[0].system.contains("If you cannot finish without something only"), "a2a: the CEO's own task has no such line")
+        equal(toMia.last?.tools.first, "Leo needs something from you before it can finish: Which city?\nAnswer with send_message to Leo.", "a2a: the sender is asked")
+        equal(toMia.last?.tools.dropFirst().first, "Done.", "a2a: and gets the answer")
+        let back = try? JSONDecoder.workforce.decode([WFRun].self, from: JSONEncoder.workforce.encode(leo))
+        equal(back?.map(\.a2a), leo.map(\.a2a), "a2a: a run keeps its message in the file")
+    }
+
+    @MainActor
+    private static func a2aServer() async {
+        let store = a2aStore { doc in
+            var far = doc.members.last!
+            (far.id, far.name, far.outsideURL) = ("far", "Far", "https://a.example")
+            var off = doc.members.last!
+            (off.id, off.name, off.enabled) = ("off", "Off", false)
+            doc.members += [far, off]
+        }
+        let http = FakeHTTP(), engine = WorkforceEngine(store: store, http: http), base = "http://127.0.0.1:8765"
+        var answers = ["Input required: Which city?", "Done.", "More."]
+        http.handler = { _, _ in chat(answers.removeFirst()) }
+        func ask(_ method: String, _ path: String, _ headers: [String: String] = [:], _ body: String = "") async -> WFA2A.Reply {
+            await WFA2A.answer(WFA2A.Request(method: method, path: path, headers: ["host": "127.0.0.1:8765"].merging(headers) { $1 }, body: Data(body.utf8)), engine: engine, base: base)
+        }
+        func call(_ method: String, _ params: JSONValue = [:], version: String? = "1.0", raw: String? = nil) async -> JSONValue {
+            var headers = ["authorization": "Bearer token"]
+            headers["a2a-version"] = version
+            return await ask("POST", "/a2a/mia", headers, raw ?? (["jsonrpc": "2.0", "id": 7, "method": .string(method), "params": params] as JSONValue).text()).json ?? .null
+        }
+        func code(_ value: JSONValue) -> Int? { value["error"]["code"].intValue }
+        func message(_ text: String, _ more: [String: JSONValue] = [:], id: String = UUID().uuidString) -> JSONValue {
+            ["message": .object(["messageId": .string(id), "role": "ROLE_USER", "parts": [["text": .string(text)]]].merging(more) { $1 })]
+        }
+
+        equal(WFA2A.reachable(store.doc).map(\.member.id), ["mia", "leo"], "a2a: enabled agents of A2A teams can be reached, and no outside agent")
+        let card = await ask("GET", "/a2a/mia" + WFA2A.wellKnown), front = await ask("GET", WFA2A.wellKnown)
+        check(card.status == 200 && card.json?["name"] == "Mia" && front.json == card.json, "a2a: cards without a token, the lead's at the root")
+        for path in ["/a2a/far", "/a2a/off", "/a2a/nobody"] { equal(await ask("GET", path + WFA2A.wellKnown).status, 404, "a2a: no card at \(path)") }
+        equal(await ask("GET", WFA2A.wellKnown, ["host": "evil.example"]).status, 404, "a2a: another Host gets nothing")
+        equal(await ask("POST", "/a2a/mia", ["authorization": "Bearer "]).status, 401, "a2a: no token set answers nobody")
+        store.secrets.setSecret("token", for: WFSecretKey.a2a("server"))
+        let wrong = await ask("POST", "/a2a/mia", ["authorization": "Bearer wrong"])
+        check(wrong.status == 401 && wrong.headers["WWW-Authenticate"] == "Bearer" && wrong.json == nil, "a2a: a wrong token is refused")
+
+        equal(code(await call("", raw: "{")), -32700, "a2a: not JSON")
+        equal(code(await call("", raw: "[]")), -32600, "a2a: not JSON-RPC")
+        equal(code(await call("ListTasks", version: nil)), -32009, "a2a: no version is 0.3")
+        equal(code(await call("tasks/get")), -32601, "a2a: a method of 0.3")
+        equal(code(await call("SendMessage", message("x", ["parts": []]))), -32602, "a2a: no parts")
+        equal(code(await call("SendMessage", message("x", ["parts": [["url": "https://a.example/f.pdf"]]]))), -32005, "a2a: a file")
+        equal(code(await call("SendMessage", message("x", ["contextId": "a b"]))), -32602, "a2a: a contextId with a space")
+        equal(code(await call("SendStreamingMessage", message("x"))), -32004, "a2a: no streaming")
+        equal(await call("GetTask", ["id": "nope"]).text(), (["jsonrpc": "2.0", "id": 7, "error": ["code": -32001, "message": "There is no such task.", "data": [["@type": "type.googleapis.com/google.rpc.ErrorInfo", "reason": "TASK_NOT_FOUND", "domain": "a2a-protocol.org"]]]] as JSONValue).text(), "a2a: an unknown task, with the reason")
+        var own = WFRun()
+        (own.id, own.memberId, own.origin, own.status, own.a2a) = ("own", "mia", "message", .succeeded, WFRunA2A(context: "c", task: "own", from: "leo"))
+        store.record(own)
+        equal(code(await call("GetTask", ["id": "own"])), -32001, "a2a: the company's own work cannot be seen")
+
+        let first = await call("SendMessage", message("Plan", id: "m1"))["result"]["task"], id = first["id"]
+        equal(first["status"]["state"], "TASK_STATE_INPUT_REQUIRED", "a2a: a task from outside asks back: \(first.text())")
+        equal(code(await call("SendMessage", message("x", ["taskId": id, "contextId": "other"]))), -32602, "a2a: the wrong contextId")
+        let done = await call("SendMessage", message("Singapore", ["taskId": id]))["result"]["task"]
+        check(done["id"] == id && done["status"]["state"] == "TASK_STATE_COMPLETED" && done["artifacts"].arrayValue?[0]["parts"].arrayValue?[0]["text"] == "Done." && done["history"].arrayValue?.count == 3, "a2a: the same task goes on and is done: \(done.text())")
+        check(http.requests.last.map { words($0).system.contains("## Earlier in this conversation\nThe caller: Plan\nYou: Input required: Which city?") } == true, "a2a: the agent reads what the caller said before")
+        equal(code(await call("SendMessage", message("x", ["taskId": id]))), -32004, "a2a: a finished task takes no more")
+        equal(code(await call("CancelTask", ["id": id])), -32002, "a2a: and cannot be canceled")
+        let count = store.runs.count
+        check(await call("SendMessage", message("Plan", id: "m1"))["result"]["task"]["id"] == id && store.runs.count == count, "a2a: the same message again starts nothing")
+        let next = await call("SendMessage", message("And then?", ["contextId": first["contextId"]]))["result"]["task"]
+        check(next["id"] != id && next["history"].arrayValue?[0]["referenceTaskIds"].arrayValue == [id], "a2a: a new task of the conversation names the one before")
+        let page = await call("ListTasks", ["pageSize": 1])["result"]
+        check(page["totalSize"] == 2 && page["nextPageToken"] == "1" && page["tasks"].arrayValue?.first?.objectValue?["artifacts"] == nil, "a2a: tasks in pages, without artifacts")
+        equal(store.run(next["id"].stringValue)?.origin, "a2a", "a2a: the run says where it came from")
+        equal(code(await call("ListTasks", ["pageSize": 0])), -32602, "a2a: a page of nothing")
+
+        // Answered at once, and stopped.
+        http.handler = { _, _ in chat("Late.") }
+        var quick = message("Slow")
+        quick["configuration"] = ["returnImmediately": true]
+        let slow = await call("SendMessage", quick)["result"]["task"]
+        equal(slow["status"]["state"], "TASK_STATE_WORKING", "a2a: returnImmediately answers while it works")
+        equal(await call("CancelTask", ["id": slow["id"]])["result"]["status"]["state"], "TASK_STATE_CANCELED", "a2a: a working task is canceled")
+        await engine.finished(slow["id"].stringValue ?? "")
+        equal(await call("GetTask", ["id": slow["id"]])["result"]["status"]["state"], "TASK_STATE_CANCELED", "a2a: and stays so")
+    }
+
+    @MainActor
+    private static func a2aOutside() async {
+        // The far side: another team of this app, behind its own server.
+        let farStore = a2aStore(), farModel = FakeHTTP(), far = WorkforceEngine(store: farStore, http: farModel)
+        farStore.secrets.setSecret("far-token", for: WFSecretKey.a2a("server"))
+        var answers = ["Input required: Which size?", "Two hundred."]
+        farModel.handler = { _, _ in chat(answers.removeFirst()) }
+
+        let store = a2aStore { doc in
+            doc.companyName = "Acme SECRET"
+            let index = doc.members.firstIndex { $0.id == "leo" }!
+            (doc.members[index].name, doc.members[index].systemPrompt, doc.members[index].outsideURL) = ("Press", "SECRET", "http://127.0.0.1:8765/a2a/mia")
+        }
+        store.secrets.setSecret("far-token", for: WFSecretKey.a2a("leo"))
+        let model = FakeHTTP(), loop = LoopHTTP(engine: far, model: model), engine = WorkforceEngine(store: store, http: loop)
+        let messages = ["Print the flyers", "A5"]
+        model.handler = { request, _ in
+            let asked = words(request)
+            return asked.tools.count < 2 ? toolCall("send_message", ["to": "Press", "message": .string(messages[asked.tools.count])]) : chat("Ordered.")
+        }
+        let top = await engine.run(store.doc.member("mia")!, input: "Flyers", origin: "task")
+        equal(top.output, "Ordered.", "a2a: a team with an outside agent finishes: \(top.error)")
+        let runs = WFA2A.conversation(store.runs, context: top.id, from: "mia", to: "leo")
+        equal(runs.map(\.output), ["Input required: Which size?", "Two hundred."], "a2a: the outside agent asks back and then answers")
+        check(runs.count == 2 && runs[0].a2a?.remote?.task.isEmpty == false && runs[0].a2a?.remote == runs[1].a2a?.remote, "a2a: both on one task of its server")
+        let got = model.requests.last.map { words($0).tools } ?? []
+        equal(got, ["\(WFA2A.outsideAnswer)\n\n\(WFA2A.askedBack("Press", "Which size?"))", "\(WFA2A.outsideAnswer)\n\nTwo hundred."], "a2a: its answers are marked as from outside")
+        check(!loop.seen.contains { String(decoding: $0.httpBody ?? Data(), as: UTF8.self).contains("SECRET") }, "a2a: only the text of the message leaves the app")
+        check(loop.seen.filter { $0.httpMethod == "GET" }.allSatisfy { $0.value(forHTTPHeaderField: "Authorization") == nil } && loop.seen.contains { $0.value(forHTTPHeaderField: "Authorization") == "Bearer far-token" }, "a2a: the token goes to the interface only")
+
+        func ask(_ url: String, token: String, _ http: WFHTTP, now: @escaping () -> Date = { Date() }, wait: @escaping (Double) async throws -> Void = { _ in }) async -> String {
+            await thrown { _ = try await WFA2A.ask("Press", url: url, token: token, text: "Hi", remote: nil, http: http, now: now, wait: wait) }
+        }
+        equal(await ask("http://127.0.0.1:8765/a2a/mia", token: "wrong", loop), "Press refused the access token. Set it on its page, under AI Model.", "a2a: a refused token")
+        check(await ask("http://127.0.0.1:8765/a2a/nobody", token: "", loop).hasPrefix("There is no agent card at"), "a2a: no card there")
+        equal(await ask("http://a.example", token: "", loop), "The address must start with https://.", "a2a: plain http is not used")
+
+        // Ten minutes, and then a CancelTask.
+        let slow = FakeHTTP()
+        slow.handler = { request, _ in
+            if request.httpMethod != "POST" { return FakeHTTP.Answer(body: #"{"name":"P","supportedInterfaces":[{"url":"https://p.example/rpc","protocolBinding":"JSONRPC","protocolVersion":"1.0","tenant":"t1"}]}"#) }
+            let task = #"{"id":"t","contextId":"c","status":{"state":"TASK_STATE_WORKING"}}"#
+            return FakeHTTP.Answer(body: String(decoding: request.httpBody ?? Data(), as: UTF8.self).contains("SendMessage") ? "{\"result\":{\"task\":\(task)}}" : "{\"result\":\(task)}")
+        }
+        var moment = Date()
+        equal(await ask("https://p.example", token: "", slow, now: { moment }, wait: { moment += $0 }), "Press did not finish within 10 minutes.", "a2a: an endless task is given up")
+        for _ in 0..<200 where slow.body(slow.requests.count - 1)["method"] != "CancelTask" { try? await Task.sleep(for: .milliseconds(5)) }
+        let last = slow.body(slow.requests.count - 1)
+        check(last["method"] == "CancelTask" && last["params"]["id"] == "t" && last["params"]["tenant"] == "t1", "a2a: and canceled, with the card's tenant")
+
+        // In the team file, the lead, and what an outside agent is left out of.
+        let press = store.doc.member("leo")!
+        equal(press.json["a2a"].text(), #"{"url":"http://127.0.0.1:8765/a2a/mia"}"#, "a2a: the address is in the team file")
+        var kept = press.json
+        kept["a2a"]["later"] = "x"
+        equal(WFMember(json: kept).json["a2a"]["later"], "x", "a2a: a field of a newer app stays")
+        check(store.doc.member("mia")!.json.objectValue?["a2a"] == nil && press.json["runner"] == "api", "a2a: others have none, and the runner stays api")
+        var doc = store.doc
+        doc.coordinatorId = nil
+        let order = doc.members.firstIndex { $0.id == "leo" }!
+        doc.members[order].managerId = nil
+        doc.members.swapAt(order, doc.members.firstIndex { $0.id == "mia" }!)
+        equal(doc.coordinator?.id, "mia", "a2a: an outside agent does not lead by itself")
+        doc.members.removeAll { $0.id == "mia" }
+        equal(doc.coordinator?.id, "leo", "a2a: unless there is no other")
+        check(!WFOntologyScan.canScan(press) && press.modelLine == "Outside agent (A2A)", "a2a: it does no scan, and lists say what it is")
+        equal(store.doc.agents(notOn: WFModelRef(json: ["provider": "anthropic", "model": "other"])).map(\.id), ["mia"], "a2a: Use for all agents leaves it alone")
+        let boarded = await engine.run(press, input: "Hi", origin: WFOnboarding.origin)
+        equal(boarded.error, WFA2A.notOnboarded("Press"), "a2a: there is nothing to onboard")
+        equal(WFA2A.addressProblem(" "), "Type the address of the outside agent.", "a2a: an empty address")
+        equal(WFA2A.newToken().count, 48, "a2a: a token is 24 bytes in hex")
+    }
+}
+
+private extension String {
+    /// The JSON of a list with this one thing in it.
+    var wrapped: String { "[\(self)]" }
 }

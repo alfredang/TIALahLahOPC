@@ -101,7 +101,7 @@ struct WFLiveTeamView: View {
     }
 
     private static func started(_ run: WFRun) -> String? {
-        ["schedule": "A schedule started it", "job": "A scheduled job started it", "jobnow": "You ran a scheduled job", "webhook": "A webhook started it", "card": "From the board",
+        ["schedule": "A schedule started it", "job": "A scheduled job started it", "jobnow": "You ran a scheduled job", "webhook": "A webhook started it", "a2a": "Another A2A agent started it", "card": "From the board",
          "telegram": "You asked on Telegram", "whatsapp": "You asked on WhatsApp", "discord": "You asked on Discord", "slack": "You asked on Slack", "matrix": "You asked on Matrix", "mattermost": "You asked on Mattermost", "signal": "You asked on Signal", "review": "Looking back at a task to learn from it"][run.origin]
     }
 

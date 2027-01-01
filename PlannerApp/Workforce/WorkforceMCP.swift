@@ -227,7 +227,7 @@ enum WFCatalog {
         Card(name: "Shopify", way: .none, url: "https://mcp.shopify.com", about: "Sets up a new Shopify store. It does not open a store you already have."),
         Card(name: "Plaid", way: .browser, url: "https://api.dashboard.plaid.com/mcp/", about: "Checks how your Plaid integration is doing. It does not read bank accounts."),
         Card(name: "LahLah Voice", way: .app, about: "Speak instead of typing: your words are typed into the chat.",
-             download: "https://alfredang.github.io/lahlahvoiceapp/", bundleId: "com.tertiaryinfotech.novavoice.mac"),
+             download: "https://alfredang.github.io/LahLahVoice/", bundleId: "com.tertiaryinfotech.novavoice.mac"),
         Card(name: "LahLah Drama", way: .app, about: "Makes short drama videos on this computer.",
              download: "https://github.com/alfredang/LahLahDrama/releases/latest", bundleId: "com.tertiaryinfotech.lahlahdrama"),
         Card(name: "LahLah Video", way: .app, about: "Makes and edits videos on this computer.",

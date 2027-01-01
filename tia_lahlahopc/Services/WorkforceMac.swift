@@ -18,6 +18,7 @@ struct WFLocalResponse {
     var status = 200
     var body = Data()
     var contentType = "application/json"
+    var headers: [String: String] = [:]
 
     static func json(_ value: JSONValue, status: Int = 200) -> WFLocalResponse { WFLocalResponse(status: status, body: value.data()) }
     static let notFound = WFLocalResponse(status: 404, body: Data(), contentType: "text/plain")
@@ -115,9 +116,11 @@ final class WFLoopbackServer: @unchecked Sendable {
     }
 
     private func send(_ response: WFLocalResponse, on connection: NWConnection) {
-        let reasons = [200: "OK", 202: "Accepted", 400: "Bad Request", 404: "Not Found", 405: "Method Not Allowed", 413: "Payload Too Large"]
+        let reasons = [200: "OK", 202: "Accepted", 400: "Bad Request", 401: "Unauthorized", 404: "Not Found", 405: "Method Not Allowed", 413: "Payload Too Large"]
         var head = "HTTP/1.1 \(response.status) \(reasons[response.status] ?? "OK")\r\n"
-        head += "Content-Type: \(response.contentType)\r\nContent-Length: \(response.body.count)\r\nConnection: close\r\n\r\n"
+        head += "Content-Type: \(response.contentType)\r\nContent-Length: \(response.body.count)\r\nConnection: close\r\n"
+        for (name, value) in response.headers { head += "\(name): \(value)\r\n" }
+        head += "\r\n"
         connection.send(content: Data(head.utf8) + response.body, completion: .contentProcessed { _ in connection.cancel() })
     }
 }
@@ -724,15 +727,17 @@ final class WorkforceMacSupport {
         } onChange: { [weak self] in
             Task { @MainActor in self?.watchListener() }
         }
-        guard listening.on != settings.webhookListenerOn || listening.port != settings.webhookPort else { return }
-        listening = (settings.webhookListenerOn, settings.webhookPort)
+        // The webhooks and the A2A agents share the listener, and each answers only when its own switch is on.
+        let wanted = settings.webhookListenerOn || settings.a2aServerOn
+        guard listening.on != wanted || listening.port != settings.webhookPort else { return }
+        listening = (wanted, settings.webhookPort)
         webhooks?.stop()
         webhooks = nil
-        guard settings.webhookListenerOn else { listener = .off; return }
+        guard wanted else { listener = .off; return }
         let port = settings.webhookPort
         guard (1024...65_535).contains(port) else { listener = .failed("Use a port from 1024 to 65535."); return }
         listener = .starting
-        let server = WFLoopbackServer { request in WorkforceMacSupport.receive(request) }
+        let server = WFLoopbackServer { request in await WorkforceMacSupport.receive(request, port: port) }
         webhooks = server
         Task {
             let result: Listener
@@ -743,9 +748,15 @@ final class WorkforceMacSupport {
     }
 
     /// `POST /hooks/<webhook id>` with the webhook's secret as a bearer token starts a run.
-    static func receive(_ request: WFLocalRequest) -> WFLocalResponse {
+    /// Any other path is for the agents of the A2A teams (spec section 76).
+    static func receive(_ request: WFLocalRequest, port: Int) async -> WFLocalResponse {
         let engine = Workforce.shared.engine
-        guard request.method == "POST", request.path.hasPrefix("/hooks/") else { return .notFound }
+        guard request.path.hasPrefix("/hooks/") else {
+            guard engine.store.settings.a2aServerOn else { return .notFound }
+            let reply = await WFA2A.answer(WFA2A.Request(method: request.method, path: request.path, headers: request.headers, body: request.body), engine: engine, base: "http://127.0.0.1:\(port)")
+            return WFLocalResponse(status: reply.status, body: reply.json?.data() ?? Data(), contentType: reply.json == nil ? "text/plain" : "application/json", headers: reply.headers)
+        }
+        guard request.method == "POST", engine.store.settings.webhookListenerOn else { return .notFound }
         let id = String(request.path.dropFirst(7).prefix { $0 != "?" })
         let authorization = request.headers["authorization"] ?? ""
         guard authorization.lowercased().hasPrefix("bearer "),
@@ -890,6 +901,32 @@ extension WorkforceMacSupport {
         return flow
     }
 
+    #if DEBUG
+    /// `-debugA2A YES` on sample data: the whole company is one A2A team that can be reached on `-debugA2APort` (18766)
+    /// with the token "sample-a2a-token". `-debugA2AOutside <address>` makes the second agent an outside agent named Printer, and
+    /// `-debugA2AModel <base URL>` answers for the others: for pictures, and for tests against another A2A program.
+    private static func showA2ASample(_ store: WorkforceStore) {
+        let options = UserDefaults.standard, port = options.integer(forKey: "debugA2APort")
+        store.update(meta: true) { doc in
+            doc.mode = .a2a
+            let agents = doc.members.indices.filter { doc.members[$0].isAgent }
+            for index in agents { doc.members[index].model = WFModelRef(json: ["provider": "openai", "model": "test-model"]) }
+            if let address = options.string(forKey: "debugA2AOutside"), agents.count > 1 {
+                (doc.members[agents[1]].name, doc.members[agents[1]].role, doc.members[agents[1]].outsideURL) = ("Printer", "Print shop", address)
+            }
+        }
+        if let base = options.string(forKey: "debugA2AModel") {
+            store.settings.baseURLs[WFProvider.openai.rawValue] = base
+            store.settings.consented = true
+            store.settings.runsAgentsHere = true
+            store.secrets.setSecret("sample", for: "provider.openai")
+        }
+        for id in ["server"] + store.doc.members.filter(\.isOutside).map(\.id) { store.secrets.setSecret("sample-a2a-token", for: WFSecretKey.a2a(id)) }
+        store.settings.webhookPort = port == 0 ? 18_766 : port
+        store.settings.a2aServerOn = true
+    }
+    #endif
+
     func runSelfTestIfRequested() {
         NSLog("WF-SELFTEST demo=%d path=%@", Workforce.isDemo ? 1 : 0, UserDefaults.standard.string(forKey: "workforceSelfTest") ?? "none")
         #if DEBUG
@@ -904,6 +941,9 @@ extension WorkforceMacSupport {
             Workforce.seedMemory(store)
             #endif
             MacJobs.shared.showSample()
+            #if DEBUG
+            if UserDefaults.standard.bool(forKey: "debugA2A") { Self.showA2ASample(store) }
+            #endif
             // One connected connector, so the Connectors page shows a row as well as the grid.
             if store.doc.connectors.isEmpty {
                 var connector = WFConnector()

@@ -11,7 +11,7 @@ projects**. On iPhone and iPad they sync through your private iCloud.
 
 | App | Latest version | Where |
 |---|---|---|
-| TIA LahLah OPC (native Mac, our company's own) | **4.41** (build 125, 1 Jan 2027) | `tia_lahlahopc/` here; not offered for download |
+| TIA LahLah OPC (native Mac, our company's own) | **4.42** (build 126, 1 Jan 2027) | `tia_lahlahopc/` here; not offered for download |
 | LahLah OPC for iPhone and iPad | **4.4** on the App Store; 4.7 (build 63) sent to App Review on 1 Jan 2027 | `PlannerApp/` here |
 | LahLah OPC for Windows and Mac | **4.29.0** (1 Jan 2027) | [lahlahopc](https://github.com/alfredang/lahlahopc) |
 
@@ -122,7 +122,10 @@ The iPhone and iPad apps share one private iCloud database. A team moves between
     to its direct reports, then puts the answers together.
   - **Kanban** — put cards on a board (Triage, To do, Running, Blocked, Review, Done). The
     coordinator triages new cards and each agent works through the ones assigned to it.
-  - **A2A** — agents message each other directly to finish a job.
+  - **A2A** — agents message each other directly to finish a job, by the open
+    [A2A protocol](https://github.com/a2aproject/a2a) 1.0: one conversation per task, and an agent can ask back. On the Mac
+    (4.42) an agent made with other software can join a team, and other programs on the same Mac can reach your A2A teams,
+    with an access token, when you turn it on.
 - 🧠 **Your choice of model** — Claude, OpenAI, DeepSeek, GLM, Kimi, MiniMax or OpenRouter, with **your own
   API key** kept in the Keychain on your device. On the Mac an agent can also run on **Claude
   Code** with no key.

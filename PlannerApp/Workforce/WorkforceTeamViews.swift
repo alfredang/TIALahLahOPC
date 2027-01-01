@@ -117,10 +117,12 @@ struct WFTeamView: View {
                                     .foregroundStyle(member.enabled ? Color.green : Color.red)
                                     .padding(.horizontal, 6).padding(.vertical, 2)
                                     .background((member.enabled ? Color.green : Color.red).opacity(0.14), in: Capsule())
-                                Text(WFOnboarding.label(state)).font(.ll(.caption2, .semibold))
-                                    .foregroundStyle(state == .confirmed ? Color.green : Theme.secondaryText)
-                                    .padding(.horizontal, 6).padding(.vertical, 2)
-                                    .background((state == .confirmed ? Color.green : Theme.secondaryText).opacity(0.14), in: Capsule())
+                                if !member.isOutside {
+                                    Text(WFOnboarding.label(state)).font(.ll(.caption2, .semibold))
+                                        .foregroundStyle(state == .confirmed ? Color.green : Theme.secondaryText)
+                                        .padding(.horizontal, 6).padding(.vertical, 2)
+                                        .background((state == .confirmed ? Color.green : Theme.secondaryText).opacity(0.14), in: Capsule())
+                                }
                             }
                             .accessibilityIdentifier("workforce.member.status.\(member.displayName)")
                         }
@@ -147,7 +149,7 @@ struct WFTeamView: View {
                         changed.enabled.toggle()
                         try? workforce.store.save(changed)
                     }
-                    Button(member.onboardedAt == nil ? "Onboard" : "Onboard again") { workforce.engine.onboard(member) }.disabled(!member.enabled)
+                    if !member.isOutside { Button(member.onboardedAt == nil ? "Onboard" : "Onboard again") { workforce.engine.onboard(member) }.disabled(!member.enabled) }
                 }
                 Divider()
                 Button(member.isAgent ? "Terminate" : "Remove", role: .destructive) { deleting = member }
@@ -369,6 +371,9 @@ struct WFMemberEditor: View {
     @State private var models: [String] = []
     @State private var loadingModels = false
     @State private var modelNote = ""
+    /// "Outside agent (A2A)" is picked, also before its address is typed. Nil: as the member was opened.
+    @State private var outside: Bool?
+    @State private var outsideToken = ""
     @State private var editingSchedule: WFSchedule?
     @State private var editingWebhook: WFWebhook?
     @State private var asking = false
@@ -408,9 +413,11 @@ struct WFMemberEditor: View {
                             manner
                         case .think:
                             model
-                            knowledge
-                            WFUsageSection(member: member)
-                            WFProvidersSection()
+                            if !answersOutside {
+                                knowledge
+                                WFUsageSection(member: member)
+                                WFProvidersSection()
+                            }
                         case .memory:
                             memorySwitch
                             learning
@@ -838,25 +845,43 @@ struct WFMemberEditor: View {
         }
     }
 
+    private var answersOutside: Bool { outside ?? member.isOutside }
+
+    /// What the agent answers with: one of the runners of this device, or an agent on another A2A server (nil, spec section 76).
+    private var powered: Binding<WFRunnerKind?> {
+        Binding(get: { answersOutside ? nil : member.runnerKind }, set: { runner in
+            outside = runner == nil
+            if let runner {
+                member.outsideURL = ""
+                // The phone shows no subscriptions: going back to a model there leaves the runner as it was.
+                if runner != member.runnerKind { member.use(runner, apiDefault: workforce.store.settings.newAgentModel) }
+            } else { member.runner = WFRunnerKind.api.rawValue }
+            models = []
+            modelNote = ""
+        })
+    }
+
     private var model: some View {
         Section {
-            #if os(macOS)
-            Picker("Powered by", selection: Binding(get: { member.runnerKind }, set: { runner in
-                member.use(runner, apiDefault: workforce.store.settings.newAgentModel)
-                models = []
-                modelNote = ""
-            })) {
-                ForEach(WFRunnerKind.allCases) { Text($0 == .api ? $0.title : "\($0.title) (\($0.app) on this Mac)").tag($0) }
+            Picker("Powered by", selection: powered) {
+                #if os(macOS)
+                ForEach(WFRunnerKind.allCases) { Text($0 == .api ? $0.title : "\($0.title) (\($0.app) on this Mac)").tag(Optional($0)) }
+                #else
+                Text(member.runnerKind == .api ? "API key" : member.runnerKind.title).tag(Optional(member.runnerKind))
+                #endif
+                Text("Outside agent (A2A)").tag(WFRunnerKind?.none)
             }
             .accessibilityIdentifier("workforce.member.runner")
-            #else
-            if member.runnerKind != .api {
+            #if os(iOS)
+            if !answersOutside, member.runnerKind != .api {
                 Label("This agent runs on \(member.runnerKind.app) on the Mac.", systemImage: "desktopcomputer")
                     .font(.ll(.footnote))
                     .foregroundStyle(Theme.secondaryText)
             }
             #endif
-            if onSubscription {
+            if answersOutside {
+                WFOutsideFields(url: $member.outsideURL, token: $outsideToken, memberID: member.id)
+            } else if onSubscription {
                 Picker("Model", selection: $member.model.model) {
                     Text("\(member.runnerKind.app)'s default").tag("")
                     if !member.model.model.isEmpty, !provider.builtInModels.contains(member.model.model) {
@@ -870,7 +895,9 @@ struct WFMemberEditor: View {
                 apiModel
             }
         } header: { Text("Model") } footer: {
-            if onSubscription {
+            if answersOutside {
+                Text("An agent made with other software that speaks the A2A protocol 1.0. It gets the text of each message and nothing else: no company profile, memory, skills or files. Messages to it leave this device.")
+            } else if onSubscription {
                 Text(member.runnerKind == .codex
                      ? "Uses your ChatGPT plan through Codex on this Mac, so no API key is needed. Tools and skills that belong to Claude Code, such as its Gmail and Drive connectors, are not available on Codex."
                      : "Uses your Claude plan through Claude Code on this Mac, so no API key is needed.")
@@ -1077,11 +1104,72 @@ struct WFMemberEditor: View {
     private func save() {
         member.name = member.name.trimmingCharacters(in: .whitespacesAndNewlines)
         if member.soul.count > WFMember.soulLimit { member.soul = String(member.soul.prefix(WFMember.soulLimit)) }
+        if answersOutside, let wrong = WFA2A.addressProblem(member.outsideURL) { problem = wrong; return }
         do {
             try workforce.store.save(member, openedMemory: openedMemory)
+            let token = outsideToken.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !member.isOutside { workforce.store.secrets.setSecret("", for: WFSecretKey.a2a(member.id)) }
+            else if !token.isEmpty { workforce.store.secrets.setSecret(token, for: WFSecretKey.a2a(member.id)) }
             dismiss()
         } catch {
             problem = WorkforceEngine.text(of: error)
+        }
+    }
+}
+
+/// The address and the token of an agent on another A2A server, and what its card says (spec section 76).
+struct WFOutsideFields: View {
+    @Environment(Workforce.self) private var workforce
+    @Binding var url: String
+    @Binding var token: String
+    var memberID: String
+    @State private var card: WFA2A.OutsideCard?
+    @State private var note = ""
+    @State private var reading = false
+    /// Counts up when a saved token is taken away, so the row is drawn again.
+    @State private var removed = 0
+
+    private var hasToken: Bool { removed >= 0 && !workforce.store.secrets.secret(WFSecretKey.a2a(memberID)).isEmpty }
+
+    var body: some View {
+        TextField("Address", text: $url, prompt: Text("https://agent.example.com"))
+            .wfPlainInput()
+            .accessibilityIdentifier("workforce.member.a2a.address")
+            .onChange(of: url) { (card, note) = (nil, "") }
+        SecureField("Access token", text: $token, prompt: Text(hasToken ? "Saved. Type a new one to replace it." : "Not set"))
+            .accessibilityIdentifier("workforce.member.a2a.token")
+        if hasToken {
+            Button("Remove the access token", role: .destructive) {
+                workforce.store.secrets.setSecret("", for: WFSecretKey.a2a(memberID))
+                removed += 1
+            }
+        }
+        Button(reading ? "Reading the card…" : "Read Its Card") { read() }
+            .disabled(reading || url.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            .accessibilityIdentifier("workforce.member.a2a.read")
+        if !note.isEmpty { Text(note).font(.ll(.caption)).foregroundStyle(.orange) }
+        if let card {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(card.name.isEmpty ? "No name" : card.name).font(.ll(.callout, .semibold))
+                if !card.description.isEmpty { Text(card.description).font(.ll(.callout)) }
+                ForEach(Array(card.skills.enumerated()), id: \.offset) { _, skill in
+                    Text("• \(skill.name)\(skill.description.isEmpty || skill.description == skill.name ? "" : ": \(skill.description)")").font(.ll(.footnote)).foregroundStyle(Theme.secondaryText)
+                }
+                Text("Messages go to \(card.url)").font(.ll(.caption)).foregroundStyle(Theme.secondaryText).textSelection(.enabled)
+            }
+            .accessibilityIdentifier("workforce.member.a2a.card")
+        }
+    }
+
+    private func read() {
+        let typed = url
+        (reading, note, card) = (true, "", nil)
+        Task {
+            do {
+                let found = try await WFA2A.fetchCard(typed, http: workforce.engine.outsideHTTP)
+                if url == typed { card = found }
+            } catch { if url == typed { note = WorkforceEngine.text(of: error) } }
+            reading = false
         }
     }
 }

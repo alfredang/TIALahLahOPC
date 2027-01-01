@@ -92,6 +92,8 @@ final class WFRunContext {
     var projectId: String?
     /// A scan for the Company Ontology that the CEO authorised (spec section 74). The run then has only tools that read.
     var scan: WFScanSession?
+    /// The conversation its A2A messages belong to (spec section 76): the id of the top-level run, or the contextId of a caller from outside.
+    var talk = ""
 }
 
 /// Who works on a task, and how (spec section 18).
@@ -120,6 +122,8 @@ struct WFWork {
 @MainActor
 final class WorkforceEngine {
     static let maxModelCalls = 12
+    /// The error of a run that somebody stopped.
+    nonisolated static let stopped = "Stopped."
     static let maxDepth = 3
     static let maxRunsPerTask = 20
     static let detailLimit = 4_000
@@ -127,6 +131,8 @@ final class WorkforceEngine {
 
     let store: WorkforceStore
     let http: WFHTTP
+    /// What an agent on another A2A server is reached with (spec section 76): no redirects, and no endless answer.
+    var outsideHTTP: WFHTTP { http is WFURLSessionHTTP ? WFStrictHTTP() : http }
     weak var planner: WFPlannerBridge?
     /// The runners this device has, by what the member is set to run on.
     var externalRunners: [WFRunnerKind: WFExternalRunner] = [:]
@@ -246,6 +252,22 @@ final class WorkforceEngine {
     }
 
     func stop(_ runID: String) { tasks[runID]?.cancel() }
+    /// Comes back when that run has ended.
+    func finished(_ runID: String) async { await tasks[runID]?.value }
+
+    /// Starts the run of a message from another A2A agent (spec section 76). The run is on record when this returns.
+    func startFromOutside(_ member: WFMember, team: WFTeam, input: String, message: WFRunA2A, id: String) {
+        var run = WFRun()
+        (run.id, run.memberId, run.memberName, run.origin, run.input, run.startedAt) = (id, member.id, member.displayName, WFA2A.origin, input, now())
+        (run.teamId, run.mode, run.a2a) = (team.storedID, WFMode.a2a.rawValue, message)
+        store.record(run)
+        let context = newContext(input: input, origin: WFA2A.origin)
+        (context.teamId, context.mode) = (team.storedID, .a2a)
+        tasks[id] = Task { [weak self] in
+            _ = await self?.run(member, input: input, origin: WFA2A.origin, context: context, runID: id, message: message)
+            self?.tasks[id] = nil
+        }
+    }
     func isActive(_ runID: String) -> Bool { tasks[runID] != nil }
 
     private func newContext(input: String, origin: String) -> WFRunContext {
@@ -706,7 +728,7 @@ final class WorkforceEngine {
     @discardableResult
     func run(_ member: WFMember, input: String, origin: String, depth: Int = 0, parent: WFRun? = nil,
              context: WFRunContext? = nil, runID: String? = nil, project: String? = nil, job: String? = nil,
-             workflow: String? = nil, collected: Bool = false) async -> WFRun {
+             workflow: String? = nil, collected: Bool = false, message: WFRunA2A? = nil) async -> WFRun {
         let context = context ?? newContext(input: input, origin: origin)
         if let project = store.doc.project(project) { context.projectId = project.id }
         // The daily tidy of a memory is like a look back, with no tools at all (spec section 67).
@@ -734,6 +756,8 @@ final class WorkforceEngine {
         /// The agent says where it is only when there is more than one step to be at.
         let reports = (run.flow?.count ?? 0) > 1
         run.itemId = depth == 0 ? context.itemId : nil
+        run.a2a = message
+        if depth == 0 { context.talk = message?.context ?? run.id }
         store.record(run)
 
         func note(_ kind: WFRunStep.Kind, _ title: String, _ detail: String) {
@@ -776,7 +800,7 @@ final class WorkforceEngine {
             return (reached, door.token)
         }
 
-        do {
+        work: do {
             guard store.settings.consented else {
                 throw WFRunError.message("Agents are waiting for your agreement to send data to a model provider. Open \(WFPlace.agents) ▸ AI data notice.")
             }
@@ -785,6 +809,20 @@ final class WorkforceEngine {
             // Only the app starts a scan, on the CEO's press: a task, a job or a command that names the origin gets nothing.
             guard scan != nil || origin != WFOntologyScan.origin else { throw WFRunError.message(WFOntologyScan.notFromHere) }
             let doc = store.doc
+            // What was said before in this A2A conversation, without the message that started this run.
+            let earlier = message.map { said in WFA2A.conversation(store.runs, context: said.context, from: said.from, to: member.id).filter { $0.id != run.id } } ?? []
+            if member.isOutside {
+                // An agent on another A2A server: the text of the message goes out, and nothing else.
+                if origin == WFOnboarding.origin { throw WFRunError.message(WFA2A.notOnboarded(member.displayName)) }
+                if quiet { throw WFRunError.message(WFA2A.cannot(member.displayName)) }
+                var remote = earlier.last?.a2a?.remote
+                if earlier.last?.a2a?.task != message?.task { remote?.task = "" }
+                let answer = try await WFA2A.ask(member.displayName, url: member.outsideURL, token: store.secrets.secret(WFSecretKey.a2a(member.id)), text: input, remote: remote, http: outsideHTTP)
+                if let remote = answer.remote { run.a2a?.remote = remote }
+                run.output = answer.text
+                run.status = .succeeded
+                break work
+            }
             let runner = member.runnerKind
             var external = externalRunners[runner].flatMap { $0.canRun(member) ? $0 : nil }
             // A runner that brings tools of its own cannot do a scan: the run goes to the model API, or not at all.
@@ -795,6 +833,7 @@ final class WorkforceEngine {
             let installs = depth == 0 && context.fromOwner && !reviewing && skillFinder != nil && skillAsk != nil
             var system = systemPrompt(for: member, doc: doc, request: depth > 0 ? context.request : "", work: work, install: installs)
             if reports, let flow = run.flow { system += "\n\n" + WFWorkflow.prompt(flow) }
+            if let message { system += "\n\n" + WFA2A.prompt(earlier, name: message.from.map { doc.member($0)?.displayName ?? "the sender" }) }
             let attached = context.files?.attached ?? []
             // A deck, a picture, a video, and opening a file (spec section 58): file_open only for the agent the CEO wrote to.
             let more = WFOutputs.tools(attached, makes: context.files?.makes ?? [], open: depth == 0 && context.fromOwner && context.files?.opens == true)
@@ -1006,18 +1045,19 @@ final class WorkforceEngine {
             run.status = .succeeded
         } catch is CancellationError {
             run.status = .failed
-            run.error = "Stopped."
+            run.error = WorkforceEngine.stopped
         } catch let error as URLError where error.code == .cancelled {
             run.status = .failed
-            run.error = "Stopped."
+            run.error = WorkforceEngine.stopped
         } catch {
             run.status = .failed
             run.error = WorkforceEngine.text(of: error)
         }
         run.endedAt = now()
-        if !quiet { keepInMemory(&run, member: member, fromOwner: depth == 0 && context.fromOwner) }
+        let learns = !quiet && !member.isOutside
+        if learns { keepInMemory(&run, member: member, fromOwner: depth == 0 && context.fromOwner) }
         store.record(run)
-        if !quiet { queueReview(of: run, member: member, depth: depth, context: context) }
+        if learns { queueReview(of: run, member: member, depth: depth, context: context) }
         // A scan sends nothing anywhere: no webhook, and no word to a channel.
         if parent == nil, scan == nil {
             for line in await deliverWebhooks(for: run, member: member) {
@@ -1090,7 +1130,7 @@ final class WorkforceEngine {
                     case .problem(let text): run.output = text
                     case .no(let name): run.output = WFSkillShop.chatSaidNo(name)
                     case .late(let name): run.output = WFSkillShop.chatNoAnswer(name)
-                    case .stopped: run.error = "Stopped."
+                    case .stopped: run.error = WorkforceEngine.stopped
                     }
                 } else { run.output = WFSkillShop.sourceHelp }
             } else { run.error = "That agent no longer exists." }
@@ -1278,10 +1318,14 @@ final class WorkforceEngine {
             }
             context.runCount += 1
             handoff("Asked \(target.displayName)", body)
+            // A message of an A2A team is an A2A message: it has a task, and a conversation to go on with (spec section 76).
+            let childID = UUID().uuidString.lowercased()
+            let message = isDelegate ? nil : WFA2A.next(after: WFA2A.conversation(store.runs, context: context.talk, from: member.id, to: target.id), context: context.talk, from: member.id, id: childID)
             let child = await self.run(target, input: body, origin: isDelegate ? "delegate" : "message",
-                                       depth: depth + 1, parent: run, context: context)
+                                       depth: depth + 1, parent: run, context: context, runID: childID, message: message)
             if child.status == .failed { return fail("\(target.displayName) could not finish: \(child.error)") }
-            return ok(child.output.isEmpty ? "\(target.displayName) finished without a reply." : child.output)
+            let asked = isDelegate ? nil : WFA2A.question(child.output).map { WFA2A.askedBack(target.displayName, $0) }
+            return ok((target.isOutside ? WFA2A.outsideAnswer + "\n\n" : "") + (asked ?? (child.output.isEmpty ? "\(target.displayName) finished without a reply." : child.output)))
 
         case WFFiles.listTool.name, WFFiles.readTool.name, WFFiles.writeTool.name:
             guard let files = context.files, WFFiles.tools(files.attached).contains(where: { $0.name == call.name }) else { return fail("Nothing is attached to this chat.") }

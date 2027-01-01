@@ -130,7 +130,7 @@ extension WorkforceDoc {
 
     private func lead(_ chosen: String?, among ids: [String]) -> String? {
         let agents = members.filter { ids.contains($0.id) && $0.isAgent && $0.enabled }
-        return agents.first { $0.id == chosen }?.id ?? highest(agents)?.id
+        return agents.first { $0.id == chosen }?.id ?? highest(WorkforceDoc.ableToLead(agents))?.id
     }
 
     /// The team with this id. None, or one that is gone, is the whole company.
