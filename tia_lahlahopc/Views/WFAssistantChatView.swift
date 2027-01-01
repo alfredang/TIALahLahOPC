@@ -204,6 +204,8 @@ struct WFAssistantChatView: View {
             }
             HStack(spacing: 6) {
                 AttachMenu(sample: WFSampleFolder.of(workforce.store.doc.sample)?.folder, chooseSample: { SampleFolders.attach(workforce.store.doc.sample, to: files) }) { files.choose(folder: $0) }
+                // A template from the Prompt Library: its blanks are filled in, and the finished prompt is put in the box (spec section 75).
+                WFPromptChatButton(chatWith: who.choice) { text = $0; focused = true }.disabled(runID != nil)
                 modelMenu
                 Spacer(minLength: 0)
                 WFVoiceButton { focused = true }

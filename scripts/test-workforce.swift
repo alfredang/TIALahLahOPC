@@ -1,7 +1,7 @@
 // Tests for the Workforce engine (docs/WORKFORCE-SPEC.md, section 10): schedules, the org chart,
 // the team file, iCloud merge, the model wire formats, the MCP client and the agent run loop,
 // against a scripted network. Nothing here calls a real provider.
-// Run: xcrun swiftc -D DEBUG -parse-as-library PlannerApp/Workforce/Workforce{JSON,Models,Schedule,Providers,MCP,Store,Engine,Roster,Live,Flow,Samples,Teams,Goals,Assistant,Files,Readable,Outputs,Slides,SkillShop,MemoryFile,Sound,Accounts,OwnAccounts,MemoryRules,MemoryTidy,Defaults,SampleFolder,SampleFiles}.swift scripts/test-workforce.swift -o /tmp/lahlah-workforce-tests && /tmp/lahlah-workforce-tests   (prints "OK: N checks passed")
+// Run: xcrun swiftc -D DEBUG -parse-as-library PlannerApp/Workforce/Workforce{JSON,Models,Schedule,Providers,MCP,Store,Engine,Roster,Live,Flow,Samples,Teams,Goals,Assistant,Files,Readable,Outputs,Slides,SkillShop,MemoryFile,Sound,Accounts,OwnAccounts,MemoryRules,MemoryTidy,Defaults,SampleFolder,SampleFiles,Prompts}.swift scripts/test-workforce.swift -o /tmp/lahlah-workforce-tests && /tmp/lahlah-workforce-tests   (prints "OK: N checks passed")
 import Foundation
 
 /// A network that answers from a script and remembers what it was sent.
@@ -1585,6 +1585,7 @@ struct WorkforceTests {
         await agentsFile()
         defaultsAndBadges()
         diary()
+        promptLibrary()
         print(failures == 0 ? "OK: \(checks) checks passed" : "\(failures) of \(checks) checks FAILED")
         exit(failures == 0 ? 0 : 1)
     }
@@ -4595,5 +4596,121 @@ struct WorkforceTests {
         ], "59: skill_read answers with the instructions and the names, then one file")
         var bare = WFSkill(); bare.name = "Plain"; bare.instructions = "Do it."
         check(WFSkillShop.read(bare, file: "") == .success("Do it.") && WFSkillShop.read(bare, file: "a.md") == .failure(WFShopProblem("Plain has no files: its instructions are all of it.")), "59: a skill without files")
+    }
+
+    // MARK: The Prompt Library (spec section 75)
+
+    @MainActor
+    static func promptLibrary() {
+        // Blanks: the name, the spaces, the ready answer, what is not a blank.
+        func names(_ text: String) -> [String] { WFPrompts.blanks(text).map(\.name) }
+        equal(names("Write about {{topic}} for {{ audience }}."), ["topic", "audience"], "75: blanks in the order they first appear, spaces inside the braces left out")
+        equal(names("{{Topic}} and {{topic}} and {{ TOPIC }}"), ["Topic"], "75: one name in other capitals is one blank, with its first spelling")
+        equal(names("{{days ahead}} {{my_goal}} {{week-2}} {{课程}} {{Q4 2027}}"), ["days ahead", "my_goal", "week-2", "课程", "Q4 2027"], "75: letters, digits, spaces, _ and - make a name")
+        equal(names("{{days   ahead}}"), ["days ahead"], "75: several spaces in a name are one")
+        equal(names("{{}} {{ }} {{a.b}} {{a/b}} {{|x}} {{topic} {topic}} {{top\nic}} {{open"), [], "75: empty, other signs, a line break or no end: plain text")
+        equal(names("{{" + String(repeating: "n", count: 41) + "}} {{" + String(repeating: "n", count: 40) + "}}"), [String(repeating: "n", count: 40)], "75: a name has up to 40 characters")
+        equal(names("{{{topic}}} {{ {{tone}}"), ["topic", "tone"], "75: a brace too many stays as text around the blank")
+        let withDefaults = WFPrompts.blanks("{{hours|24}} {{tone| warm and clear }} {{topic}} {{topic|AI}} {{a|b|c}} {{empty|}}")
+        equal(withDefaults.map(\.fallback), ["24", "warm and clear", "AI", "b|c", ""], "75: the ready answer is what follows the first |, and the first one written counts")
+        equal(names("Today is {{today}}, {{Weekday}}. {{company}} {{CEO}} {{agent}} {{topic}}"), ["topic"], "75: the app's own names are not asked")
+        equal(WFPrompts.allBlanks("{{today}} {{topic}}").map(\.key), ["today", "topic"], "75: but they are blanks")
+
+        // Filling.
+        var doc = WorkforceDoc.companyTeam()
+        doc.companyName = "Sunrise Bakes"
+        let atlas = doc.coordinator!
+        let new = at("2026-12-31T16:30:00Z")
+        let own = WFPrompts.builtinValues(doc: doc, to: atlas.id, now: new, calendar: singapore)
+        equal(own, ["today": "1 January 2027", "weekday": "Friday", "company": "Sunrise Bakes", "ceo": "the CEO", "agent": atlas.name], "75: what the app fills in")
+        equal(WFPrompts.builtinValues(doc: doc, to: "team:", now: new, calendar: singapore)["agent"], "the Everyone team", "75: a team as {{agent}}")
+        equal(WFPrompts.builtinValues(doc: WorkforceDoc(), to: "gone", now: new, calendar: singapore).filter { $0.key != "today" && $0.key != "weekday" },
+              ["company": "the company", "ceo": "the CEO", "agent": "the agent"], "75: without a company, a CEO's name or a receiver")
+        let text = "Today is {{today}}. Write {{words|100}} words about {{topic}} for {{audience|managers}}. {{Topic}} again. Sign as {{agent}}."
+        equal(WFPrompts.fill(text, values: ["topic": " oat milk ", "words": ""], builtins: own),
+              WFPrompts.Filled(text: "Today is 1 January 2027. Write 100 words about oat milk for managers. oat milk again. Sign as \(atlas.name).", missing: []), "75: answers, ready answers and the app's own")
+        let unfilled = WFPrompts.fill("About {{topic}} for {{audience}} and {{topic}}, {{tone|kind}}.", values: ["audience": "  "], builtins: own)
+        equal(unfilled, WFPrompts.Filled(text: "About {{topic}} for {{audience}} and {{topic}}, kind.", missing: ["topic", "audience"]), "75: a blank without an answer stays and is named once")
+        check(!unfilled.isReady && WFPrompts.missingLine(unfilled.missing) == "Fill in: topic, audience.", "75: what the form says, and nothing is sent")
+        equal(WFPrompts.fill("{{today|never}} {{a}}", values: ["a": "{{b}} {{today}}", "today": "x"], builtins: own).text, "1 January 2027 {{b}} {{today}}", "75: an answer is put in as it is, and an own name takes no answer")
+        equal(WFPrompts.fill("Cost: {{}} and {{a.b}} {{x}}", values: ["x": "1"], builtins: own), WFPrompts.Filled(text: "Cost: {{}} and {{a.b}} 1", missing: []), "75: what is not a blank is sent as written")
+        check(!WFPrompts.fill("  ", values: [:], builtins: own).isReady, "75: an empty prompt is not sent")
+        equal(WFPrompts.blanksLine("{{topic}} {{today}} {{tone|kind}}"), "Blanks you fill in: topic, tone. Filled in by the app: today.", "75: the editor's line")
+        equal(WFPrompts.blanksLine("Plain words."), "No blanks yet.", "75: the editor's line without blanks")
+
+        // The team file.
+        var prompt = WFPrompt()
+        (prompt.id, prompt.title, prompt.text) = ("p1", "  Social   post ", "  Write about {{topic}}.\n")
+        equal(doc.save(prompt: prompt, now: new), nil, "75: a template is saved")
+        equal(doc.prompts[0].json, ["id": "p1", "title": "Social post", "text": "Write about {{topic}}.", "updatedAt": "2026-12-31T16:30:00Z"], "75: empty fields are left out of the file")
+        (prompt.about, prompt.group, prompt.to) = ("For LinkedIn", "Content", "team:dept:marketing")
+        _ = doc.save(prompt: prompt, now: new)
+        equal(doc.prompts.count, 1, "75: saved again, it is the same template")
+        let read = try? WorkforceDoc(json: {
+            var json = doc.json.objectValue!
+            json["prompts"] = .array([doc.prompts[0].json.objectValue.map { var one = $0; one["pinned"] = true; return .object(one) }!, ["title": "No id", "text": "x"], doc.prompts[0].json, ["id": "p2", "title": "T", "text": "x"]])
+            return .object(json)
+        }())
+        equal(read?.prompts.map(\.id), ["p1", "p2"], "75: one without an id, and a second with the same id, are left out")
+        check(read?.prompts[0].json["pinned"].boolValue == true && read?.prompts[0].json["to"].stringValue == "team:dept:marketing" && read?.prompts[0].json["group"].stringValue == "Content", "75: unknown fields are kept")
+        check(read?.promptStarters == false && read?.json["promptStarters"] == JSONValue.null, "75: promptStarters is left out until the starters were added")
+        equal(doc.save(prompt: WFPrompt(), now: new), .noTitle, "75: no title")
+        prompt = WFPrompt(); prompt.title = "T"; prompt.text = " \n "
+        equal(doc.save(prompt: prompt, now: new), .noText, "75: no text")
+        equal([WFPromptProblem.noTitle, .noText, .full].map(\.line), ["Give the template a title.", "Write the prompt.", "The library is full. It holds 300 templates."], "75: what the editor says")
+        let copy = doc.duplicatePrompt("p1", now: new)
+        check(copy?.title == "Social post copy" && copy?.id != "p1" && doc.prompts.map(\.title) == ["Social post", "Social post copy"] && copy?.text == doc.prompts[0].text, "75: a copy stands after it")
+
+        // The starter templates: once, and a deleted one stays away until they are added again.
+        equal(WFPrompts.starters.count, 15, "75: fifteen starter templates")
+        equal(Set(WFPrompts.starters.map(\.id)).count, 15, "75: each has its own id")
+        check(WFPrompts.starters.allSatisfy { $0.id.hasPrefix("starter-") && !$0.blanks.isEmpty && !$0.about.isEmpty && !$0.group.isEmpty && $0.tidied().map(\.text) == .success($0.text) && $0.title.count <= 80 && $0.about.count <= 200 }, "75: each starter has a group, a line and at least one blank")
+        equal(WFPrompts.grouped(WFPrompts.starters).map { "\($0.group) \($0.prompts.count)" }, ["Company 1", "Content 3", "Courses 1", "Daily 3", "Growth 2", "Reports 1", "Research 2", "Sales 2"], "75: the starters in their groups")
+        equal(WFPrompts.starters.first { $0.id == "starter-daily-alerts" }?.blanks.map { "\($0.name)=\($0.fallback)" }, ["hours=24", "days ahead=2"], "75: the blanks of Daily Alerts")
+        var fresh = WorkforceDoc.companyTeam()
+        equal(fresh.addPromptStarters(now: new), 15, "75: a library that never had them gets all")
+        check(fresh.promptStarters && fresh.json["promptStarters"].boolValue == true, "75: and the file says so")
+        fresh.prompts.removeAll { $0.id == "starter-social-post" || $0.id == "starter-weekly-report" }
+        equal(fresh.addPromptStarters(now: new), 0, "75: a deleted starter does not come back by itself")
+        equal(fresh.addPromptStarters(again: true, now: new), 2, "75: Add the Starter Templates Again puts back the missing ones")
+        equal(fresh.addPromptStarters(again: true, now: new), 0, "75: and adds nothing twice")
+        equal([WFPrompts.startersLine(2), WFPrompts.startersLine(1), WFPrompts.startersLine(0)], ["Added 2 starter templates.", "Added 1 starter template.", "All the starter templates are in the library."], "75: what the page says then")
+
+        // Groups and the search.
+        func card(_ title: String, _ group: String, _ text: String = "x") -> WFPrompt { var one = WFPrompt(); (one.title, one.group, one.text) = (title, group, text); return one }
+        let some = [card("Zebra", "sales"), card("apple", ""), card("Mango", "Content", "about oat milk"), card("Banana", "Sales"), card("Cherry", "")]
+        equal(WFPrompts.grouped(some).map { "\($0.group): \($0.prompts.map(\.title).joined(separator: ", "))" }, ["Content: Mango", "sales: Banana, Zebra", "No Group: apple, Cherry"], "75: groups by name, the ones without a group last")
+        equal(WFPrompts.grouped(some, search: " MILK oat ").flatMap(\.prompts).map(\.title), ["Mango"], "75: a search finds each word, also in the text")
+        equal(WFPrompts.grouped(some, search: "sales z").flatMap(\.prompts).map(\.title), ["Zebra"], "75: and in the group")
+        check(WFPrompts.grouped(some, search: "nothing").isEmpty, "75: nothing found")
+
+        // Who it goes to.
+        check(WFPrompts.receiver(atlas.id, in: doc) == .agent(atlas) && WFPrompts.receiver("team:", in: doc).map { if case .team(let team) = $0 { team.isEveryone } else { false } } == true, "75: an agent's id, or team:<team id>")
+        check(WFPrompts.receiver("", in: doc) == nil && WFPrompts.receiver("gone", in: doc) == nil && WFPrompts.receiver("team:gone", in: doc) == nil && WFPrompts.receiver(doc.ceo!.id, in: doc) == nil, "75: nobody, someone who is gone, or a person")
+
+        // Scheduled jobs as templates.
+        let job = WFPrompts.fromJob(id: "morning-brief", name: "Morning Brief", instructions: "  Read the inbox.\nList what is urgent. ", memberId: atlas.id, now: new)
+        check(job?.id == "job-morning-brief" && job?.title == "Morning Brief" && job?.group == "Scheduled Jobs" && job?.text == "Read the inbox.\nList what is urgent." && job?.to == atlas.id && job?.about == "From the scheduled job Morning Brief.", "75: a job's instructions as a template")
+        check(WFPrompts.fromJob(id: "a", name: "A", instructions: " ", memberId: atlas.id) == nil && WFPrompts.fromJob(id: "a", name: "A", instructions: "x", memberId: nil) == nil, "75: a job without instructions or without an agent gives none")
+        var changed = job!; changed.text = "Mine now."
+        _ = doc.save(prompt: changed, now: new)
+        let brought = doc.bringIn(jobPrompts: [job!, WFPrompts.fromJob(id: "b", name: "B", instructions: "y", memberId: atlas.id, now: new)!])
+        check(brought == (1, 1) && doc.prompts.first { $0.id == "job-morning-brief" }?.text == "Mine now.", "75: one that is in the library already is left as it is")
+        equal([WFPrompts.broughtLine(added: 2, already: 1, cut: 1), WFPrompts.broughtLine(added: 0, already: 3, cut: 0), WFPrompts.broughtLine(added: 0, already: 0, cut: 0)],
+              ["Added 2 templates to the group Scheduled Jobs. 1 was cut to 8,000 characters.", "Nothing new. Every scheduled job with instructions is in the library already.", "No scheduled job has an agent and instructions."], "75: what the page says after bringing in")
+
+        // Two devices: the library follows the newer copy, like the CEO notes.
+        var old = WFSyncState(doc: fresh, metaAt: at("2026-12-30T00:00:00Z")), newer = WFSyncState(doc: fresh, metaAt: at("2026-12-31T00:00:00Z"))
+        old.doc.prompts.removeAll()
+        newer.doc.prompts = Array(newer.doc.prompts.prefix(3))
+        equal(WFSyncState.merge(old, newer).doc.prompts.count, 3, "75: the newer copy's library")
+        equal(WFSyncState.merge(newer, old).doc.prompts.count, 3, "75: whichever device merges")
+
+        // A sample company's own templates.
+        let sample = try? JSONDecoder().decode(WFSample.self, from: Data(#"{"id":"s","title":"S","summary":"","company":{"name":"S","mission":"","vision":"","about":""},"coordinator":"Mia","members":[{"name":"You","role":"CEO","kind":"human"},{"name":"Mia","role":"Chief of Staff","kind":"agent","reportsTo":"You"},{"name":"Sasha","role":"Lead","kind":"agent","reportsTo":"Mia","department":"Marketing"}],"skills":[],"connectors":[],"cards":[],"planner":{"lists":[],"items":[]},"prompts":[{"title":"Post","text":"About {{drink}}","group":"Marketing","to":"Sasha"},{"title":"Plan","text":"Plan {{what}}","to":"Marketing"},{"title":"Other","text":"x","to":"Nobody"}]}"#.utf8))
+        let loaded = sample.map { WorkforceDoc.sampleCompany($0, now: new) }
+        check(loaded?.prompts.map(\.title) == ["Post", "Plan", "Other"] && loaded?.prompts[0].to == loaded?.members.first { $0.name == "Sasha" }?.id && loaded?.prompts[1].to == "team:dept:marketing" && loaded?.prompts[2].to == "" && loaded?.promptStarters == true,
+              "75: a sample's templates, with a member's or a department's name as the receiver, and no starters by themselves")
+        check(WFSample.all.allSatisfy { sample in WorkforceDoc.sampleCompany(sample).prompts.count == (sample.prompts ?? []).count }, "75: the samples that are built in load their templates")
     }
 }

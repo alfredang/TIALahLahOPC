@@ -1362,6 +1362,9 @@ struct WorkforceDoc: Hashable, Sendable {
     var projects: [WFProject] = []
     /// The CEO's sticky notes (spec section 25).
     var ceoNotes: [WFCEONote] = []
+    /// The Prompt Library: the CEO's prompt templates, and whether it has had the starter templates (spec section 75).
+    var prompts: [WFPrompt] = []
+    var promptStarters = false
     /// The loops of the goals, one a goal (spec section 36). Left out when empty.
     var goalLoops: [WFGoalLoop] = []
     /// The Company Ontology: the company in pages (spec section 26).
@@ -1411,6 +1414,9 @@ struct WorkforceDoc: Hashable, Sendable {
         projects = reader.array("projects").compactMap(WFProject.init(json:)).filter { projectIDs.insert($0.id).inserted }
         var noteIDs = Set<String>()
         ceoNotes = Array(reader.array("ceoNotes").compactMap(WFCEONote.init(json:)).filter { noteIDs.insert($0.id).inserted }.prefix(WFCEONote.limit))
+        var promptIDs = Set<String>()
+        prompts = Array(reader.array("prompts").compactMap(WFPrompt.init(json:)).filter { promptIDs.insert($0.id).inserted }.prefix(WFPrompt.limit))
+        promptStarters = reader.bool("promptStarters", false)
         var loopGoals = Set<String>()
         goalLoops = reader.array("goalLoops").compactMap(WFGoalLoop.init(json:)).filter { loopGoals.insert($0.goal).inserted }
         var pageTitles = Set<String>()
@@ -1465,6 +1471,8 @@ struct WorkforceDoc: Hashable, Sendable {
         if !teams.isEmpty { object["teams"] = .array(teams.map(\.json)) }
         if !projects.isEmpty { object["projects"] = .array(projects.map(\.json)) }
         if !ceoNotes.isEmpty { object["ceoNotes"] = .array(ceoNotes.map(\.json)) }
+        if !prompts.isEmpty { object["prompts"] = .array(prompts.map(\.json)) }
+        if promptStarters { object["promptStarters"] = .bool(true) }
         if !goalLoops.isEmpty { object["goalLoops"] = .array(goalLoops.map(\.json)) }
         if !ontology.isEmpty { object["ontology"] = .array(ontology.map(\.json)) }
         if !teamMemory.isEmpty { object["teamMemory"] = .object(teamMemory.mapValues { .array($0.map(\.json)) }) }
@@ -1889,6 +1897,16 @@ struct WorkforceDoc: Hashable, Sendable {
             }
             return loop
         }
+        // The sample's own prompt templates (spec section 75). A sample that has them gets no starter templates by itself.
+        for info in sample.prompts ?? [] {
+            var prompt = WFPrompt()
+            (prompt.title, prompt.text, prompt.about, prompt.group) = (info.title, info.text, info.about ?? "", info.group ?? "")
+            if let name = info.to {
+                let team = doc.allTeams.first { $0.name.lowercased() == name.lowercased() && !$0.isEveryone }
+                prompt.to = id(name) ?? team.map { WFPrompts.teamPrefix + $0.id } ?? ""
+            }
+            if doc.save(prompt: prompt, now: now) == nil { doc.promptStarters = true }
+        }
         return doc
     }
 
@@ -2007,6 +2025,8 @@ struct WFSample: Decodable, Identifiable, Sendable {
         var hoursAgo, minutes: Double
         var steps: [Step]?
     }
+    /// A template of the sample's Prompt Library (spec section 75). `to` is a member's or a department's name.
+    struct Prompt: Decodable, Sendable { var title, text: String; var about, group, to: String? }
 
     var id, title, summary: String
     /// The name of the folder of files this sample brings (spec section 71): `WFSampleFolder` has them.
@@ -2032,6 +2052,7 @@ struct WFSample: Decodable, Identifiable, Sendable {
     var departments: [Department]?
     var ceoNotes: [StickyNote]?
     var runs: [Run]?
+    var prompts: [Prompt]?
 
     /// The first is the one a new user is offered first.
     static let all: [WFSample] = {

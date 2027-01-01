@@ -8,7 +8,7 @@ import UniformTypeIdentifiers
 /// separately via `SidebarSelection.userList`.
 enum SidebarItem: String, CaseIterable, Identifiable, Hashable {
     // Smart lists
-    case all, today, scheduled, pinned, todos, appointments, pages, goals, ideas
+    case all, today, scheduled, pinned, todos, appointments, pages, goals, ideas, prompts
     // Browse
     case calendar, jobs, scheduledJobs, aiProviders, company, ontology, memory, projects, human, agent, teams, work, orgChart, connectors, skills, channels, updates, logs, archive
     // Support
@@ -28,6 +28,7 @@ enum SidebarItem: String, CaseIterable, Identifiable, Hashable {
         case .goals:        return "CEO Goals"
         case .ideas:        return "CEO Notes"
         case .calendar:     return "CEO Calendar"
+        case .prompts:      return "Prompt Library"
         case .jobs:         return "Agentic Workflows"
         case .scheduledJobs: return "Scheduled Jobs"
         case .aiProviders:  return "AI Providers"
@@ -64,6 +65,7 @@ enum SidebarItem: String, CaseIterable, Identifiable, Hashable {
         case .goals:        return "target"
         case .ideas:        return "sticky-note"
         case .calendar:     return "calendar-days"
+        case .prompts:      return "library"
         case .jobs:         return "calendar-clock"
         case .scheduledJobs: return "clock"
         case .aiProviders:  return "cpu"
@@ -567,6 +569,8 @@ struct MacRootView: View {
                 // The CEO's own diary (spec section 72): what to follow today and after, and the calendar.
                 categoryRow(.appointments, count: followTodayCount)
                 categoryRow(.calendar, count: upcomingAppointmentCount)
+                // The CEO's prompt templates (spec section 75), after the calendar and before the notes.
+                categoryRow(.prompts)
                 categoryRow(.ideas, count: Workforce.shared.store.doc.ceoNotes.count)
             }
             // Who does it: the org chart → teams → people → agents.
@@ -1136,6 +1140,8 @@ struct MacRootView: View {
                                onOpenAgent: { selection = .digitalStaff($0) })
             }
             .environment(Workforce.shared)
+        case .category(.prompts):
+            WFPromptsView().environment(Workforce.shared)
         case .category(.projects):
             WFProjectsView(onOpenFolder: { selection = .userList($0) }).environment(Workforce.shared)
         case .category(.connectors):

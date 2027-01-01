@@ -148,6 +148,8 @@ struct WFSyncState: Equatable {
             out.doc.teams = remote.doc.teams
             out.doc.projects = remote.doc.projects
             out.doc.ceoNotes = remote.doc.ceoNotes
+            out.doc.prompts = remote.doc.prompts
+            out.doc.promptStarters = remote.doc.promptStarters
             out.doc.goalLoops = remote.doc.goalLoops
             out.doc.ontology = remote.doc.ontology
             out.doc.teamMemory = remote.doc.teamMemory
