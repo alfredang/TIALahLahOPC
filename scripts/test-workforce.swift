@@ -3906,6 +3906,7 @@ struct WorkforceTests {
               && run.steps.contains { $0.title == "Waits for your yes: replace kopi-kaki/old.png" }, "58: the steps say what was made and opened")
 
         // A no leaves the file as it was.
+        await engine.lastReview?.value // the look back at the first task asks the model too, a moment after it
         (files.answer, files.made, http.requests) = (.no, [], [])
         http.handler = { _, index in index == 0 ? says(["role": "assistant", "content": "", "tool_calls": [call("1", "video_write", ["path": "old.mp4", "scenes": [["html": "x", "seconds": 2]]])]]) : says(["role": "assistant", "content": "Not made."]) }
         run = await finished(engine.start(lead, input: "Again", origin: WFAssistant.origin, files: files))
@@ -5369,8 +5370,8 @@ extension WorkforceTests {
         for _ in 0..<count {
             engine.trainDue()
             engine.trainDue()
-            for _ in 0..<400 where store.runs.isEmpty || store.runs.contains(where: { $0.status == .running }) { await Task.yield(); try? await Task.sleep(nanoseconds: 2_000_000) }
-            for _ in 0..<20 { await Task.yield() }
+            // Until the whole re-training is over: the run is added a moment after the start, and the agent is marked a moment after its run.
+            for _ in 0..<2000 where !engine.retraining.isEmpty { try? await Task.sleep(nanoseconds: 2_000_000) }
         }
         let trained = store.doc.members.filter { Training.takesPart($0) && $0.enabled }
         check(count > 0 && store.runs.count == count && trained.allSatisfy { $0.trainedAt == clockNow && $0.trainingNote == "I will name the new supplier." && $0.onboardedAt == clockNow }, "79: each agent once, one after the other, and the newcomers count as onboarded: \(store.runs.count) of \(count)")
