@@ -33,7 +33,7 @@ final class AgentAlertsTests: XCTestCase {
         shoot("alerts-1-banner")
 
         XCUIDevice.shared.press(.home)
-        let icon = springboard.icons["LahLah OPC"]
+        let icon = springboard.icons["LahLah OPC"].firstMatch   // an iPad shows the icon twice: on the page and in the Dock
         XCTAssertTrue(icon.waitForExistence(timeout: 10), "the app's icon")
         sleep(2)
         shoot("alerts-2-badge")

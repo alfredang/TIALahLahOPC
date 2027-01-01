@@ -952,7 +952,7 @@ program's own sign-in (`codex login --device-auth`, `claude auth login`) and `WF
 parsing is `WFSignIn` in `WorkforceProviders.swift`. New provider `.minimax`. **Not tried with a real account sign-in.**
 Removing a company (the rest of section 64) is LahLah OPC only: this app has one company.
 
-## 4.40: Prompt Library, the ontology scan, CEO Appointments, Credentials, alerts on the phone (1 Jan 2027, build 123)
+## 4.40: Prompt Library, the ontology scan, CEO Appointments, Credentials, alerts on the phone (1 Jan 2027, build 124)
 
 Built on 4.39 the same day; the notes of each part are the bullets at the end of the 4.39 section below.
 
