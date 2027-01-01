@@ -1718,10 +1718,16 @@ assistants first in the menu, **Codex** and **Claude Code**, then a line, then t
 assistant keeps that app's own chat (its model menu, access and terminal view), and a company agent gets the chat below.
 
 - **Opening.** A button with the sparkle icon, at the right of the top bar and named "AI assistant", opens and closes a
-  panel at the right of the window; so does Ctrl+J (⌘J on a Mac). The panel is 380 points wide, the pages take the rest,
-  and at a window narrower than 1 000 points it lies over the pages. Open or closed is remembered on the device. On
-  Windows the button stands left of the window's three buttons.
-  While the panel is closed, a strip stays at the right edge of the window, with the sparkle icon and "AI assistant"
+  panel at the right of the window; so does Ctrl+J (⌘J on a Mac). The panel is 380 points wide to begin with, the pages take
+  the rest, and at a window narrower than 1 000 points it lies over the pages. Open or closed is remembered on the
+  device. On Windows the button stands left of the window's three buttons.
+- **Width.** The panel's left edge is dragged to make it wider or narrower; a small grip marks the edge, and under the
+  pointer and while dragging a bar runs along it. The narrowest is 280. Beside the pages the widest is 55% of the room
+  right of the sidebar, and the pages keep at least 400; over the pages, 44 points of the window stay in sight. The width is
+  remembered on the device, and a window too small for it shows the panel narrower without forgetting it. In LahLah OPC the
+  arrow keys move the edge too. The native Mac app begins at 400 and has its own point at which the panel lies over the
+  pages; there the 55% alone is the limit beside them.
+- **The strip.** While the panel is closed, a strip stays at the right edge of the window, with the sparkle icon and "AI assistant"
   written down it; a press on the strip opens the panel too. Both ways are there in every desktop app. At a window
   narrower than 1 000 points the strip is left out, and the button in the top bar remains.
 - **Who answers.** At the top of the panel, a menu of the active agents, the coordinator (section 5) first and chosen to
@@ -1750,6 +1756,8 @@ assistant keeps that app's own chat (its model menu, access and terminal view), 
   `And the price?`, the mark, `Owner: Plan a new drink`, an empty line, `You: A pandan latte.`
 - 60 turns are kept as the newest 50; the input carries at most 24 of them.
 - A click on a starter puts its text in the box and sends nothing.
+- In LahLah OPC, with a window 1440 wide, a panel dragged to 600 is 600, to 900 is 675 and to 100 is 280; to 900 at 1000 wide it is 388,
+  and at 760 wide, over the pages, 716. A saved width that is not a number of at least 280 counts as 380.
 - With the notice not accepted, sending starts no run.
 
 ## 39. CEO Update is about opportunities, risks and important schedules
