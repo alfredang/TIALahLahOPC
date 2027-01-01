@@ -1001,6 +1001,19 @@ Spec sections 65, 66 and 67.
   `-debugAppointmentsTab upcoming` for the other tab; `-debugSidebar calendar`. On the phone the page Company ▸ Calendar
   is named **CEO Calendar** (bar and title), before CEO Notes; it still shows appointments only, and the phone has no
   CEO Appointments page (Today and Upcoming are under Project ▸ Tasks ▸ Appointments there).
+
+- **Section 73: alerts and reminders go to the CEO's iPhone** (owner's rule, 1 Jan 2027; this edition and the phone app only,
+  LahLah OPC has no phone app on its iCloud). `UpdatesSync.publishPhoneAlerts`, once a minute on the Mac with `runsAgentsHere`,
+  no switch: each new CEO Update line in Alerts (`risk`) or Reminders (`schedule`) becomes one small `ReportReply` row
+  (`page` `ceo-alerts`, `source` `ceo-alert` or `ceo-reminder`, `item` the workflow, `text` the sentence, a fixed `id` made of the
+  line's id). The rows are the list of what was sent, so a line is sent once across restarts; a row goes four days after its
+  line. `exportReplies` leaves these rows out of `replies.jsonl`. **No CloudKit schema change**: the record type and its fields
+  are there already. The phone keeps two `CKQuerySubscription`s on `CD_ReportReply` (`CD_source` equal to the kind), and Apple
+  sends the banner and the badge. That needs `CD_source` to be Queryable in Production, which is usual for a field Core Data
+  made; the phone's Settings says "iCloud is not ready on this phone" when iCloud refused. The rules are pure in
+  `PlannerApp/Workforce/WorkforcePhoneAlerts.swift`, tested by `scripts/test-phone-alerts.swift` (42 checks).
+  `phoneAlerts.since` in UserDefaults is when this Mac began: older lines are not sent. **Not tried**: a real iPhone
+  (Apple's delivery, the badge it counts, the 100-character cut) and a signed Mac writing the rows to the live iCloud.
 - Pictures: `-debugSidebar scheduledJobs`, `-debugSidebar aiProviders`, `-debugSidebar archive -debugSidebarEnd YES`.
 - **Not tried**: a tidy with a real model (the tests use a scripted one), and the signed build's first daily tidy.
 - **Section 71, a skill from the chat box.** One line typed in the AI assistant's box that is `npx skills add …` or

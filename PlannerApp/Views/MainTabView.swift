@@ -129,6 +129,11 @@ struct MainTabView: View {
     /// True while the keyboard is up: the bar gives its room to the page.
     @State private var typing = false
     @Environment(\.verticalSizeClass) private var heightClass
+    @Environment(\.scenePhase) private var scenePhase
+    /// The CEO looks at CEO Update: the alerts and reminders from the agents are seen (spec section 73).
+    private var seesUpdate: Bool {
+        navigator.tab == .updates && navigator.more == nil && scenePhase == .active && !AppLock.shared.locked
+    }
     private var short: Bool { heightClass == .compact }
 
     // Settings ▸ Appearance. Changing the accent rebuilds the tab content (`.id`) so every
@@ -241,6 +246,11 @@ struct MainTabView: View {
         // The org chart is wide, so a phone turns on its side for it and back when the page is left.
         .onChange(of: navigator.tab, initial: true) { old, new in
             if new == .chart { turn(landscape: true) } else if old == .chart { turn(landscape: false) }
+        }
+        .onChange(of: seesUpdate, initial: true) { _, sees in AgentAlerts.shared.watch(sees) }
+        .onReceive(NotificationCenter.default.publisher(for: .agentAlertOpened)) { _ in
+            navigator.more = nil
+            navigator.tab = .updates
         }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in typing = true }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in typing = false }

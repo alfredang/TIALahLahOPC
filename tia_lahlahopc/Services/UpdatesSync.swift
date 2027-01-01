@@ -34,6 +34,7 @@ final class UpdatesSync {
         guard let context else { return }
         exportReplies(context)
         publishCEOPage(context)
+        publishPhoneAlerts(context)
         startReportUpload(container: context.container)
     }
 
@@ -63,6 +64,53 @@ final class UpdatesSync {
         page.contentHash = hash
         page.modifiedAt = Date()
         try? context.save()
+    }
+
+    // MARK: Alerts and reminders → the CEO's phone (spec section 73)
+
+    /// When this Mac began to send. What was on the page before that is not sent.
+    private static let alertsSinceKey = "phoneAlerts.since"
+
+    /// One small record for each new Alerts or Reminders line. The phone has asked iCloud to show a notification when
+    /// such a record is made, so the banner comes while the phone app is closed. Always on for the Mac that runs the agents.
+    /// The records are the list of what was sent: a line whose record is there is never sent again.
+    private func publishPhoneAlerts(_ context: ModelContext, now: Date = Date()) {
+        let store = Workforce.shared.store
+        guard store.settings.runsAgentsHere else { return }
+        let defaults = UserDefaults.standard
+        let since: Date
+        if let known = defaults.object(forKey: Self.alertsSinceKey) as? Date { since = known } else {
+            since = Self.debugAlertsSince ?? now
+            defaults.set(since, forKey: Self.alertsSinceKey)
+        }
+        let page = WFPhoneAlerts.page
+        guard let rows = try? context.fetch(FetchDescriptor<ReportReply>(predicate: #Predicate { $0.page == page })) else { return }
+        let carriers = rows.filter { WFPhoneAlerts.isAlert(source: $0.source) }
+        let sent = carriers.compactMap { WFPhoneAlerts.note(id: $0.id.uuidString, page: $0.page, source: $0.source, item: $0.item, text: $0.text, at: $0.createdAt) }
+        let lines = WFCEOPage.lines(MacJobs.shared.updates(store.runs), now: now).map { line in
+            WFPhoneAlerts.Said(id: line.id, at: line.at, section: WFCEOPage.home(line)?.rawValue, title: line.title, source: line.source, failed: line.failed)
+        }
+        let fresh = WFPhoneAlerts.fresh(lines, sent: sent, since: since, now: now)
+        let old = Set(WFPhoneAlerts.expired(sent, now: now).map(\.id))
+        guard !fresh.isEmpty || !old.isEmpty else { return }
+        for row in carriers where old.contains(row.id.uuidString) { context.delete(row) }
+        for note in fresh {
+            guard let id = UUID(uuidString: note.id) else { continue }
+            let row = ReportReply(page: page, item: note.workflow, text: note.text, source: note.kind.rawValue)
+            row.id = id
+            row.createdAt = note.at
+            context.insert(row)
+        }
+        try? context.save()
+    }
+
+    /// `-debugPhoneAlerts YES` (sample runs only): the sample lines count as new, so a check sees the records.
+    private static var debugAlertsSince: Date? {
+        #if DEBUG
+        let arguments = CommandLine.arguments
+        if arguments.contains("-seedSampleData"), arguments.contains("-debugPhoneAlerts") { return .distantPast }
+        #endif
+        return nil
     }
 
     // MARK: Reports → iCloud
@@ -148,7 +196,9 @@ final class UpdatesSync {
 
     /// Appends every reply not yet in replies.jsonl (matched by its id).
     private func exportReplies(_ context: ModelContext) {
+        // A record that carries an alert to the phone (spec section 73) is no reply.
         let replies = ((try? context.fetch(FetchDescriptor<ReportReply>(sortBy: [SortDescriptor(\.createdAt)]))) ?? [])
+            .filter { !WFPhoneAlerts.isAlert(source: $0.source) }
         guard !replies.isEmpty else { return }
         let url = Self.repliesURL
         let known = Self.lines().compactMap { $0["id"] }

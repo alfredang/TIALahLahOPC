@@ -17,6 +17,10 @@ struct PlannerApp: App {
         UNUserNotificationCenter.current().delegate = ForegroundNotificationPresenter.shared
         // The lock watches the app leaving and coming back from the start (spec section 46).
         _ = AppLock.shared
+        // Alerts and reminders from the agents (spec section 73). Here and not in a view: iCloud also wakes the app
+        // in the background, with no window, and the app then shows what the Mac sent.
+        let store = container
+        Task { @MainActor in AgentAlerts.shared.start(container: store) }
         #if DEBUG
         Self.initializeCloudKitSchemaIfRequested()
         #endif
@@ -44,6 +48,7 @@ struct PlannerApp: App {
             )
             let container = try ModelContainer(for: schema, configurations: config)
             Task { @MainActor in CloudSyncStatus.shared.containerUsesCloudKit = !demo }
+            AgentAlerts.usesCloud = !demo
             return container
         } catch {
             // Fall back to a local-only store so the app never fails to launch.
@@ -64,6 +69,7 @@ struct PlannerApp: App {
                 .task {
                     seedSampleDataIfRequested()
                     #if DEBUG
+                    await showAgentAlertsIfRequested()
                     dumpTodayAlertsIfRequested()
                     #endif
                 }
@@ -84,6 +90,8 @@ struct PlannerApp: App {
                     // Ask once, then arm the advance alerts for everything already due.
                     await ReminderScheduler.requestAuthorization()
                     await ReminderScheduler.rescheduleAll(context: container.mainContext)
+                    // The answer to the question above decides whether the agents' alerts can show.
+                    await AgentAlerts.shared.refresh()
                     // Two-way Calendar (Google) sync: at launch, on calendar changes, every 2 min.
                     CalendarAutoSync.shared.start(container: container)
                     #if DEBUG
@@ -180,6 +188,35 @@ struct PlannerApp: App {
             return "\(r.identifier) | fires=\(next.map(df.string(from:)) ?? "?") | \(r.content.title) | \(r.content.body.replacingOccurrences(of: "\n", with: " / "))"
         }
         writeDump((["count=\(requests.count)"] + lines).joined(separator: "\n"), to: "today-alerts.txt")
+    }
+
+    /// DEBUG-only, `-seedSampleData -agentAlertsDemo YES`: two made-up records as the Mac writes them, and the app
+    /// shows them itself (a sample run has no iCloud). This run asks for the permission, so it is not for screenshots
+    /// of other pages. The outcome is in Documents/agent-alerts.txt.
+    @MainActor
+    private func showAgentAlertsIfRequested() async {
+        guard AgentAlerts.isDemo else { return }
+        let ctx = container.mainContext
+        let lines: [(WFPhoneAlerts.Kind, String, String, TimeInterval)] = [
+            (.reminder, "Email and calendar", "The tasting is on Saturday and is not in the calendar; add it.", -120),
+            (.alert, "Email and calendar", "The hall is not confirmed; call the venue today.", -60),
+        ]
+        for (index, line) in lines.enumerated() {
+            let row = ReportReply(page: WFPhoneAlerts.page, item: line.1, text: line.2, source: line.0.rawValue)
+            row.id = UUID(uuidString: WFPhoneAlerts.id(forLine: "sample-\(index)")) ?? UUID()
+            row.createdAt = Date().addingTimeInterval(line.3)
+            ctx.insert(row)
+        }
+        try? ctx.save()
+        _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge])
+        await AgentAlerts.shared.refresh()
+        try? await Task.sleep(for: .seconds(1))
+        let center = UNUserNotificationCenter.current()
+        let shown = await center.deliveredNotifications().filter { $0.request.content.categoryIdentifier == WFPhoneAlerts.category }
+        let status = await center.notificationSettings().authorizationStatus
+        writeDump((["allowed=\(status == .authorized)", "route=\(AgentAlerts.shared.route)", "shown=\(shown.count)"]
+            + shown.map { "\($0.request.identifier) | \($0.request.content.title) | \($0.request.content.subtitle) | \($0.request.content.body)" }.sorted()).joined(separator: "\n"),
+            to: "agent-alerts.txt")
     }
 
     private func writeDump(_ text: String, to name: String) {
@@ -290,5 +327,12 @@ final class ForegroundNotificationPresenter: NSObject, UNUserNotificationCenterD
                                 willPresent notification: UNNotification) async
         -> UNNotificationPresentationOptions {
         [.banner, .list, .sound]
+    }
+
+    /// A press on an alert or a reminder from the agents opens CEO Update (spec section 73).
+    func userNotificationCenter(_ center: UNUserNotificationCenter,
+                                didReceive response: UNNotificationResponse) async {
+        guard response.notification.request.content.categoryIdentifier == WFPhoneAlerts.category else { return }
+        await MainActor.run { NotificationCenter.default.post(name: .agentAlertOpened, object: nil) }
     }
 }

@@ -262,7 +262,8 @@ enum WFCEOPage {
             .filter { isNews($0.at, now: now) && home($0) == topic && seen.insert($0.title.lowercased()).inserted }.prefix(most))
     }
 
-    private static func home(_ line: Line) -> WFTopic? {
+    /// The one section a line is in. Also decides what goes to the phone as a notification (`WFPhoneAlerts`, spec section 73).
+    static func home(_ line: Line) -> WFTopic? {
         let topics = line.topics.compactMap(WFTopic.init(rawValue:))
         return [.risk, .opportunity, .schedule].first(where: topics.contains)
     }

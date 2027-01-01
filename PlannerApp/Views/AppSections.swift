@@ -640,6 +640,7 @@ struct SettingsPhoneView: View {
                 NavigationLink("Reminders and appearance") { RemindersSettingsView() }
                     .accessibilityIdentifier("settings.app")
                 AppLockRow()
+                AgentAlertsRow()
                 ForEach([AppNavigator.More.archive, .feedback, .about]) { page in
                     Button { navigator.more = page } label: { Label(page.title, systemImage: page.symbol) }
                 }

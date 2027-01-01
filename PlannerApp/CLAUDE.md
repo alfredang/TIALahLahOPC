@@ -143,6 +143,18 @@ CloudKit sync with the Mac edition; Mac notes are in `../tia_lahlahopc/CLAUDE.md
   (`AppLockRule`, `AppVersion.isNewer`), tested by `scripts/test-app-version.swift`. Try it in a simulator with
   `-app.lock YES`. `StoreUpdate` asks the store's lookup once a day and shows "Version X is available." with Update
   (spec section 45; never in a `-seedSampleData` run; `-update.storeVersion 9.9` shows the row).
+- **Alerts and reminders from the agents** (spec section 73, `Services/AgentAlerts.swift`, iOS only; rules in
+  `Workforce/WorkforcePhoneAlerts.swift`, tests `scripts/test-phone-alerts.swift`). The Mac writes one `ReportReply` row for
+  each new Alerts or Reminders line (`page` `ceo-alerts`); no CloudKit schema change. Two ways, one at a time: **iCloud shows
+  it** (two `CKQuerySubscription`s on `CD_ReportReply` in SwiftData's zone, a visible notification with the badge, works while
+  the app is closed) or, when the subscriptions cannot be saved, **the app shows it** as a local notification
+  (`agent-alert-<id>`) when it is opened or iCloud wakes it. The badge is the count not yet seen; `MainTabView.seesUpdate`
+  marks them seen while CEO Update is open. Switch: Settings ▸ This app ▸ **Alerts and reminders from your agents**
+  (`agentAlerts.enabled`, on by default). A `-seedSampleData` run does nothing of this, except with `-agentAlertsDemo YES
+  -openPage tasks`, which asks for the permission and shows two made-up ones (`PlannerAppUITests/AgentAlertsTests` presses
+  Allow and checks the banner and the badge). `CKModifyBadgeOperation` is gone from the SDK: iOS adds one for each
+  notification and the app sets the exact number when it runs. **Needs a real iPhone**: Apple's delivery with the app
+  closed, and whether Production has `CD_source` Queryable (Settings then says "also while the app is closed").
 - About has the Privacy Policy and Terms of Use links (company pages; never host app-specific ones).
 
 ## Build / run / test
