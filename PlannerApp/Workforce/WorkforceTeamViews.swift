@@ -363,6 +363,14 @@ private struct WFOrgNode: View {
 
 // MARK: Member editor
 
+extension Workforce {
+    /// Where this agent's onboarding stands now.
+    func onboarding(_ member: WFMember) -> WFOnboarding.State {
+        let running = store.runs.contains { $0.origin == WFOnboarding.origin && $0.memberId == member.id && $0.status == .running }
+        return WFOnboarding.state(member, doc: store.doc, running: running)
+    }
+}
+
 struct WFMemberEditor: View {
     @Environment(Workforce.self) private var workforce
     @Environment(\.dismiss) private var dismiss
@@ -377,6 +385,7 @@ struct WFMemberEditor: View {
     @State private var editingSchedule: WFSchedule?
     @State private var editingWebhook: WFWebhook?
     @State private var asking = false
+    @State private var askingConsent = false
     @State private var showsFullPrompt = false
     @State private var newNote = ""
     @State private var memoryPart = WFMemoryNote.Part.instruction
@@ -482,6 +491,7 @@ struct WFMemberEditor: View {
                 }
             }
             .sheet(isPresented: $asking) { WFAskView(member: member) }
+            .sheet(isPresented: $askingConsent) { WFConsentSheet(onAgree: startOnboarding) }
         }
         .wfSheetSize(width: 620, height: 720)
         .onAppear { if openedMemory == nil { openedMemory = member.memory } }
@@ -580,10 +590,34 @@ struct WFMemberEditor: View {
             }
             if member.isAgent, !isNew {
                 Button { asking = true } label: { Label("Ask \(member.displayName) something", systemImage: "bubble.left.and.text.bubble.right") }
+                if let saved = doc.member(member.id), saved.isAgent, !saved.isOutside { onboardingRow(saved) }
             }
         } header: { Text("Identity") } footer: {
             Text((!member.isAgent && member.id == doc.ceo?.id ? "The CEO. This is always a person: AI agents work below. " : "") + "Everyone in one department is a team. Left empty, the department of the manager counts.")
         }
+    }
+
+    /// Starts the agent's onboarding, with where it stands (spec section 29). It works on the saved agent, not the draft.
+    private func onboardingRow(_ saved: WFMember) -> some View {
+        let state = workforce.onboarding(saved)
+        return HStack(spacing: 10) {
+            Button(action: startOnboarding) { Label(saved.onboardedAt == nil ? "Start onboarding" : "Onboard again", systemImage: "graduationcap") }
+                .disabled(!saved.enabled || state == .running)
+                .accessibilityIdentifier("workforce.member.onboard")
+            if state == .running { ProgressView().controlSize(.small) }
+            Text(saved.enabled ? WFOnboarding.label(state) : "Stopped: set it to Active and save first")
+                .font(.ll(.footnote)).foregroundStyle(Theme.secondaryText)
+                .accessibilityIdentifier("workforce.member.onboarding")
+        }
+    }
+
+    private func startOnboarding() {
+        guard workforce.store.settings.consented else {
+            askingConsent = true
+            return
+        }
+        guard let saved = doc.member(member.id), saved.enabled, !saved.isOutside, workforce.onboarding(saved) != .running else { return }
+        workforce.engine.onboard(saved)
     }
 
     /// What the CEO gives the agent to read: notes and the text of files.

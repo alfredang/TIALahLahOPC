@@ -32,14 +32,6 @@ struct WFStatusPill: View {
     }
 }
 
-extension Workforce {
-    /// Where this agent's onboarding stands now.
-    func onboarding(_ member: WFMember) -> WFOnboarding.State {
-        let running = store.runs.contains { $0.origin == WFOnboarding.origin && $0.memberId == member.id && $0.status == .running }
-        return WFOnboarding.state(member, doc: store.doc, running: running)
-    }
-}
-
 /// Agentic Workflows ▸ Agent onboarding (spec section 29): what every agent goes through, who is
 /// through it, and the runs.
 struct WFOnboardingView: View {
