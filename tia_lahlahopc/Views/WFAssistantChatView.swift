@@ -210,7 +210,7 @@ struct WFAssistantChatView: View {
                 Spacer(minLength: 0)
                 WFVoiceButton { focused = true }
                 Button(action: send) {
-                    Text("Send").font(.ll(size: 13, weight: .bold)).foregroundStyle(LL.onEmber)
+                    Text("Send").lineLimit(1).fixedSize().font(.ll(size: 13, weight: .bold)).foregroundStyle(LL.onEmber)
                         .padding(.horizontal, 16).frame(height: 32)
                         .background(LL.ember, in: RoundedRectangle(cornerRadius: 9))
                         .contentShape(Rectangle())

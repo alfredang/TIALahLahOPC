@@ -117,7 +117,7 @@ struct WFConnectorsView: View {
                     .accessibilityIdentifier("workforce.noConnectors")
             }
             // Connected or ready to connect, a connector is always a card, three in a row.
-            LazyVGrid(columns: Self.threeCards, alignment: .leading, spacing: 10) {
+            WFCards {
                 if showsGoogle { googleCard(googleLink) }
                 if let gitHubLink { gitHubCard(gitHubLink) }
                 systemsCard(systemsLink)
@@ -137,7 +137,7 @@ struct WFConnectorsView: View {
                     if !mine.isEmpty {
                         Text(group.title.uppercased()).font(.ll(size: 11, weight: .bold)).kerning(0.8).foregroundStyle(LL.muted)
                             .accessibilityIdentifier("workforce.group.\(group.rawValue)")
-                        LazyVGrid(columns: Self.threeCards, alignment: .leading, spacing: 10) {
+                        WFCards {
                             ForEach(mine) { $0.view }
                         }
                     }
@@ -254,7 +254,6 @@ struct WFConnectorsView: View {
     }
 
     /// Three cards in a row, each as wide as the others.
-    private static let threeCards = Array(repeating: GridItem(.flexible(minimum: 180), spacing: 10, alignment: .top), count: 3)
     private static let cardHeight: CGFloat = 132
 
     /// One card of "Ready to connect": icon and name, what it does, then Connect or a Connected tag at the foot.
@@ -699,11 +698,24 @@ struct WFPage<Content: View>: View {
 /// Cards or a list: the switch on the pages that offer both, and the three columns the cards sit in.
 struct WFLayoutSwitch: View {
     @Binding var layout: String
-    static let threeCards = Array(repeating: GridItem(.flexible(minimum: 180), spacing: 10, alignment: .top), count: 3)
+    /// Three cards in a row, and fewer where a card would be too narrow for its buttons (a small window with the assistant open).
+    static func inARow(_ width: CGFloat?) -> Int { width.map { min(3, max(1, Int(($0 + 10) / 230))) } ?? 3 }
 
     var body: some View {
         LLSegmented(options: [("cards", "Cards"), ("list", "List")], selection: $layout)
             .accessibilityIdentifier("workforce.layout")
+    }
+}
+
+/// The cards of a page, three in a row where there is room.
+struct WFCards<Content: View>: View {
+    @ViewBuilder var content: Content
+    @State private var width: CGFloat?
+
+    var body: some View {
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(minimum: 180), spacing: 10, alignment: .top), count: WFLayoutSwitch.inARow(width)), alignment: .leading, spacing: 10) { content }
+            .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
     }
 }
 

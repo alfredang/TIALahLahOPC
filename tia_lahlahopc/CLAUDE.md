@@ -955,6 +955,21 @@ program's own sign-in (`codex login --device-auth`, `claude auth login`) and `WF
 parsing is `WFSignIn` in `WorkforceProviders.swift`. New provider `.minimax`. **Not tried with a real account sign-in.**
 Removing a company (the rest of section 64) is LahLah OPC only: this app has one company.
 
+## 4.44: the ontology learns from every source, and agents are re-trained every month (1 Jan 2027, build 128)
+
+- **Ontology scan from six sources** (spec 78): email, calendar, documents (Google Drive, where meeting minutes and transcripts are),
+  accounts (QuickBooks with the team's own account), work already done in the app, and files. The table `WFOntologyScan.tools` holds every tool a scan
+  may use; a tool that is not in it cannot be called. One connector is opened for each source, with that source's tools only.
+  Nothing enters the ontology until the CEO accepts it. An authorisation from before 4.44 covers only the email and files it named.
+  QuickBooks through the CEO's Claude account cannot be read by a scan: only an account that the team added itself. Stripe is not a source.
+- **Ontology re-training** (spec 79): `PlannerApp/Workforce/WorkforceTraining.swift`. Every active agent reads the ontology again on a day
+  of each month (day 1 by default, settings in the team file as `ontologyTraining`). `MacJobs.fireDue` calls `engine.trainDue()`, not in
+  sample data. `engine.retraining` stops a second start of the same agent while the first is being prepared. An agent that missed it has a red mark on its
+  card and row and a banner on its page, on the Mac and the phone. The phone only shows the settings.
+- **LahLah Card** (spec 77): the built-in connector for leads and contacts.
+- Pictures: `-debugTraining YES` with `-debugSidebar jobs`, `-debugSidebar agents` or `-debugSidebar agent -debugAgentEdit YES`; a picture build is made with
+  `CODE_SIGNING_ALLOWED=NO`. **Not tried**: a scan of a real calendar, Drive or QuickBooks account with a real model.
+
 ## 4.43: every quotation is an opportunity (1 Jan 2027, build 127)
 
 - `WFTopic.rule` and `WFTelling.rule` (`WorkforceLive.swift`, spec sections 23 and 39): an opportunity is a chance to grow revenue, and every

@@ -484,7 +484,7 @@ final class MacConnectors: WFLocalConnectors, WFAccountDesk {
     /// For a scan of the Company Ontology (spec section 74): only the named tools that read, with the company's own sign-in.
     /// Nobody is asked anything: a call that would need a yes is refused, as in a job on the timetable.
     func openReading(_ connector: WFConnector, for member: String, only: Set<String>, onCall: @escaping @MainActor (WFToolCall, WFToolResult) -> Void) async throws -> (url: String, token: String) {
-        guard !connector.isAccountOnly else { throw WFRunError.message("A scan reads email only through a connector that is connected in this app.") }
+        guard !connector.isAccountOnly else { throw WFRunError.message("A scan reads only through a connector that is connected in this app.") }
         let tools = try await tools(connector, agent: member).filter { only.contains($0.name) && $0.readOnly }
         guard !tools.isEmpty else { throw WFRunError.message("\(connector.name) has no tool a scan may use.") }
         var token = ""

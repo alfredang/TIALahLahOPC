@@ -943,6 +943,14 @@ extension WorkforceMacSupport {
             MacJobs.shared.showSample()
             #if DEBUG
             if UserDefaults.standard.bool(forKey: "debugA2A") { Self.showA2ASample(store) }
+            if UserDefaults.standard.bool(forKey: "debugTraining") { Workforce.showTrainingSample(store) }
+            if UserDefaults.standard.bool(forKey: "debugScanSheet") {
+                for (name, url) in [("Google Workspace", "mac://google_workspace"), ("QuickBooks", "https://quickbooks.example.test/mcp")] where !store.doc.connectors.contains(where: { $0.name == name }) {
+                    var connector = WFConnector()
+                    (connector.name, connector.url) = (name, url)
+                    store.save(connector)
+                }
+            }
             #endif
             // One connected connector, so the Connectors page shows a row as well as the grid.
             if store.doc.connectors.isEmpty {

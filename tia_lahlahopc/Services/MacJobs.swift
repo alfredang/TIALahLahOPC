@@ -221,6 +221,8 @@ final class MacJobs {
 
     func fireDue(now: Date = Date()) {
         let workforce = Workforce.shared
+        // The monthly re-training on the Company Ontology (spec section 79).
+        if !Workforce.isDemo { workforce.engine.trainDue() }
         for job in jobs where !running.contains(job.id) {
             if job.memberId != nil, !workforce.store.settings.runsAgentsHere || !workforce.store.settings.consented { continue }
             if records[job.id] == nil { records[job.id] = Record(since: now); keep() }

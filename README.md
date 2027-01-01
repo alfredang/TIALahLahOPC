@@ -11,9 +11,9 @@ projects**. On iPhone and iPad they sync through your private iCloud.
 
 | App | Latest version | Where |
 |---|---|---|
-| TIA LahLah OPC (native Mac, our company's own) | **4.43** (build 127, 1 Jan 2027) | `tia_lahlahopc/` here; not offered for download |
-| LahLah OPC for iPhone and iPad | **4.4** on the App Store; 4.7 (build 63) sent to App Review on 1 Jan 2027 | `PlannerApp/` here |
-| LahLah OPC for Windows and Mac | **4.33.0** (1 Jan 2027) | [lahlahopc](https://github.com/alfredang/lahlahopc) |
+| TIA LahLah OPC (native Mac, our company's own) | **4.44** (build 128, 1 Jan 2027) | `tia_lahlahopc/` here; not offered for download |
+| LahLah OPC for iPhone and iPad | **4.4** on the App Store; 4.8 (build 64) sent to App Review on 1 Jan 2027 | `PlannerApp/` here |
+| LahLah OPC for Windows and Mac | **4.34.0** (1 Jan 2027) | [lahlahopc](https://github.com/alfredang/lahlahopc) |
 
 The two apps are kept in step: a feature added to one is added to the other.
 
@@ -37,9 +37,9 @@ Formerly LahLah OPC and Tertiary Planner. Your tasks, appointments and lists are
 
 | Platform | Get it | Source |
 |---|---|---|
-| iPhone / iPad | [App Store](https://apps.apple.com/app/id6785397240) (version 4.4; 4.7 is in App Review since 1 Jan 2027) | this repo (`PlannerApp/`) |
-| Mac | [LahLah-OPC.dmg](https://github.com/alfredang/lahlahopc/releases/latest/download/LahLah-OPC.dmg), **version 4.33.0** (1 Jan 2027): macOS 13 or newer, Apple silicon and Intel. Open it and drag the app onto **Applications** (signed and notarized). The same app as on Windows | [lahlahopc](https://github.com/alfredang/lahlahopc) |
-| Windows | [LahLah-OPC-Setup.exe](https://github.com/alfredang/lahlahopc/releases/latest/download/LahLah-OPC-Setup.exe), **version 4.33.0** (1 Jan 2027) (unsigned: Windows SmartScreen asks you to confirm) | [lahlahopc](https://github.com/alfredang/lahlahopc) |
+| iPhone / iPad | [App Store](https://apps.apple.com/app/id6785397240) (version 4.4; 4.8 is in App Review since 1 Jan 2027) | this repo (`PlannerApp/`) |
+| Mac | [LahLah-OPC.dmg](https://github.com/alfredang/lahlahopc/releases/latest/download/LahLah-OPC.dmg), **version 4.34.0** (1 Jan 2027): macOS 13 or newer, Apple silicon and Intel. Open it and drag the app onto **Applications** (signed and notarized). The same app as on Windows | [lahlahopc](https://github.com/alfredang/lahlahopc) |
+| Windows | [LahLah-OPC-Setup.exe](https://github.com/alfredang/lahlahopc/releases/latest/download/LahLah-OPC-Setup.exe), **version 4.34.0** (1 Jan 2027) (unsigned: Windows SmartScreen asks you to confirm) | [lahlahopc](https://github.com/alfredang/lahlahopc) |
 | Android | [Google Play](https://play.google.com/store/apps/details?id=com.tertiaryinfotech.tertiaryplannerapp) (version 4.0: an earlier planner, without the company, CEO and workflow pages) | [lahlahopc_android](https://github.com/alfredang/lahlahopc_android) |
 
 The links always give the newest release, and the version you have is at the foot of the app's sidebar.
@@ -311,18 +311,21 @@ The iPhone and iPad apps share one private iCloud database. A team moves between
   shows what each agent answered, with its name and avatar, before the lead's answer.
 - 📚 **Prompt Library (4.40 on the Mac)** — the CEO keeps prompt templates with `{{blanks}}`, fills them in a form and sends the
   finished prompt to an agent or a team. Fifteen starter templates, and the Mac can bring in the instructions of its scheduled jobs.
-- 🔎 **Company Ontology scan (4.40 on the Mac)** — one agent reads email and chosen files with reading tools only, after the CEO
-  authorises the scan, and proposes pages. Nothing enters the ontology until the CEO accepts it.
+- 🔎 **A Company Ontology that keeps learning (4.44 on the Mac)** — a scan reads email, calendar, documents with meeting minutes
+  and transcripts, accounts in QuickBooks, work already done in the app, and files you choose. It uses reading tools only, after the
+  CEO authorises it, and can run on a schedule. It proposes pages; nothing enters the ontology until the CEO accepts it.
+- 🔁 **Ontology re-training every month (4.44 on the Mac)** — every agent goes through the Company Ontology again on a day of the
+  month that you choose. An agent that missed it is flagged in red on its card and its page, with **Re-train now**.
 - 🗓️ **CEO Appointments and CEO Calendar (4.40 on the Mac)** — Today and Upcoming in one page, with appointments and the CEO's own tasks.
-- 🔔 **Alerts and reminders on the phone (4.40 on the Mac, 4.7 on iPhone)** — each new alert and reminder of CEO Update comes to the
+- 🔔 **Alerts and reminders on the phone (4.40 on the Mac, 4.8 on iPhone)** — each new alert and reminder of CEO Update comes to the
   iPhone as a notification with a number on the app's icon.
-- 🧹 **A memory that keeps what matters (4.39 on the Mac, 4.7 on iPhone)** — each agent has its own memory, each project
+- 🧹 **A memory that keeps what matters (4.39 on the Mac, 4.8 on iPhone)** — each agent has its own memory, each project
   and team a shared one, and the company one that every agent reads. On the Mac an agent reads each memory once a day and
   removes or merges what is out of date, repeated or too small to matter; instructions and kept entries are never touched,
   and what went can be put back for 30 days (Company Memory). Agents look back after a task that failed and save what
   to do differently. Each agent has a switch **Use its own memory** and a **Delete all memory** button, and on the Mac its
   memory is also a file of its own, `AGENTS.md`, that you can edit by hand.
-- 🧰 **Company defaults and badges (4.39 on the Mac, 4.7 on iPhone)** — **Company Setting ▸ Agents** has the company's
+- 🧰 **Company defaults and badges (4.39 on the Mac, 4.8 on iPhone)** — **Company Setting ▸ Agents** has the company's
   **default tools and skills**: every agent has them, switched on, and you switch one off for a single agent on its page.
   An agent can leave the connectors of its Claude or ChatGPT account alone and use only what you connected in the app.
   Every agent has a **badge ID** (A0001, A0002, …) that is never given twice; a deleted agent is listed as resigned.

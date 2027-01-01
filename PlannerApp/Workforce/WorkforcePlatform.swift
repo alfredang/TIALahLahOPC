@@ -212,6 +212,7 @@ final class Workforce {
         store.update { _ in }
         #if DEBUG
         if CommandLine.arguments.contains("-workforceDemo") { Workforce.seedDemo(store) }
+        if CommandLine.arguments.contains("-workforceDemo"), UserDefaults.standard.bool(forKey: "debugTraining") { Workforce.showTrainingSample(store) }
         if CommandLine.arguments.contains("-workforceLiveDemo") { Workforce.playDemo(store) }
         if CommandLine.arguments.contains("-workforceRosterDemo") {
             var seen = Set<String>()
@@ -226,6 +227,22 @@ final class Workforce {
     }
 
     #if DEBUG
+    /// `-debugTraining YES` on sample data: a session has passed, one agent missed it, one never learned, the others are re-trained (spec section 79).
+    static func showTrainingSample(_ store: WorkforceStore) {
+        let now = Date(), long = now.addingTimeInterval(-70 * 86_400)
+        var plan = WFTrainingPlan()
+        // A day of the month that is two days ago or more, so that the session is past its first day.
+        (plan.day, plan.since) = (min(max(Calendar.current.component(.day, from: now.addingTimeInterval(-3 * 86_400)), 1), 28), long)
+        store.update(meta: true) { doc in
+            doc.ontologyTraining = plan
+            let agents = doc.members.indices.filter { WFTraining.takesPart(doc.members[$0]) }
+            for (place, index) in agents.enumerated() {
+                doc.members[index].onboardedAt = place == agents.count - 1 && agents.count > 2 ? nil : long
+                if place != 0, doc.members[index].onboardedAt != nil { (doc.members[index].trainedAt, doc.members[index].trainingNote) = (now, "I name the new supplier in every order.") }
+            }
+        }
+    }
+
     /// A made-up roster (`-seedSampleData -workforceRosterDemo`), shaped like what a Mac mirrors
     /// from its Claude Code agents and HR roster: an owner, eleven people and five linked agents.
     static var demoRoster: WFRoster {

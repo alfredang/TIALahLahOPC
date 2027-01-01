@@ -45,7 +45,7 @@ struct WFPromptsView: View {
                         }
                         .padding(.top, 6)
                         // A template is a card, three in a row, like a skill.
-                        LazyVGrid(columns: WFLayoutSwitch.threeCards, alignment: .leading, spacing: 10) {
+                        WFCards {
                             ForEach(group.prompts) { card($0) }
                         }
                     }

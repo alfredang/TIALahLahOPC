@@ -18,7 +18,7 @@ struct LLPageHeader<Trailing: View>: View {
             }
             VStack(alignment: .leading, spacing: 8) {
                 name
-                HStack(spacing: 10) { trailing }
+                WFFlow(spacing: 10) { trailing }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }

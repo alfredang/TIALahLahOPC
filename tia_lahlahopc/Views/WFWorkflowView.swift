@@ -158,6 +158,22 @@ struct WFFlowBox: Identifiable {
     }
 }
 
+/// The boxes of a built-in workflow with its agents beside them; in a narrow window the agents come first, above the boxes.
+struct WFBesideOrAbove<Flow: View, People: View>: View {
+    @ViewBuilder var flow: Flow
+    @ViewBuilder var people: People
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .top, spacing: 24) {
+                flow.frame(width: 640, alignment: .leading)
+                people.frame(minWidth: 480, idealWidth: 480, maxWidth: 600, alignment: .leading)
+            }
+            VStack(alignment: .leading, spacing: 24) { people; flow }
+        }
+    }
+}
+
 /// The boxes of a flow without decisions (agent onboarding), one under the other, joined by dashed lines.
 struct WFFlowBoxes: View {
     var boxes: [WFFlowBox]
@@ -174,7 +190,7 @@ struct WFFlowBoxes: View {
                         Circle().fill(LL.hairlineStrong).frame(width: 6, height: 6)
                         Rectangle().fill(.clear).frame(width: 1, height: 11).overlay(Rectangle().stroke(LL.hairlineStrong, style: StrokeStyle(lineWidth: 1, dash: [3, 3])))
                     }
-                    .frame(width: 640)
+                    .frame(maxWidth: 640)
                     .accessibilityHidden(true)
                 }
                 card(box)
@@ -195,7 +211,7 @@ struct WFFlowBoxes: View {
             WFFlowTag(text: box.tag, member: box.member)
         }
         .padding(14)
-        .frame(width: 640, alignment: .leading)
+        .frame(maxWidth: 640, alignment: .leading)
         .background(LL.panel, in: RoundedRectangle(cornerRadius: 12))
         .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(box.mark == .none ? LL.hairline : WFFlowBox.tint(box.mark), lineWidth: box.mark == .none ? 1 : 1.5))
     }

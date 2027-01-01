@@ -325,7 +325,7 @@ struct WFProjectsView: View {
                     .font(.ll(size: 12.5)).foregroundStyle(LL.muted).fixedSize(horizontal: false, vertical: true)
                 if shown.isEmpty && folders.isEmpty { Text("No projects yet.").foregroundStyle(LL.muted) }
                 if cards {
-                    LazyVGrid(columns: WFLayoutSwitch.threeCards, alignment: .leading, spacing: 10) {
+                    WFCards {
                         ForEach(shown) { projectCard($0, doc) }
                     }
                     .accessibilityIdentifier("workforce.projects.cards")
@@ -351,7 +351,7 @@ struct WFProjectsView: View {
                 if !folders.isEmpty {
                     WFPageHeader("Project folders")
                     if cards {
-                        LazyVGrid(columns: WFLayoutSwitch.threeCards, alignment: .leading, spacing: 10) {
+                        WFCards {
                             ForEach(folders) { folderCard($0, doc) }
                         }
                     } else {

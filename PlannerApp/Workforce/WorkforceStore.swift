@@ -486,6 +486,8 @@ final class WorkforceStore {
             // The agent may have confirmed its onboarding while the editor was open (spec section 29).
             member.onboardedAt = stored.onboardedAt
             member.onboardingNote = stored.onboardingNote
+            member.trainedAt = stored.trainedAt
+            member.trainingNote = stored.trainingNote
         }
         if let stored = doc.member(member.id) {
             member.keepFormerName(stored.name)

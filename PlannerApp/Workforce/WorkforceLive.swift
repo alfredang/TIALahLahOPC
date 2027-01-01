@@ -109,7 +109,7 @@ struct WFUpdate: Identifiable, Equatable {
     }
 
     private static func entries(_ run: WFRun) -> [WFUpdate] {
-        guard run.parentRunId == nil, run.status != .running, !["chat", "review", WFMemoryTidy.origin, WFOnboarding.origin, WFOntologyScan.origin].contains(run.origin) else { return [] }
+        guard run.parentRunId == nil, run.status != .running, !["chat", "review", WFMemoryTidy.origin, WFOnboarding.origin, WFTraining.origin, WFOntologyScan.origin].contains(run.origin) else { return [] }
         let failed = run.status == .failed
         let isReport = ["job", "jobnow", "schedule"].contains(run.origin)
         let (points, said) = isReport ? WFTopic.read(run.output, at: run.startedAt) : (nil, run.output.trimmingCharacters(in: .whitespacesAndNewlines))
@@ -704,16 +704,21 @@ enum WFOnboarding {
 
     /// The task an agent is given. The company, the CEO's instructions and its role are already in its prompt.
     static func input(for member: WFMember, doc: WorkforceDoc) -> String {
-        var parts = ["""
+        withPages("""
             This is your onboarding at \(doc.companyName.isEmpty ? "the company" : doc.companyName). Read all of it before you answer.
             1. Read the company profile and the goals above.
             2. Read every page of the Company Ontology below.
             3. Read what \(doc.ceoName) told all agents, above.
             4. Read your role, what you answer for, who you report to and your teams.
             Then answer with the word \(word) alone on the first line, followed by at most five short points: what you will do, and what you will never do, because of what you read. If something you need for your role is missing, end with one line that starts with "Question:". Use no tools.
-            """]
-        let long = doc.ontology.reduce(0) { $0 + $1.text.count } > pagesLimit, share = pagesLimit / max(1, doc.ontology.count)
-        for page in doc.ontology {
+            """, doc.ontology)
+    }
+
+    /// A task with the pages of the ontology under it, each whole unless they are too long together.
+    static func withPages(_ task: String, _ pages: [WFKnowledge]) -> String {
+        var parts = [task]
+        let long = pages.reduce(0) { $0 + $1.text.count } > pagesLimit, share = pagesLimit / max(1, pages.count)
+        for page in pages {
             parts.append("## \(page.title)\n\(long ? String(page.text.prefix(share)) : page.text)")
         }
         return parts.joined(separator: "\n\n")
@@ -734,10 +739,11 @@ enum WFOnboarding {
         return String(rest.joined(separator: "\n").prefix(noteLimit))
     }
 
-    /// Where an agent stands. A page of the ontology changed after its confirmation makes it stale.
+    /// Where an agent stands. A page of the ontology changed after its confirmation makes it stale,
+    /// until it is onboarded again or goes through its re-training (section 79).
     static func state(_ member: WFMember, doc: WorkforceDoc, running: Bool = false) -> State {
         if running { return .running }
-        guard let at = member.onboardedAt else { return .none }
+        guard member.onboardedAt != nil, let at = WFTraining.learned(member) else { return .none }
         return doc.ontology.contains { $0.updatedAt > at } ? .stale : .confirmed
     }
 

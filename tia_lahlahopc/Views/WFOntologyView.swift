@@ -15,7 +15,7 @@ struct WFOntologyView: View {
     @State private var blank: String?
     /// A default page that is being filled in: a page of the team file once it is saved.
     @State private var draft: WFKnowledge?
-    /// The sheet behind Scan Email and Files… (spec section 74).
+    /// The sheet behind Update from Sources… (spec section 74).
     @State private var scanning = false
 
     /// The first row: what the CEO told all agents. It is not a page of the file; it is the CEO's own memory.

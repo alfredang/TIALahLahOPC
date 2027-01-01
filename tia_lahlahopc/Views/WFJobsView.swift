@@ -101,23 +101,17 @@ private struct WFTeamJobs: View {
                 timetable(jobs)
             } else if opened == WFOnboarding.origin {
                 WFOnboardingView(opensOn: onRuns ? "execution" : UserDefaults.standard.string(forKey: "debugWorkflowTab") ?? "workflow", close: { opened = nil })
+            } else if opened == WFTraining.origin {
+                WFTrainingView(opensOn: onRuns ? "execution" : UserDefaults.standard.string(forKey: "debugWorkflowTab") ?? "workflow", close: { opened = nil })
             } else if let open = jobs.first(where: { $0.id == opened }) {
                 WFWorkflowView(name: open.name.isEmpty ? "Untitled job" : open.name, parts: flows(open), close: { opened = nil }, opensOn: onRuns ? "execution" : nil)
             } else {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
-                    HStack(spacing: 10) {
-                        Text("Agentic workflows: work your agents do on a timetable. Open one to see its steps and its executions. They run while TIA LahLah OPC is open or in the menu bar.")
-                            .font(.ll(size: 14)).foregroundStyle(LL.muted)
-                        Spacer(minLength: 0)
-                        WFLayoutSwitch(layout: $layout)
-                        if agents.isEmpty {
-                            Button("Add an agent first") { MacCommands.shared.page = .agent }.llButton()
-                        } else {
-                            Button { MacCommands.shared.page = .scheduledJobs } label: { Label { Text("Scheduled Jobs") } icon: { LLIcon("clock", size: 13) } }
-                                .llButton()
-                                .accessibilityIdentifier("workforce.jobs.scheduled")
-                        }
+                    // The text goes above the controls where the page is narrow.
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 10) { about.frame(minWidth: 320, idealWidth: 320, maxWidth: .infinity, alignment: .leading); controls }
+                        VStack(alignment: .leading, spacing: 10) { about; HStack(spacing: 10) { controls } }
                     }
                     warnings(jobs)
                     let standings = Dictionary(jobs.map { ($0.id, flows($0).map { ($0, status($0)) }) }, uniquingKeysWith: { first, _ in first })
@@ -125,11 +119,12 @@ private struct WFTeamJobs: View {
                         Text(all).font(.ll(size: 14, weight: .semibold)).foregroundStyle(LL.ink).accessibilityIdentifier("workforce.jobs.summary")
                     }
                     onboardingRow
+                    trainingRow
                     if jobs.isEmpty {
                         Text("No scheduled job yet. Make one under Routines ▸ Scheduled Jobs, and it is drawn here as a workflow.")
                             .foregroundStyle(LL.muted)
                     } else if layout != "list" {
-                        LazyVGrid(columns: WFLayoutSwitch.threeCards, alignment: .leading, spacing: 10) {
+                        WFCards {
                             ForEach(jobs) { job in
                                 switch job {
                                 case .team(let team): card(team, standings[job.id] ?? [])
@@ -407,32 +402,66 @@ private struct WFTeamJobs: View {
         MacCommands.shared.page = .work
     }
 
-    /// The one workflow every company has: what each agent goes through before it works.
+    /// The two workflows every company has: what each agent goes through before it works, and again every month.
     private var onboardingRow: some View {
         let active = agents.filter { $0.enabled && !$0.isOutside }, all = !active.isEmpty && active.allSatisfy { workforce.onboarding($0) == .confirmed }
-        let status = WFWorkflowStatus(runs: store.topLevelRuns.filter { $0.origin == WFOnboarding.origin })
-        return VStack(alignment: .leading, spacing: 0) {
-        Button { onRuns = false; opened = WFOnboarding.origin } label: {
+        return builtIn("Agent onboarding", "Profile, Company Ontology, what you told all agents, role and team, then a confirmation", icon: "book-open", origin: WFOnboarding.origin, id: "onboarding",
+                       pill: WFStatusPill(text: WFOnboarding.line(store.doc), color: all ? LL.ok : LL.muted, icon: all ? "checkmark" : nil))
+    }
+
+    private var about: some View {
+        Text("Agentic workflows: work your agents do on a timetable. Open one to see its steps and its executions. They run while TIA LahLah OPC is open or in the menu bar.")
+            .font(.ll(size: 14)).foregroundStyle(LL.muted)
+    }
+
+    @ViewBuilder private var controls: some View {
+        WFLayoutSwitch(layout: $layout)
+        if agents.isEmpty {
+            Button("Add an agent first") { MacCommands.shared.page = .agent }.llButton()
+        } else {
+            Button { MacCommands.shared.page = .scheduledJobs } label: { Label { Text("Scheduled Jobs") } icon: { LLIcon("clock", size: 13) } }
+                .llButton()
+                .accessibilityIdentifier("workforce.jobs.scheduled")
+        }
+    }
+
+    private var trainingRow: some View {
+        let states = agents.map { workforce.retraining($0) }, missed = states.contains(.missed)
+        let all = !states.isEmpty && agents.filter { $0.enabled && !$0.isOutside }.allSatisfy { workforce.retraining($0) == .trained }
+        return builtIn(WFTraining.name, "Every active agent reads the Company Ontology again every month. One that missed it is flagged on its page", icon: "rotate-cw", origin: WFTraining.origin, id: "retraining",
+                       pill: WFStatusPill(text: WFTraining.line(store.doc, now: Date()), color: missed ? LL.danger : all ? LL.ok : LL.muted, icon: missed ? "exclamationmark" : all ? "checkmark" : nil))
+    }
+
+    private func builtInText(_ name: String, _ text: String) -> some View {
+        VStack(alignment: .leading, spacing: 1) {
+            HStack(spacing: 7) {
+                Text(name).font(.ll(size: 14, weight: .semibold)).foregroundStyle(LL.ink).lineLimit(1).layoutPriority(1)
+                LLTag("Built in").fixedSize()
+            }
+            Text(text).font(.ll(size: 12.5)).foregroundStyle(LL.muted).lineLimit(1)
+        }
+        .frame(minWidth: 0, idealWidth: 300, maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func builtIn(_ name: String, _ text: String, icon: String, origin: String, id: String, pill: WFStatusPill) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+        Button { onRuns = false; opened = origin } label: {
             HStack(spacing: 10) {
-                LLDisc(icon: "book-open")
-                VStack(alignment: .leading, spacing: 1) {
-                    HStack(spacing: 7) {
-                        Text("Agent onboarding").font(.ll(size: 14, weight: .semibold)).foregroundStyle(LL.ink)
-                        LLTag("Built in")
-                    }
-                    Text("Profile, Company Ontology, what you told all agents, role and team, then a confirmation").font(.ll(size: 12.5)).foregroundStyle(LL.muted).lineLimit(1)
+                LLDisc(icon: icon)
+                // In a narrow window the standing goes under the text.
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 10) { builtInText(name, text); pill.fixedSize() }
+                    VStack(alignment: .leading, spacing: 5) { builtInText(name, text); pill }
                 }
-                Spacer(minLength: 0)
-                WFStatusPill(text: WFOnboarding.line(store.doc), color: all ? LL.ok : LL.muted, icon: all ? "checkmark" : nil)
                 LLIcon("chevron-right", size: 14).foregroundStyle(LL.muted)
             }
             .padding(.leading, 12).padding(.trailing, 10).padding(.vertical, 8)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityIdentifier("workforce.job.onboarding")
+        .accessibilityIdentifier("workforce.job.\(id)")
         // Under the name, past the round icon.
-        statusLine(status, id: WFOnboarding.origin, name: "Agent onboarding").padding(.leading, 54).padding(.trailing, 10).padding(.bottom, 10)
+        statusLine(WFWorkflowStatus(runs: store.topLevelRuns.filter { $0.origin == origin }), id: origin, name: name).padding(.leading, 54).padding(.trailing, 10).padding(.bottom, 10)
         }
         .llRows()
     }

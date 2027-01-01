@@ -8,6 +8,8 @@ struct WFMembersView: View {
     var groupID: String?
 
     @Environment(Workforce.self) private var workforce
+    /// How wide the cards' part of the page is.
+    @State private var width: CGFloat?
     @State private var editing: WFMember?
     @State private var deleting: WFMember?
     @State private var deletingGroup: WFGroup?
@@ -159,17 +161,20 @@ struct WFMembersView: View {
     /// One group's members: a grid of cards, three in a row, or a list.
     @ViewBuilder private func rows(_ members: [WFMember]) -> some View {
         if layout != "list" {
+            let inARow = WFLayoutSwitch.inARow(width)
             // Rows of three, so the cards of a row are one height whatever their pills and controls need.
             Grid(alignment: .topLeading, horizontalSpacing: 10, verticalSpacing: 10) {
-                ForEach(Array(stride(from: 0, to: members.count, by: 3)), id: \.self) { start in
+                ForEach(Array(stride(from: 0, to: members.count, by: inARow)), id: \.self) { start in
                     GridRow {
-                        ForEach(0..<3, id: \.self) { offset in
+                        ForEach(0..<inARow, id: \.self) { offset in
                             if start + offset < members.count { card(members[start + offset]) }
                             else { Color.clear.frame(maxWidth: .infinity).frame(height: 1) }
                         }
                     }
                 }
             }
+            .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
             .accessibilityIdentifier("workforce.members.cards")
         } else {
             LazyVStack(spacing: 0) {
@@ -189,7 +194,11 @@ struct WFMembersView: View {
         if doc.ceo?.id == member.id { LLTag("CEO") }
         if member.isAgent {
             WFStatusPill.status(member)
-            if !member.isOutside { WFStatusPill.onboarding(workforce.onboarding(member)) }
+            if !member.isOutside {
+                WFStatusPill.onboarding(workforce.onboarding(member))
+                let training = workforce.retraining(member)
+                if [.missed, .due, .running].contains(training) { WFStatusPill.training(training) }
+            }
         }
     }
 
@@ -243,19 +252,13 @@ struct WFMembersView: View {
         VStack(alignment: .leading, spacing: 10) {
             Button { editing = member } label: {
                 VStack(alignment: .leading, spacing: 8) {
-                    HStack(alignment: .top, spacing: 12) {
+                    HStack(spacing: 12) {
                         WFAvatar(member: member, size: 56)
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text(member.displayName).font(.ll(size: 15, weight: .semibold)).foregroundStyle(LL.ink).lineLimit(1)
-                            // Pills that do not fit one line go on a second one.
-                            ViewThatFits(in: .horizontal) {
-                                HStack(spacing: 6) { marks(member) }
-                                VStack(alignment: .leading, spacing: 4) { marks(member) }
-                            }
-                        }
+                        Text(member.displayName).font(.ll(size: 15, weight: .semibold)).foregroundStyle(LL.ink).lineLimit(2).multilineTextAlignment(.leading)
                         Spacer(minLength: 0)
                     }
-                    .frame(minHeight: 56, alignment: .top)
+                    // The whole width of the card; pills that do not fit one line go on the next one.
+                    WFFlow(spacing: 5) { marks(member) }
                     VStack(alignment: .leading, spacing: 2) {
                         Text(member.role.isEmpty ? "No role" : member.role).font(.ll(size: 13)).foregroundStyle(LL.ink)
                             .lineLimit(2, reservesSpace: true).multilineTextAlignment(.leading)
@@ -286,7 +289,7 @@ struct WFMembersView: View {
             }
         }
         .padding(14)
-        .frame(minWidth: 180, maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(LL.panel, in: RoundedRectangle(cornerRadius: 12))
         .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(LL.hairline))
         .contextMenu { menu(member) }

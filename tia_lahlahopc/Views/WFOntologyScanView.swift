@@ -1,30 +1,36 @@
 import SwiftUI
 
-/// The sheet behind Scan Email and Files… (spec section 74). Nothing is read until the CEO presses its button.
+/// The sheet behind Update from Sources… (spec sections 74 and 78). Nothing is read until the CEO presses its button.
 struct WFScanSheet: View {
     @Environment(Workforce.self) private var workforce
     @Environment(\.dismiss) private var dismiss
-    @State private var email = false
-    @State private var connector = ""
+    /// The sources that are on, besides files, and the connector of each.
+    @State private var on: Set<WFScanSource> = []
+    @State private var through: [WFScanSource: String] = [:]
     @State private var days = WFOntologyScan.periods[0]
     @State private var phrase = ""
     @State private var places: [WFFiles.Attached] = []
     @State private var agent = ""
     @State private var repeats = false
-    @State private var every = WFScanStanding.Every.weekly
+    @State private var every = WFScanStanding.Every.daily
     @State private var until = Date().addingTimeInterval(Double(WFOntologyScan.standingDays) * 86_400)
     @State private var problem = ""
 
     private var doc: WorkforceDoc { workforce.store.doc }
-    private var connectors: [WFConnector] { WFOntologyScan.emailConnectors(doc) }
     private var agents: [WFMember] { doc.members.filter(WFOntologyScan.canScan) }
     private var chosen: WFMember? { agents.first { $0.id == agent } }
     private var sources: WFScanSources {
         var sources = WFScanSources()
-        if email, let one = connectors.first(where: { $0.id == connector }) {
-            (sources.email, sources.connectorId, sources.connectorName, sources.days) = (true, one.id, one.name, days)
+        sources.days = days
+        func place(_ source: WFScanSource) -> WFScanPlace? {
+            guard on.contains(source), let one = WFOntologyScan.connectors(doc, for: source).first(where: { $0.id == through[source] }) else { return nil }
+            return WFScanPlace(id: one.id, name: one.name)
+        }
+        if let mail = place(.email) {
+            (sources.email, sources.connectorId, sources.connectorName) = (true, mail.id, mail.name)
             sources.phrase = WFOntologyScan.oneLine(phrase, WFOntologyScan.phraseLimit)
         }
+        (sources.calendar, sources.documents, sources.accounts, sources.work) = (place(.calendar), place(.documents), place(.accounts), on.contains(.work))
         sources.folders = places.map(\.name)
         return sources
     }
@@ -33,14 +39,19 @@ struct WFScanSheet: View {
         WFSheet(title: WFOntologyScan.sheetTitle, saveTitle: repeats ? WFOntologyScan.authoriseStanding : WFOntologyScan.authorise,
                 canSave: !sources.isEmpty && chosen != nil && !OntologyScanner.shared.busy, height: 700, save: authorise) {
             Section {
-                Toggle("Email", isOn: $email).disabled(connectors.isEmpty).accessibilityIdentifier("scan.email")
-                if connectors.isEmpty {
-                    Text(WFOntologyScan.noEmail).font(.ll(.caption)).foregroundStyle(LL.muted)
-                } else if email {
-                    Picker("Through", selection: $connector) { ForEach(connectors) { Text($0.name).tag($0.id) } }
+                source(.email, "Email", "")
+                if on.contains(.email) { TextField("Search words", text: $phrase, prompt: Text("Optional, such as supplier or invoice")) }
+                source(.calendar, "Calendar", "Events from up to 60 days back to 30 days ahead")
+                source(.documents, "Meeting Minutes and Transcripts", "Documents in Google Drive whose title says minutes, transcript, meeting or notes")
+                source(.accounts, "Accounting Records", "Customers, suppliers, products, invoices, quotations and bills. No payroll, bank accounts or balances")
+                source(.work, "The Team's Own Work", "The results of what your agents finished, scheduled jobs too")
+                if !on.isSubset(of: [.accounts]) {
                     Picker("Period", selection: $days) { ForEach(WFOntologyScan.periods, id: \.self) { Text("The last \($0) days").tag($0) } }
-                    TextField("Search words", text: $phrase, prompt: Text("Optional, such as supplier or invoice"))
                 }
+            } header: { Text("What to read") } footer: {
+                Text(WFOntologyScan.sheetLead)
+            }
+            Section("Folders and files") {
                 ForEach(places) { place in
                     HStack(spacing: 8) {
                         LLIcon(place.kind == .folder ? "folder" : "file-text", size: 14).foregroundStyle(LL.muted)
@@ -50,8 +61,6 @@ struct WFScanSheet: View {
                     }
                 }
                 Button("Add Folders or Files…", action: pick).disabled(places.count >= WFOntologyScan.folderMax).accessibilityIdentifier("scan.pick")
-            } header: { Text("What to read") } footer: {
-                Text(WFOntologyScan.sheetLead)
             }
             Section("Who reads it") {
                 if agents.isEmpty { Text(WFOntologyScan.noAgent).foregroundStyle(LL.muted) } else {
@@ -77,14 +86,27 @@ struct WFScanSheet: View {
             }
         }
         .onAppear {
-            if connector.isEmpty { connector = connectors.first?.id ?? "" }
+            for source in WFScanSource.connected where through[source] == nil { through[source] = WFOntologyScan.connectors(doc, for: source).first?.id }
             if agent.isEmpty { agent = (agents.first { $0.id == doc.coordinatorId } ?? agents.first)?.id ?? "" }
             #if DEBUG
             if UserDefaults.standard.bool(forKey: "debugScanSheet"), Workforce.isDemo {
-                (email, repeats) = (!connectors.isEmpty, true)
+                (on, repeats) = (Set(WFScanSource.connected.filter { through[$0] != nil } + [.work]), true)
                 places = [WFFiles.Attached(name: "Handbook", kind: .folder, path: "/nonexistent/Handbook"), WFFiles.Attached(name: "Price list 2027.xlsx", kind: .file, path: "/nonexistent/Price list 2027.xlsx")]
             }
             #endif
+        }
+    }
+
+    /// One source: its switch, what is read, and the connector it goes through. Without a connector it is dimmed and says why.
+    @ViewBuilder private func source(_ source: WFScanSource, _ title: String, _ detail: String) -> some View {
+        let ways = WFOntologyScan.connectors(doc, for: source), none = source != .work && ways.isEmpty
+        Toggle(isOn: Binding(get: { on.contains(source) }, set: { if $0 { on.insert(source) } else { on.remove(source) } })) {
+            Text(title)
+            if none { Text(source == .email ? WFOntologyScan.noEmail : WFOntologyScan.noConnector) } else if !detail.isEmpty { Text(detail) }
+        }
+        .disabled(none).accessibilityIdentifier("scan.\(source.rawValue)")
+        if on.contains(source), !ways.isEmpty {
+            Picker("Through", selection: Binding(get: { through[source] ?? "" }, set: { through[source] = $0 })) { ForEach(ways) { Text($0.name).tag($0.id) } }
         }
     }
 
@@ -128,11 +150,10 @@ struct WFScanProposalsPane: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 8) {
+            WFFlow(spacing: 8) {
                 Text(WFOntologyScan.proposalsTitle).font(.ll(size: 18, weight: .bold)).foregroundStyle(LL.ink)
-                Text("\(waiting.count) waiting").font(.ll(.caption)).foregroundStyle(LL.muted)
-                Spacer(minLength: 0)
-                Button(WFOntologyScan.acceptAll) { askingAll = true }.llButton().disabled(waiting.isEmpty).accessibilityIdentifier("scan.acceptAll")
+                Text("\(waiting.count) waiting").font(.ll(.caption)).foregroundStyle(LL.muted).frame(height: 24)
+                Button(WFOntologyScan.acceptAll) { askingAll = true }.llButton().fixedSize().disabled(waiting.isEmpty).accessibilityIdentifier("scan.acceptAll")
             }
             Text("An agent proposed these from what you let it read. Nothing is in the ontology until you accept it.").font(.ll(size: 13)).foregroundStyle(LL.muted)
             if OntologyScanner.shared.busy {
@@ -163,7 +184,7 @@ struct WFScanProposalsPane: View {
     private func card(_ scan: WFScanRecord, _ proposal: WFScanProposal) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
-                Text(proposal.kind.title).font(.ll(.caption, .semibold)).foregroundStyle(LL.muted)
+                Text(proposal.kind.title).font(.ll(.caption, .semibold)).foregroundStyle(LL.muted).fixedSize()
                     .padding(.horizontal, 8).padding(.vertical, 3).background(LL.select, in: Capsule())
                 Text(proposal.page).font(.ll(size: 15, weight: .semibold)).foregroundStyle(LL.ink).lineLimit(1)
                 Spacer(minLength: 0)
@@ -178,11 +199,10 @@ struct WFScanProposalsPane: View {
             Text("From: \(proposal.source.isEmpty ? "not said" : proposal.source) · scan of \(scan.at.formatted(date: .abbreviated, time: .shortened)) by \(scan.agentName)")
                 .font(.ll(.caption)).foregroundStyle(LL.muted).lineLimit(2)
             if let problem = problems[proposal.id] { Text(problem).font(.ll(size: 13)).foregroundStyle(LL.danger) }
-            HStack(spacing: 8) {
+            WFFlow(spacing: 8) {
                 Button(WFOntologyScan.accept) { accept(scan.id, proposal) }.llButton(prominent: true)
                 Button(WFOntologyScan.editAccept) { editing = Edited(scan: scan.id, proposal: proposal) }.llButton()
                 Button(WFOntologyScan.reject) { store.reject(proposal: proposal.id, of: scan.id) }.llButton()
-                Spacer(minLength: 0)
             }
         }
         .padding(14).frame(maxWidth: .infinity, alignment: .leading).llRows()
@@ -231,9 +251,8 @@ struct WFScanRecordsPane: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack {
+            WFFlow(spacing: 10) {
                 Text(WFOntologyScan.recordsTitle).font(.ll(size: 18, weight: .bold)).foregroundStyle(LL.ink)
-                Spacer(minLength: 0)
                 Button(WFOntologyScan.button, action: scan).llButton()
             }
             Text("Who let which agent read what, when, and what came of it.").font(.ll(size: 13)).foregroundStyle(LL.muted)

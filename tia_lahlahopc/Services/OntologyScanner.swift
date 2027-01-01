@@ -1,7 +1,7 @@
 import AppKit
 import Observation
 
-/// Company Ontology: an agent reads email and files and proposes pages (spec section 74). This is the only place that
+/// Company Ontology: an agent reads the company's sources and proposes pages (spec sections 74 and 78). This is the only place that
 /// starts a scan: from the CEO's press on the sheet, or for the scheduled job while the CEO's standing authorisation stands.
 /// No agent tool, workflow or `planner://` command reaches it.
 @MainActor
@@ -121,10 +121,11 @@ final class OntologyScanner {
         }
         var sources = WFScanSources()
         (sources.email, sources.connectorId, sources.connectorName, sources.days, sources.folders) = (true, "sample", "Gmail", 90, ["Handbook", "Price list 2027.xlsx"])
+        (sources.calendar, sources.documents, sources.accounts, sources.work) = (WFScanPlace(id: "sample", name: "Google Calendar"), WFScanPlace(id: "sample", name: "Google Drive"), WFScanPlace(id: "sample", name: "QuickBooks"), true)
         var first = WFScanRecord()
         (first.at, first.endedAt, first.by, first.status, first.sources) = (Date().addingTimeInterval(-3_600), Date().addingTimeInterval(-3_300), "Sam", .done, sources)
         (first.agentId, first.agentName, first.provider, first.model) = (agent?.id ?? "", agent?.displayName ?? "Nova", "Claude", "claude-sonnet-5-5")
-        (first.emailsRead, first.filesRead, first.searches) = (34, 6, 7)
+        (first.read, first.searches) = (WFScanCounts(emails: 34, calendar: 2, documents: 5, accounts: 4, work: 11, files: 6), 7)
         first.proposals = [
             proposal(.new, "Suppliers", "Who the company buys from, and on what terms.\n\nWHO SUPPLIES WHAT\n- Bean House: coffee beans, every Tuesday.\n- Paper and Cup: cups and lids, every second Friday.\n\nTERMS AND LEAD TIMES\n- Beans are paid within 30 days of the invoice.\n- An order placed before Thursday noon arrives the next Tuesday.",
                      "Agents that order stock must know who delivers what, and when.", "Email: Delivery terms for 2027, 12 Dec 2026"),
@@ -137,7 +138,7 @@ final class OntologyScanner {
         var second = WFScanRecord()
         (second.at, second.endedAt, second.by, second.status, second.standing) = (Date().addingTimeInterval(-8 * 86_400), Date().addingTimeInterval(-8 * 86_400 + 200), "Sam", .done, true)
         (second.agentId, second.agentName, second.provider, second.model, second.sources) = (first.agentId, first.agentName, first.provider, first.model, sources)
-        (second.emailsRead, second.filesRead, second.proposed, second.accepted, second.rejected) = (21, 4, 2, 1, 1)
+        (second.read, second.proposed, second.accepted, second.rejected) = (WFScanCounts(emails: 21, calendar: 1, work: 4, files: 4), 2, 1, 1)
         var standing = WFScanStanding()
         (standing.by, standing.at, standing.until, standing.agentId, standing.sources, standing.device) = ("Sam", Date().addingTimeInterval(-9 * 86_400), Date().addingTimeInterval(60 * 86_400), first.agentId, sources, engine.deviceName)
         store.update(meta: true) { doc in

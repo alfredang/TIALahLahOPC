@@ -128,7 +128,7 @@ struct WFTeamView: View {
                         if member.isAgent {
                             // Active in green, Stopped in red, and whether it went through its onboarding (spec section 29).
                             let state = WFOnboarding.state(member, doc: doc, running: workforce.store.runs.contains { $0.origin == WFOnboarding.origin && $0.memberId == member.id && $0.status == .running })
-                            HStack(spacing: 6) {
+                            WFFlow(spacing: 6) {
                                 Text(member.enabled ? "Active" : "Stopped").font(.ll(.caption2, .semibold))
                                     .foregroundStyle(member.enabled ? Color.green : Color.red)
                                     .padding(.horizontal, 6).padding(.vertical, 2)
@@ -138,6 +138,15 @@ struct WFTeamView: View {
                                         .foregroundStyle(state == .confirmed ? Color.green : Theme.secondaryText)
                                         .padding(.horizontal, 6).padding(.vertical, 2)
                                         .background((state == .confirmed ? Color.green : Theme.secondaryText).opacity(0.14), in: Capsule())
+                                }
+                                // A re-training that is missed, due or going on (spec section 79).
+                                let training = workforce.retraining(member)
+                                if [.missed, .due, .running].contains(training) {
+                                    let color = training == .missed ? Color.red : Theme.secondaryText
+                                    Text(WFTraining.label(training)).font(.ll(.caption2, .semibold)).foregroundStyle(color)
+                                        .padding(.horizontal, 6).padding(.vertical, 2)
+                                        .background(color.opacity(0.14), in: Capsule())
+                                        .accessibilityIdentifier("workforce.member.retraining.\(member.displayName)")
                                 }
                             }
                             .accessibilityIdentifier("workforce.member.status.\(member.displayName)")
@@ -385,6 +394,73 @@ extension Workforce {
         let running = store.runs.contains { $0.origin == WFOnboarding.origin && $0.memberId == member.id && $0.status == .running }
         return WFOnboarding.state(member, doc: store.doc, running: running)
     }
+
+    /// Where this agent's monthly re-training stands now (spec section 79).
+    func retraining(_ member: WFMember) -> WFTraining.State {
+        let running = store.runs.contains { $0.origin == WFTraining.origin && $0.memberId == member.id && $0.status == .running }
+        return WFTraining.state(member, doc: store.doc, running: running, now: Date())
+    }
+}
+
+/// Lays its children out like words, on as many lines as they need.
+struct WFFlow: Layout {
+    var spacing: CGFloat = 6
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize { arrange(proposal.width ?? .infinity, subviews).size }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        for (view, point) in zip(subviews, arrange(bounds.width, subviews).points) {
+            view.place(at: CGPoint(x: bounds.minX + point.x, y: bounds.minY + point.y), proposal: .unspecified)
+        }
+    }
+
+    private func arrange(_ width: CGFloat, _ subviews: Subviews) -> (points: [CGPoint], size: CGSize) {
+        var points: [CGPoint] = [], x: CGFloat = 0, y: CGFloat = 0, row: CGFloat = 0, widest: CGFloat = 0
+        for view in subviews {
+            let size = view.sizeThatFits(.unspecified)
+            // A point to spare: the width given to place the children is the measured one, rounded to the screen's pixels.
+            if x > 0, x + size.width > width + 1 { x = 0; y += row + spacing; row = 0 }
+            points.append(CGPoint(x: x, y: y))
+            x += size.width + spacing
+            row = max(row, size.height)
+            widest = max(widest, x - spacing)
+        }
+        return (points, CGSize(width: widest, height: y + row))
+    }
+}
+
+/// The red flag at the top of an agent's page when it missed the re-training (spec section 79).
+struct WFTrainingBanner: View {
+    @Environment(Workforce.self) private var workforce
+    /// The saved agent, not the draft.
+    var member: WFMember
+    var start: () -> Void
+
+    var body: some View {
+        if workforce.retraining(member) == .missed, let words = WFTraining.banner(member, doc: workforce.store.doc, now: Date()) {
+            let text = HStack(alignment: .center, spacing: 12) {
+                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.red)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(words.title).font(.ll(.callout, .semibold)).foregroundStyle(.red)
+                    Text(words.detail).font(.ll(.footnote)).foregroundStyle(.primary)
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+            }
+            let button = Button(WFTraining.trainNow, action: start).llButton(prominent: true).disabled(!member.enabled).fixedSize()
+                .accessibilityIdentifier("workforce.member.retrain.banner")
+            // On a phone the button goes under the words, so that they keep the whole width.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 12) { text.frame(minWidth: 380); button }
+                VStack(alignment: .leading, spacing: 10) { text; button }
+            }
+            .padding(12)
+            .background(Color.red.opacity(0.1), in: RoundedRectangle(cornerRadius: 10))
+            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color.red.opacity(0.4)))
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("workforce.member.retraining.missed")
+        }
+    }
 }
 
 struct WFMemberEditor: View {
@@ -418,6 +494,9 @@ struct WFMemberEditor: View {
     @State private var knowledgeNote = ""
     /// The memory as it was when this editor opened, so a save keeps what an agent added since.
     @State private var openedMemory: [WFMemoryNote]?
+    /// What the owner pressed before the data notice came up.
+    private enum Waiting { case onboarding, retraining }
+    @State private var consentedTo = Waiting.onboarding
 
     private var doc: WorkforceDoc { workforce.store.doc }
     private var isNew: Bool { doc.member(member.id) == nil }
@@ -426,6 +505,7 @@ struct WFMemberEditor: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
+            if let saved = doc.member(member.id), saved.isAgent { WFTrainingBanner(member: saved, start: startTraining).padding(.horizontal, 20).padding(.top, 10) }
             if member.isAgent { WFAgentGroupTabs(group: $group).padding(.horizontal, 20).padding(.vertical, 10) }
             Form {
                 Group {
@@ -507,7 +587,7 @@ struct WFMemberEditor: View {
                 }
             }
             .sheet(isPresented: $asking) { WFAskView(member: member) }
-            .sheet(isPresented: $askingConsent) { WFConsentSheet(onAgree: startOnboarding) }
+            .sheet(isPresented: $askingConsent) { WFConsentSheet(onAgree: consentedTo == .retraining ? startTraining : startOnboarding) }
         }
         .wfSheetSize(width: 620, height: 720)
         .onAppear { if openedMemory == nil { openedMemory = member.memory } }
@@ -606,7 +686,10 @@ struct WFMemberEditor: View {
             }
             if member.isAgent, !isNew {
                 Button { asking = true } label: { Label("Ask \(member.displayName) something", systemImage: "bubble.left.and.text.bubble.right") }
-                if let saved = doc.member(member.id), saved.isAgent, !saved.isOutside { onboardingRow(saved) }
+                if let saved = doc.member(member.id), saved.isAgent, !saved.isOutside {
+                    onboardingRow(saved)
+                    trainingRow(saved)
+                }
             }
         } header: { Text("Identity") } footer: {
             Text((!member.isAgent && member.id == doc.ceo?.id ? "The CEO. This is always a person: AI agents work below. " : "") + "Everyone in one department is a team. Left empty, the department of the manager counts.")
@@ -627,8 +710,34 @@ struct WFMemberEditor: View {
         }
     }
 
+    /// The monthly re-training, with where it stands and when the next one is (spec section 79).
+    private func trainingRow(_ saved: WFMember) -> some View {
+        let state = workforce.retraining(saved)
+        return VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 10) {
+                Button(action: startTraining) { Label(WFTraining.trainNow, systemImage: "arrow.triangle.2.circlepath") }
+                    .disabled(!saved.enabled || state == .running)
+                    .accessibilityIdentifier("workforce.member.retrain")
+                if state == .running { ProgressView().controlSize(.small) }
+                Text(WFTraining.label(state)).font(.ll(.footnote)).foregroundStyle(state == .missed ? Color.red : Theme.secondaryText)
+                    .accessibilityIdentifier("workforce.member.retraining")
+            }
+            Text(WFTraining.dates(saved, doc: doc, now: Date())).font(.ll(.footnote)).foregroundStyle(Theme.secondaryText)
+        }
+    }
+
+    private func startTraining() {
+        guard workforce.store.settings.consented else {
+            (consentedTo, askingConsent) = (.retraining, true)
+            return
+        }
+        guard let saved = doc.member(member.id), saved.enabled, WFTraining.takesPart(saved), workforce.retraining(saved) != .running else { return }
+        workforce.engine.retrain(saved)
+    }
+
     private func startOnboarding() {
         guard workforce.store.settings.consented else {
+            consentedTo = .onboarding
             askingConsent = true
             return
         }

@@ -32,6 +32,19 @@ struct WFStatusPill: View {
     }
 }
 
+extension WFStatusPill {
+    /// Where an agent's monthly re-training stands (spec section 79).
+    static func training(_ state: WFTraining.State) -> WFStatusPill {
+        let text = WFTraining.label(state)
+        return switch state {
+        case .missed: WFStatusPill(text: text, color: LL.danger, icon: "exclamationmark")
+        case .trained: WFStatusPill(text: text, color: LL.ok, icon: "checkmark")
+        case .running: WFStatusPill(text: text, color: Color(red: 0.16, green: 0.4, blue: 0.85))
+        case .due, .none: WFStatusPill(text: text, color: Color(red: 0.72, green: 0.45, blue: 0.0))
+        }
+    }
+}
+
 /// Agentic Workflows ▸ Agent onboarding (spec section 29): what every agent goes through, who is
 /// through it, and the runs.
 struct WFOnboardingView: View {
@@ -69,10 +82,7 @@ struct WFOnboardingView: View {
                         if !workforce.store.settings.consented {
                             Text("Onboarding starts after you agree to what agents send to your model provider (Company Setting ▸ Agents).").font(.ll(size: 13)).foregroundStyle(LL.danger)
                         }
-                        HStack(alignment: .top, spacing: 24) {
-                            WFFlowBoxes(boxes: boxes, title: "ONBOARDING FLOW").frame(width: 640, alignment: .leading)
-                            people
-                        }
+                        WFBesideOrAbove { WFFlowBoxes(boxes: boxes, title: "ONBOARDING FLOW") } people: { people }
                     } else {
                         WFExecutionView(scope: WFRunScope(holds: { $0.origin == WFOnboarding.origin }, empty: "No agent has been onboarded yet."))
                     }
@@ -129,7 +139,7 @@ struct WFOnboardingView: View {
             }
             .llRows()
         }
-        .frame(minWidth: 420, maxWidth: 560, alignment: .leading)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityIdentifier("onboarding.agents")
     }
 }

@@ -306,8 +306,8 @@ private struct TeamPhoneEditor: View {
 
 // MARK: Workflows
 
-/// Whether a run belongs to a workflow: a scheduled job or the onboarding.
-private func isWorkflowRun(_ run: WFRun) -> Bool { run.origin == "schedule" || run.origin == WFOnboarding.origin }
+/// Whether a run belongs to a workflow: a scheduled job, the onboarding or the re-training.
+private func isWorkflowRun(_ run: WFRun) -> Bool { run.origin == "schedule" || run.origin == WFOnboarding.origin || run.origin == WFTraining.origin }
 
 /// Workflows ▸ Workflows: the onboarding every agent goes through, then every scheduled workflow with its
 /// state, its next run and how its last run ended. A row opens the workflow's steps and executions.
@@ -328,6 +328,15 @@ struct WorkflowsPhoneView: View {
                         symbol: "book", mark: onboardings.first?.status)
                 }
                 .buttonStyle(.plain).accessibilityIdentifier("workflows.onboarding")
+                .padding(.horizontal, 14)
+                .background(Theme.card, in: Theme.cardShape)
+                let trainings = workforce.store.topLevelRuns.filter { $0.origin == WFTraining.origin }
+                NavigationLink { TrainingPhoneView() } label: {
+                    row(WFTraining.name, ["Built in · \(WFTraining.line(doc, now: Date()))",
+                                          trainings.first.map { "\(trainings.count) execution\(trainings.count == 1 ? "" : "s") · last \($0.startedAt.formatted(date: .abbreviated, time: .shortened))" } ?? "No execution yet"],
+                        symbol: "arrow.triangle.2.circlepath", mark: trainings.first?.status)
+                }
+                .buttonStyle(.plain).accessibilityIdentifier("workflows.retraining")
                 .padding(.horizontal, 14)
                 .background(Theme.card, in: Theme.cardShape)
 
@@ -366,7 +375,7 @@ struct WorkflowsPhoneView: View {
             Image(systemName: symbol).foregroundStyle(Theme.accent).frame(width: 24)
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).font(.ll(.callout, .semibold)).foregroundStyle(.primary).lineLimit(1)
-                ForEach(details, id: \.self) { Text($0).font(.ll(.caption)).foregroundStyle(Theme.secondaryText).lineLimit(1) }
+                ForEach(details, id: \.self) { Text($0).font(.ll(.caption)).foregroundStyle(Theme.secondaryText).lineLimit(2) }
             }
             Spacer(minLength: 0)
             if let mark {
@@ -520,6 +529,65 @@ struct OnboardingPhoneView: View {
         }
         .background(Theme.bg)
         .navigationTitle("Agent onboarding")
+    }
+}
+
+/// Ontology re-training (spec section 79): the boxes, every agent with where it stands, and the runs.
+/// The day and the switch are changed in the desktop app, which runs it.
+struct TrainingPhoneView: View {
+    @Environment(Workforce.self) private var workforce
+
+    private var doc: WorkforceDoc { workforce.store.doc }
+
+    var body: some View {
+        let agents = doc.members.filter(WFTraining.takesPart), plan = doc.ontologyTraining
+        let runs = workforce.store.topLevelRuns.filter { $0.origin == WFTraining.origin }
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                Text(WFTraining.lead).font(.ll(.callout)).foregroundStyle(Theme.secondaryText)
+                Text("\(plan.on ? "On: day \(plan.day) of every month at \(WFTraining.hour):00." : "Off.") You change this in the desktop app.")
+                    .font(.ll(.callout, .semibold))
+                FlowStepsPhoneView(steps: WFTraining.steps(doc))
+                WFHeader("Agents")
+                VStack(spacing: 0) {
+                    ForEach(agents) { agent in
+                        let state = workforce.retraining(agent)
+                        HStack(spacing: 10) {
+                            WFAvatar(member: agent)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(agent.displayName).font(.ll(.callout, .semibold))
+                                Text(state == .none ? WFTraining.learned(agent).map { "Last learned \(WFTraining.words($0))" } ?? "Not onboarded" : WFTraining.label(state))
+                                    .font(.ll(.caption)).foregroundStyle(state == .missed ? Color.red : state == .trained ? Color.green : Theme.secondaryText)
+                            }
+                            Spacer(minLength: 0)
+                            Button(WFTraining.trainNow) { workforce.engine.retrain(agent) }
+                                .llButton().disabled(state == .running || !agent.enabled)
+                                .accessibilityIdentifier("retraining.start.\(agent.displayName)")
+                        }
+                        .padding(.vertical, 10)
+                        if agent.id != agents.last?.id { Divider() }
+                    }
+                }
+                .padding(.horizontal, 14)
+                .background(Theme.card, in: Theme.cardShape)
+                WFHeader("Executions (\(runs.count))")
+                if runs.isEmpty {
+                    Text("No agent has been re-trained on this device yet.").font(.ll(.callout)).foregroundStyle(Theme.secondaryText)
+                } else {
+                    VStack(spacing: 0) {
+                        ForEach(runs.prefix(20)) { run in
+                            NavigationLink(value: WFRunLink(id: run.id)) { WFRunRow(run: run) }.buttonStyle(.plain)
+                            if run.id != runs.prefix(20).last?.id { Divider() }
+                        }
+                    }
+                    .padding(.horizontal, 14)
+                    .background(Theme.card, in: Theme.cardShape)
+                }
+            }
+            .padding(18)
+        }
+        .background(Theme.bg)
+        .navigationTitle(WFTraining.name)
     }
 }
 

@@ -202,6 +202,29 @@ final class WorkforceEngine {
         return id
     }
 
+    /// The re-trainings that were started and have not ended: the timer starts none while there is one.
+    private(set) var retraining: Set<String> = []
+
+    /// Takes an agent through the monthly re-training (spec section 79). An agent that was never onboarded is, when it confirms.
+    @discardableResult
+    func retrain(_ member: WFMember) -> String {
+        let id = UUID().uuidString.lowercased()
+        let input = WFTraining.input(for: member, doc: store.doc, calendar: calendar)
+        retraining.insert(id)
+        tasks[id] = Task { [weak self] in
+            guard let self else { return }
+            let run = await self.run(member, input: input, origin: WFTraining.origin, runID: id)
+            if run.status == .succeeded, let note = WFOnboarding.confirmation(run.output), var fresh = self.store.doc.member(member.id) {
+                (fresh.trainedAt, fresh.trainingNote) = (self.now(), note)
+                if fresh.onboardedAt == nil { (fresh.onboardedAt, fresh.onboardingNote) = (fresh.trainedAt, note) }
+                try? self.store.save(fresh)
+            }
+            self.retraining.remove(id)
+            self.tasks[id] = nil
+        }
+        return id
+    }
+
     // MARK: Goals that run as a loop (spec section 36)
 
     /// The run now working on each goal. An answer from any other run is thrown away.
@@ -813,7 +836,7 @@ final class WorkforceEngine {
             let earlier = message.map { said in WFA2A.conversation(store.runs, context: said.context, from: said.from, to: member.id).filter { $0.id != run.id } } ?? []
             if member.isOutside {
                 // An agent on another A2A server: the text of the message goes out, and nothing else.
-                if origin == WFOnboarding.origin { throw WFRunError.message(WFA2A.notOnboarded(member.displayName)) }
+                if origin == WFOnboarding.origin || origin == WFTraining.origin { throw WFRunError.message(WFA2A.notOnboarded(member.displayName)) }
                 if quiet { throw WFRunError.message(WFA2A.cannot(member.displayName)) }
                 var remote = earlier.last?.a2a?.remote
                 if earlier.last?.a2a?.task != message?.task { remote?.task = "" }
@@ -852,31 +875,37 @@ final class WorkforceEngine {
             if tidying { tools = [] }
             let connectorIds = reviewing || scan != nil ? [] : member.connectorIds
             // A scan has a fixed list of tools that read, whatever the agent's own tools are (spec section 74).
-            var scanRoutes: [String: (client: WFMCPClient, tool: WFOntologyScan.EmailTool)] = [:]
+            var scanRoutes: [String: (client: WFMCPClient, tool: WFOntologyScan.Tool)] = [:]
             if let scan {
-                tools = (doc.ontology.isEmpty ? [] : WorkforceEngine.ontologyTools) + (scan.sources.folders.isEmpty ? [] : [WFOntologyScan.listTool, WFOntologyScan.readTool])
-                if scan.sources.email {
-                    if let connector = doc.connectors.first(where: { $0.id == scan.sources.connectorId && $0.enabled }) {
-                        do {
-                            let reached = try await reach(connector, only: Set(WFOntologyScan.emailTools.map(\.name)))
-                            let client = try WFMCPClient.make(connector: reached.connector, token: reached.token, http: http)
-                            for tool in try await client.listTools() {
-                                guard let known = WFOntologyScan.emailTool(tool.name) else { continue }
-                                let name = WFConnector.toolName(connector: connector.name, tool: tool.name)
-                                guard scanRoutes[name] == nil else { continue }
-                                tools.append(WFToolSpec(name: name, description: tool.description, schema: tool.schema))
-                                scanRoutes[name] = (client, known)
-                            }
-                            if scanRoutes.isEmpty { note(.note, "\(connector.name) has no tool a scan may use", "A scan uses only the email tools on its list.") }
-                        } catch {
-                            try Task.checkCancellation()
-                            note(.note, "Connector \(connector.name) is not available", WorkforceEngine.text(of: error))
+                tools = (doc.ontology.isEmpty ? [] : WorkforceEngine.ontologyTools) + (scan.sources.has(.files) ? [WFOntologyScan.listTool, WFOntologyScan.readTool] : [])
+                    + (scan.sources.has(.work) ? [WFOntologyScan.workListTool, WFOntologyScan.workReadTool] : [])
+                // Each source through its own connector, opened for that source's tools only.
+                for source in WFScanSource.connected {
+                    guard let place = scan.sources.place(source) else { continue }
+                    guard let connector = doc.connectors.first(where: { $0.id == place.id && $0.enabled }) else {
+                        note(.note, "The \(source.rawValue) connector is not available", "It was removed or switched off after the authorisation.")
+                        continue
+                    }
+                    do {
+                        let reached = try await reach(connector, only: WFOntologyScan.names(source))
+                        let client = try WFMCPClient.make(connector: reached.connector, token: reached.token, http: http)
+                        for tool in try await client.listTools() {
+                            guard let known = WFOntologyScan.tool(tool.name), known.source == source else { continue }
+                            let name = WFConnector.toolName(connector: connector.name, tool: tool.name)
+                            guard scanRoutes[name] == nil else { continue }
+                            tools.append(WFToolSpec(name: name, description: tool.description, schema: tool.schema))
+                            scanRoutes[name] = (client, known)
+                            scan.toolNames[source, default: []].append(name)
                         }
-                    } else { note(.note, "The email connector is not available", "It was removed or switched off after the authorisation.") }
+                        if scan.toolNames[source] == nil { note(.note, "\(connector.name) has no tool a scan may use", "A scan uses only the tools on its list.") }
+                    } catch {
+                        try Task.checkCancellation()
+                        note(.note, "Connector \(connector.name) is not available", WorkforceEngine.text(of: error))
+                    }
                 }
                 tools = tools.filter { WFOntologyScan.allows($0.name, sources: scan.sources) || scanRoutes[$0.name] != nil }
-                scan.emailNames = scanRoutes.keys.sorted()
-                system = WFOntologyScan.systemPrompt(company: doc.companyName, sources: scan.sources, pages: doc.ontology, emailNames: scan.emailNames)
+                system = WFOntologyScan.systemPrompt(company: doc.companyName, sources: scan.sources, pages: doc.ontology, tools: scan.toolNames,
+                                                     last: scan.last.map { WFOntologyScan.day($0, scan.calendar) })
             }
 
             /// One call of a scan: a tool on the list is checked and run, anything else is refused. The step keeps what was
@@ -900,6 +929,7 @@ final class WorkforceEngine {
                 guard WFOntologyScan.allows(call.name, sources: scan.sources) else {
                     return done(WFToolResult(call: call, text: "A scan has only tools that read. \(call.name) is not one of them. Nothing was done.", isError: true))
                 }
+                if call.name == WFOntologyScan.workListTool.name || call.name == WFOntologyScan.workReadTool.name { return done(scan.workCall(call)) }
                 if call.name == WFOntologyScan.listTool.name || call.name == WFOntologyScan.readTool.name { return done(await scan.fileCall(call)) }
                 return done(await self.runTool(call, member: member, run: run, depth: depth, context: context) { _, _, _ in })
             }

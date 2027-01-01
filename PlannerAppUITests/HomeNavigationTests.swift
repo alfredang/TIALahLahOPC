@@ -223,6 +223,31 @@ final class HomeNavigationTests: XCTestCase {
         shoot("home-bottom")
     }
 
+    /// Spec section 79: a missed re-training is flagged on the agent's row and page, and the workflow shows who stands where.
+    func testMissedRetrainingIsFlaggedOnTheAgent() {
+        let app = launch(["-workforceDemo", "-debugTraining", "YES", "-openPage", "workflows"])
+        let workflow = element(app, "workflows.retraining")
+        XCTAssertTrue(workflow.waitForExistence(timeout: 10))
+        shoot("retraining-workflows")
+        workflow.tap()
+        XCTAssertTrue(app.navigationBars["Ontology re-training"].waitForExistence(timeout: 5))
+        shoot("retraining-top")
+        let start = element(app, "retraining.start.Atlas")
+        reveal(app, start)
+        XCTAssertTrue(start.exists)
+        XCTAssertTrue(text(app, containing: "Re-training missed").exists)
+        shoot("retraining-agents")
+
+        go(app, "Workforce", "Agents")
+        let atlas = element(app, "workforce.member.Atlas")
+        XCTAssertTrue(atlas.waitForExistence(timeout: 5))
+        XCTAssertTrue(text(app, containing: "Re-training missed").exists, "the row carries the flag")
+        shoot("retraining-row")
+        atlas.tap()
+        XCTAssertTrue(app.buttons["Re-train now"].firstMatch.waitForExistence(timeout: 5), "the page carries the flag and its button")
+        shoot("retraining-agent")
+    }
+
     func testKpiTilesOpenTeamProjectsAndTasks() {
         let app = launch(["-workforceDemo"])
         let tasks = element(app, "home.kpi.tasks")

@@ -23,8 +23,8 @@ struct WFAllRunsView: View {
 
     private var rows: [Row] {
         let jobs = MacJobs.shared.jobs, doc = workforce.store.doc
-        let agents = workforce.store.topLevelRuns.filter { MacJobs.isJob($0.origin) || $0.origin == "schedule" || $0.origin == WFOnboarding.origin }.map { run in
-            let name = run.origin == WFOnboarding.origin ? "Agent onboarding" : run.origin == "schedule" ? doc.member(run.memberId)?.schedules.first { $0.id == run.job || (run.job == nil && $0.prompt == run.input) }?.name : jobs.first { MacJobs.belongs(run, to: $0) }.map(MacJobs.shared.title)
+        let agents = workforce.store.topLevelRuns.filter { MacJobs.isJob($0.origin) || $0.origin == "schedule" || $0.origin == WFOnboarding.origin || $0.origin == WFTraining.origin }.map { run in
+            let name = run.origin == WFOnboarding.origin ? "Agent onboarding" : run.origin == WFTraining.origin ? WFTraining.name : run.origin == "schedule" ? doc.member(run.memberId)?.schedules.first { $0.id == run.job || (run.job == nil && $0.prompt == run.input) }?.name : jobs.first { MacJobs.belongs(run, to: $0) }.map(MacJobs.shared.title)
             let said = MacJobs.toSay(WFTopic.read(run.output, at: run.startedAt).text)
             return Row(id: run.id, workflow: name.flatMap { $0.isEmpty ? nil : $0 } ?? WFUpdate.short(run.input.replacingOccurrences(of: "Scheduled job: ", with: ""), 60),
                        who: doc.member(run.memberId)?.displayName ?? run.memberName, at: run.startedAt, ended: run.endedAt, status: run.status,

@@ -242,7 +242,7 @@ struct PanelChatView: View {
             Button {
                 if stops { chat.stop() } else if typed { submit() }
             } label: {
-                Text(stops ? "Stop" : "Send")
+                Text(stops ? "Stop" : "Send").lineLimit(1).fixedSize()
                     .font(.ll(size: 13, weight: .bold))
                     .foregroundStyle(stops ? LL.onInk : LL.onEmber)
                     .padding(.horizontal, 16)

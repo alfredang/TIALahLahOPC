@@ -152,6 +152,7 @@ struct LLDeleteButton: View {
             Text(title)
                 .font(.ll(size: 12, weight: .medium))
                 .foregroundStyle(LL.danger)
+                .lineLimit(1).fixedSize()
                 .padding(.horizontal, 9)
                 .frame(minHeight: 27)
                 .background(LL.card, in: RoundedRectangle(cornerRadius: 8))

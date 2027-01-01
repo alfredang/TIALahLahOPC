@@ -1,5 +1,11 @@
 # Changelog
 
+## [Next iPhone version]
+
+- **Ontology re-training**: every agent goes through the Company Ontology again each month. Workflows shows the steps, who is
+  re-trained and who missed it, and each agent's page has Re-train now. The desktop app runs the session and holds its day
+- **Re-training missed**: an agent that missed it carries a red flag in Workforce ▸ Agents and at the top of its page
+
 ## [4.8] — 2027-01-01
 
 iPhone and iPad. Includes 4.5, 4.6 and 4.7, which 4.8 replaced before their review.
