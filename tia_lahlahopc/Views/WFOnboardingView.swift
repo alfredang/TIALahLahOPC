@@ -40,7 +40,7 @@ extension Workforce {
     }
 }
 
-/// Agentic workflows ▸ Agent onboarding (spec section 29): what every agent goes through, who is
+/// Agentic Workflows ▸ Agent onboarding (spec section 29): what every agent goes through, who is
 /// through it, and the runs.
 struct WFOnboardingView: View {
     @Environment(Workforce.self) private var workforce
@@ -75,7 +75,7 @@ struct WFOnboardingView: View {
                     }
                     if tab == "workflow" {
                         if !workforce.store.settings.consented {
-                            Text("Onboarding starts after you agree to what agents send to your model provider (Providers ▸ AI data notice).").font(.ll(size: 13)).foregroundStyle(LL.danger)
+                            Text("Onboarding starts after you agree to what agents send to your model provider (Company Setting ▸ Agents).").font(.ll(size: 13)).foregroundStyle(LL.danger)
                         }
                         HStack(alignment: .top, spacing: 24) {
                             WFFlowBoxes(boxes: boxes, title: "ONBOARDING FLOW").frame(width: 640, alignment: .leading)

@@ -1,7 +1,7 @@
 // Tests for the Workforce engine (docs/WORKFORCE-SPEC.md, section 10): schedules, the org chart,
 // the team file, iCloud merge, the model wire formats, the MCP client and the agent run loop,
 // against a scripted network. Nothing here calls a real provider.
-// Run: xcrun swiftc -D DEBUG -parse-as-library PlannerApp/Workforce/Workforce{JSON,Models,Schedule,Providers,MCP,Store,Engine,Roster,Live,Flow,Samples,Teams,Goals,Assistant,Files,Readable,Outputs,Slides,SkillShop,MemoryFile,Sound,Accounts,OwnAccounts,MemoryRules}.swift scripts/test-workforce.swift -o /tmp/lahlah-workforce-tests && /tmp/lahlah-workforce-tests   (prints "OK: N checks passed")
+// Run: xcrun swiftc -D DEBUG -parse-as-library PlannerApp/Workforce/Workforce{JSON,Models,Schedule,Providers,MCP,Store,Engine,Roster,Live,Flow,Samples,Teams,Goals,Assistant,Files,Readable,Outputs,Slides,SkillShop,MemoryFile,Sound,Accounts,OwnAccounts,MemoryRules,MemoryTidy}.swift scripts/test-workforce.swift -o /tmp/lahlah-workforce-tests && /tmp/lahlah-workforce-tests   (prints "OK: N checks passed")
 import Foundation
 
 /// A network that answers from a script and remembers what it was sent.
@@ -1574,8 +1574,150 @@ struct WorkforceTests {
         await testSkillFiles()
         testMemoryFile()
         await testGroupChat()
+        await memoryTidy()
         print(failures == 0 ? "OK: \(checks) checks passed" : "\(failures) of \(checks) checks FAILED")
         exit(failures == 0 ? 0 : 1)
+    }
+
+    // MARK: The names of section 65, the six groups of 66, and the daily tidy of 67
+
+    @MainActor
+    static func memoryTidy() async {
+        func note(_ text: String, _ date: String, section: String = "", kind: WFMemoryNote.Kind = .note, keep: Bool = false, why: String = "", by: String = "") -> WFMemoryNote {
+            var note = WFMemoryNote(at: at(date + "T00:00:00Z"), text: text, kind: kind, why: why, by: by, section: section)
+            note.keep = keep
+            return note
+        }
+        // 65: where a key goes, on a desktop app.
+        equal(WFPlace.models, "AI Providers", "65: the page of the keys")
+        equal(WFProviderClient.keyHint, " Check the API key in AI Providers.", "65: a refused key names the page")
+        equal(WFRun.title(ofOrigin: "tidy"), "Memory tidy", "67: the origin in words")
+
+        // 66: what an agent learnt by itself.
+        var team = WorkforceDoc.starter()
+        let mia = team.members[1].id
+        team.members[1].name = "Mia"
+        team.members[1].memory = [note("a", "2026-12-01", by: "Mia"), note("b", "2026-12-02", by: "Mia"), note("c", "2026-12-03")]
+        var skill = WFSkill(); skill.name = "Quotes"; skill.learnedBy = mia
+        team.skills = [skill]
+        equal(team.learntLine(of: team.members[1]), "Learnt by itself: 2 entries and 1 skill.", "66: entries and a skill")
+        team.members[1].memory.removeFirst()
+        team.skills = []
+        equal(team.learntLine(of: team.members[1]), "Learnt by itself: 1 entry and 0 skills.", "66: one entry")
+        team.members[1].memory = []
+        equal(team.learntLine(of: team.members[1]), "Nothing learnt by itself yet.", "66: nothing yet")
+
+        // 67: the extra line of the guidance.
+        check(WorkforceEngine.rememberHint.contains("\n- Save a fact worth knowing later (a decision, something learnt about the business or a customer) with kind \"note\".\n- Save only what will matter in a later task: a decision, a lasting fact, a preference, a promise, a lesson learnt. Not what the task itself says, not a passing detail, not what your memory already says.\n"), "67: only what matters is saved")
+
+        // The switch.
+        check(!WFMemoryRules(json: ["tidy": false]).tidy && WFMemoryRules(json: ["tidy": false]).json == ["tidy": false], "67: false switches the tidy off and is written back")
+        for on: JSONValue in [true, "no", .null] { check(WFMemoryRules(json: ["tidy": on]).tidy && WFMemoryRules(json: ["tidy": on]).isEmpty, "67: \(on) counts as left out") }
+        equal(WFMemoryRules(json: ["months": 6, "tidy": false]).json, ["months": 6, "tidy": false], "67: both are kept")
+        var dated = WorkforceDoc.starter()
+        check(dated.json["memoryTidiedAt"].isNull, "67: no time before the first tidy")
+        dated.memoryTidiedAt = at("2027-01-01T04:12:00Z")
+        equal((try? WorkforceDoc(json: dated.json))?.memoryTidiedAt, dated.memoryTidiedAt, "67: the time of the last tidy goes round")
+
+        // When it is due: the tidy's day starts at 04:00, local time.
+        var local = Calendar(identifier: .gregorian)
+        local.timeZone = TimeZone(identifier: "Asia/Singapore")!
+        func clock(_ text: String) -> Date { at(text + ":00+08:00") }
+        check(!WFMemoryTidy.isDue(last: clock("2026-12-31T20:10"), now: clock("2027-01-01T03:59"), calendar: local), "67: not due before 04:00")
+        check(WFMemoryTidy.isDue(last: clock("2026-12-31T20:10"), now: clock("2027-01-01T04:00"), calendar: local), "67: due at 04:00")
+        check(!WFMemoryTidy.isDue(last: clock("2027-01-01T04:05"), now: clock("2027-01-01T23:00"), calendar: local), "67: once a day")
+        check(WFMemoryTidy.isDue(last: nil, now: clock("2027-01-01T02:00"), calendar: local), "67: due when there was none")
+
+        // Which memories are read.
+        let last = at("2026-12-31T20:00:00Z")
+        let facts = (1...8).map { note("fact \($0)", "2026-12-0\($0)") }, rules = (1...5).map { note("rule \($0)", "2026-11-0\($0)", kind: .instruction) }
+        check(!WFMemoryTidy.isRead(Array(facts.prefix(7)) + rules, since: nil), "67: 7 facts and 5 instructions are not read")
+        check(!WFMemoryTidy.isRead(facts, since: last), "67: nothing saved since the last tidy")
+        check(WFMemoryTidy.isRead(facts, since: nil), "67: all of them count the first time")
+        check(WFMemoryTidy.isRead(Array(facts.dropLast()) + [note("fresh", "2027-01-01")], since: last), "67: one saved after it")
+        check(!WFMemoryTidy.isRead((1...8).map { note("kept \($0)", "2027-01-01", keep: true) }, since: nil), "67: kept entries do not count")
+
+        // The message.
+        let five = [note("Keep reports to one page", "2026-12-01", kind: .instruction), note("The office moves in December", "2026-11-02", why: "The lease ends", by: "Mia"),
+                    note("Short emails", "2026-12-20", section: "preference"), note("c", "2026-12-21"), note("d", "2026-12-22"), note("e", "2026-12-23")]
+        let message = WFMemoryTidy.message(what: "your own memory", memory: five, today: at("2027-01-01T05:00:00Z"))
+        check(message.hasPrefix("This is the daily tidy of a memory, not a task. Do no work and use no tools.\n\nThe memory: your own memory\nToday is 2027-01-01.\n\n## Stays as it is\n- 2026-12-01, instruction: Keep reports to one page\n\n## May go\n1. 2026-11-02, fact: The office moves in December (Why: The lease ends)\n2. 2026-12-20, preference: Short emails\n3. 2026-12-21, fact: c\n"), "67: the message lists what stays and numbers what may go")
+        check(message.hasSuffix("Answer with one JSON object and nothing else:\n{\"remove\": [{\"n\": 1, \"why\": \"out of date\"}], \"merge\": [{\"n\": [2, 5], \"note\": \"The one entry that replaces them\"}]}\nBoth lists may be empty."), "67: and ends with the form of the answer")
+        check(WFMemoryTidy.message(what: "x", memory: Array(five.dropFirst()), today: Date()).contains("## Stays as it is\nNothing.\n\n## May go"), "67: nothing stays")
+
+        // Reading the answer.
+        typealias Plan = WFMemoryTidy.Plan
+        equal(WFMemoryTidy.plan(#"{"remove":[{"n":1,"why":"out of date"}],"merge":[{"n":[2,3],"note":" One  note "}]}"#, count: 5),
+              Plan(removed: [.init(n: 1, why: "out of date")], merged: [.init(n: [2, 3], note: "One note")]), "67: a removal and a merge")
+        equal(WFMemoryTidy.plan(#"Sure. {"remove":[1,9,1.5,"2"],"merge":[]} Done."#, count: 5), Plan(removed: [.init(n: 1, why: "")]), "67: only a number of the list counts")
+        equal(WFMemoryTidy.plan(#"{"remove":[1],"merge":[{"n":[1,2],"note":"x"}]}"#, count: 5), Plan(removed: [.init(n: 1, why: "")]), "67: a number is used once, and a merge of one is dropped")
+        check(WFMemoryTidy.plan(#"{"remove":[1,2,3]}"#, count: 5) == nil, "67: more than half: nothing changes")
+        check(WFMemoryTidy.plan("not json", count: 5) == nil, "67: an answer that cannot be read")
+        equal(WFMemoryTidy.plan(#"{"merge":[{"n":[4,5],"note":"  "}]}"#, count: 5), Plan(), "67: a merge without a note is dropped")
+        equal(WFMemoryTidy.plan(#"{"remove":[{"n":2,"why":"\#(String(repeating: "y", count: 300))"}]}"#, count: 5)?.removed.first?.why.count, 200, "67: the reason is cut to 200")
+
+        // Applying it.
+        var memory = five
+        let listed = five.filter(WFMemoryTidy.mayGo)
+        let done = WFMemoryTidy.apply(WFMemoryTidy.plan(#"{"remove":[{"n":3,"why":"small"}],"merge":[{"n":[1,2],"note":"One note"}]}"#, count: 5)!, to: &memory, listed: listed)
+        equal(memory.map(\.text), ["Keep reports to one page", "One note", "d", "e"], "67: the removed one goes, the merge stands at its lowest number")
+        check(memory[1].part == .fact && memory[1].by == "Mia" && memory[1].why.isEmpty && memory[1].at == at("2026-12-20T00:00:00Z"), "67: it keeps its part and who saved it, loses the reason, and has the newest date")
+        check(done.merges == 1 && done.gone.map(\.note.text) == ["c", "The office moves in December", "Short emails"] && done.gone[0].why == "small" && done.gone[1].into == "One note", "67: what went is known, with why")
+        var changed = five
+        changed[3].text = "c, reworded"
+        WFMemoryTidy.apply(Plan(removed: [.init(n: 3, why: "")]), to: &changed, listed: listed)
+        equal(changed.count, 6, "67: an entry that changed since the message is left")
+
+        // Put back.
+        var back = memory
+        check(WFMemoryTidy.putBack(done.gone[0].note, into: &back) == nil && WFMemoryTidy.putBack(done.gone[0].note, into: &back) == nil, "67: put back, and again")
+        equal(back.map(\.text), ["Keep reports to one page", "One note", "c", "d", "e"], "67: once, at the place its date gives")
+        var crowded = (0..<100).map { note("n\($0)", "2026-12-01") }
+        equal(WFMemoryTidy.putBack(done.gone[0].note, into: &crowded), "This memory is full.", "67: a full memory refuses")
+
+        // The words.
+        equal([WFMemoryTidy.summary(removed: 3, merged: 1), WFMemoryTidy.summary(removed: 1, merged: 0), WFMemoryTidy.summary(removed: 0, merged: 2), WFMemoryTidy.summary(removed: 0, merged: 0)],
+              ["3 removed, 1 merged", "1 removed", "2 merged", "nothing to take out"], "67: the counts in words")
+        equal(WFTidyRecord.lastLine([], tidiedAt: nil), "Not tidied yet.", "67: before the first tidy")
+
+        // Looking back on what went wrong.
+        func failed(_ tools: Int, _ error: String = "The page did not load.") -> WFRun {
+            var run = WFRun()
+            (run.status, run.error) = (.failed, error)
+            run.steps = (0..<tools).map { _ in WFRunStep(at: Date(), kind: .tool, title: "web__open", detail: "{}") }
+            return run
+        }
+        check(WorkforceEngine.deservesReview(failed(3), fromOwner: false, tasksSince: 0) && !WorkforceEngine.deservesReview(failed(2), fromOwner: true, tasksSince: 20), "67: a failure after 3 tools is looked back on, after 2 not")
+        check(!WorkforceEngine.deservesReview(failed(6, "Stopped."), fromOwner: true, tasksSince: 0), "67: a stopped task is not")
+        let lesson = WorkforceEngine.reviewText(failed(3), fromOwner: true, ceo: "Alex")
+        check(lesson.contains("## What went wrong\nThe page did not load.\n") && !lesson.contains("## Your answer") && lesson.contains("1. What to do differently.") && lesson.hasSuffix("Saving nothing is a good answer."), "67: the look back on a failure")
+
+        // The tidy as a run: the coordinator reads the company's memory, and an agent its own.
+        let store = makeStore(), http = FakeHTTP(), engine = WorkforceEngine(store: store, http: http)
+        engine.tidiesMemory = true
+        let ceo = store.doc.ceo!.id, agent = store.doc.members.first { $0.isAgent && $0.id != store.doc.coordinator?.id }!
+        store.update(meta: true) { doc in
+            doc.changeMemory(of: ceo) { $0.memory = [note("Be kind", "2026-10-01", kind: .instruction)] + (1...8).map { note("company \($0)", "2026-12-0\($0)") } }
+            doc.changeMemory(of: agent.id) { $0.memory = (1...9).map { note("own \($0)", "2026-12-0\($0)") } }
+        }
+        http.handler = { _, index in
+            FakeHTTP.Answer(body: (["choices": [["message": ["role": "assistant", "content": .string(index == 0 ? #"{"remove":[{"n":1,"why":"out of date"}],"merge":[{"n":[2,3],"note":"Company two and three"}]}"# : #"{"remove":[1,2,3,4,5]}"#)]]]] as JSONValue).text())
+        }
+        let records = await engine.tidyMemories()
+        equal(records.map(\.name), ["Company", agent.displayName], "67: the company's memory, then the agent's own")
+        equal(store.doc.ceo?.memory.map(\.text), ["Be kind", "Company two and three"] + (4...8).map { "company \($0)" }, "67: the company's memory is tidied")
+        equal(store.doc.member(agent.id)?.memory.count, 9, "67: more than half of an agent's entries: nothing changes")
+        check(http.body(0)["tools"].isNull && (http.body(0)["messages"].arrayValue?.last?["content"].stringValue ?? "").hasPrefix("This is the daily tidy of a memory"), "67: the run has no tools, and gets the message")
+        check(store.runs.filter { $0.origin == WFMemoryTidy.origin }.count == 2 && store.runs.allSatisfy { WorkforceEngine.isQuiet($0.origin) }, "67: two runs with the origin tidy, and no look back after them")
+        check(store.doc.memoryTidiedAt != nil && store.tidyLog.count == 2 && store.tidyLog[0].removed == 1 && store.tidyLog[0].merged == 1 && store.tidyLog[0].gone.count == 3, "67: the time is set and what went is kept")
+        check(WFTidyRecord.lastLine(store.tidyLog, tidiedAt: store.doc.memoryTidiedAt).hasSuffix(": 1 removed, 1 merged."), "67: the line under the switch")
+        let first = store.tidyLog[0]
+        check(store.putBack(first.gone[0], of: first) == nil && store.doc.ceo?.memory.map(\.text).prefix(2) == ["Be kind", "company 1"] && store.tidyLog[0].gone.count == 2, "67: Put back adds it again, and it leaves the list")
+        let requests = http.requests.count
+        _ = await engine.tidyMemories()
+        equal(http.requests.count, requests, "67: nothing saved since: no memory is read again")
+        _ = await engine.tidyMemories(all: true)
+        equal(http.requests.count, requests + 1, "67: Tidy now reads every memory with 8 entries that may go (the company's has 7 now)")
     }
 
     // MARK: Teams (spec section 18)
@@ -2222,13 +2364,13 @@ struct WorkforceTests {
         let atlas = store.doc.coordinator!
         let run = await engine.run(atlas, input: "Hello", origin: "chat")
         equal(run.status, .failed, "(f) a 401 fails the run")
-        equal(run.error, "OpenAI 401: Incorrect API key provided. Check the API key in Providers ▸ AI models.", "(f) with the Settings hint")
+        equal(run.error, "OpenAI 401: Incorrect API key provided. Check the API key in AI Providers.", "(f) with the Settings hint")
         check(!run.error.contains("SECRETKEY"), "(f) and never the key")
 
         let bare = makeStore([:])
         let silent = FakeHTTP()
         let noKey = await WorkforceEngine(store: bare, http: silent).run(bare.doc.coordinator!, input: "Hello", origin: "chat")
-        equal(noKey.error, "Add a OpenAI API key in Providers ▸ AI models.", "no key fails before any request")
+        equal(noKey.error, "Add a OpenAI API key in AI Providers.", "no key fails before any request")
         equal(silent.requests.count, 0, "and nothing is sent")
 
         bare.settings.consented = false
@@ -3311,7 +3453,7 @@ struct WorkforceTests {
     /// Spec section 61: an agent's page in five groups.
     @MainActor
     static func agentPage() {
-        equal(WFAgentGroup.allCases.map(\.title), ["Who am I", "How I think", "My capabilities", "My channels", "My routines"], "agent page: the five groups")
+        equal(WFAgentGroup.allCases.map(\.title), ["Profile", "AI Model", "Memory", "Tools & Skills", "Channels", "Routines"], "66: the six groups of an agent's page")
 
         let store = makeStore()
         let engine = WorkforceEngine(store: store, http: FakeHTTP())

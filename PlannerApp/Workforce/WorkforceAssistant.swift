@@ -203,7 +203,7 @@ extension WFAssistant {
             }
             return -1
         }
-        return runs.map { (run: $0, depth: depth($0)) }.filter { $0.depth > 0 && $0.run.origin != WorkforceEngine.reviewOrigin }
+        return runs.map { (run: $0, depth: depth($0)) }.filter { $0.depth > 0 && !WorkforceEngine.isQuiet($0.run.origin) }
             .sorted { ($0.run.startedAt, $0.depth) < ($1.run.startedAt, $1.depth) }.map(\.run)
     }
 

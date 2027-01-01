@@ -64,7 +64,7 @@ final class HomeNavigationTests: XCTestCase {
     func testSixTabsOpenOnCEOUpdate() {
         let app = launch(["-workforceDemo"])
         XCTAssertTrue(tab(app, "Company").waitForExistence(timeout: 10))
-        for name in ["Workforce", "Project", "Schedules", "Workflows", "Settings"] { XCTAssertTrue(tab(app, name).exists, "\(name) tab") }
+        for name in ["Workforce", "Project", "Routines", "Workflows", "Settings"] { XCTAssertTrue(tab(app, name).exists, "\(name) tab") }
         // The bar is the app's own, so six tabs show and the system adds no More tab.
         XCTAssertEqual(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'tab.'")).count, 6)
         XCTAssertFalse(app.tabBars.firstMatch.exists)
@@ -87,9 +87,9 @@ final class HomeNavigationTests: XCTestCase {
         go(app, "Company", "Calendar")
         XCTAssertTrue(app.navigationBars["Schedule"].waitForExistence(timeout: 5))
         shoot("schedule")
-        // Schedules has one page since the Calendar moved to Company, so it shows no bar of pages.
-        go(app, "Schedules")
-        XCTAssertTrue(app.navigationBars["Scheduled jobs"].waitForExistence(timeout: 5))
+        // Routines has one page since the Calendar moved to Company, so it shows no bar of pages.
+        go(app, "Routines")
+        XCTAssertTrue(app.navigationBars["Scheduled Jobs"].waitForExistence(timeout: 5))
         go(app, "Project", "Projects")
         XCTAssertTrue(app.navigationBars["Projects"].waitForExistence(timeout: 5))
     }
@@ -157,7 +157,7 @@ final class HomeNavigationTests: XCTestCase {
         let instructions = text(app, containing: "Keep the owner's week clear.")
         scroll(app, until: instructions)
         XCTAssertTrue(instructions.waitForExistence(timeout: 5), "the agent file's instructions")
-        // The model is in the group How I think, the tools and skills in My capabilities (spec section 61).
+        // The model is in the group AI Model, the tools and skills in Tools & Skills (spec section 66).
         element(app, "workforce.member.group.think").tap()
         let runsOn = text(app, containing: "runs on Claude Code on the Mac")
         scroll(app, until: runsOn)

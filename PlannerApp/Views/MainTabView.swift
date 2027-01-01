@@ -13,7 +13,7 @@ final class AppNavigator {
             case .company: return "Company"
             case .workforce: return "Workforce"
             case .project: return "Project"
-            case .schedules: return "Schedules"
+            case .schedules: return "Routines"
             case .workflows: return "Workflows"
             case .settings: return "Settings"
             }
@@ -60,7 +60,7 @@ final class AppNavigator {
             case .work: return "Work"
             case .workflows: return "Workflows"
             case .executions: return "Executions"
-            case .jobs: return "Scheduled jobs"
+            case .jobs: return "Scheduled Jobs"
             case .schedule: return "Calendar"
             case .settings: return "Settings"
             }

@@ -951,3 +951,25 @@ Spec section 64. The Settings page is called **Providers** on the Mac (`WFPlace.
 program's own sign-in (`codex login --device-auth`, `claude auth login`) and `WFSignInSheet` shows the link and code; the
 parsing is `WFSignIn` in `WorkforceProviders.swift`. New provider `.minimax`. **Not tried with a real account sign-in.**
 Removing a company (the rest of section 64) is LahLah OPC only: this app has one company.
+
+## 4.39: Routines, AI Providers and Company Setting; an agent's page in six groups; the daily memory tidy
+
+Spec sections 65, 66 and 67.
+
+- **Sidebar** (`Views/MacRootView.swift`): Company = Company Profile, Company Ontology, Company Memory, **AI Providers**
+  (`SidebarItem.aiProviders`, page `MacAIProvidersPage`, a dot while the choice in use does not work), **Company Setting**
+  (was Providers; tabs Agents, General, Data, About). Work = Projects, Tasks, **Archive**. **Routines** (was Schedules) =
+  **Scheduled Jobs** (`SidebarItem.scheduledJobs`, `WFJobsView(flows: false)`: the timetable of team jobs and this Mac's
+  jobs, where a job is made and timed). Workflows = **Agentic Workflows**, with a button to Scheduled Jobs. The words that
+  point to a page are in `WFPlace` (`WorkforceProviders.swift`); the phone keeps "Settings".
+- **An agent's page** (`WFAgentGroup` in `WorkforceLive.swift`): Profile, AI Model, Memory, Tools & Skills, Channels,
+  Routines. Memory holds Learns from its work (with the count of what it learnt by itself), Agent memory, Rules for this
+  memory and Project memory. The company's memory is only on Company ▸ Company Memory.
+- **Daily tidy** (`WorkforceMemoryTidy.swift`, pure; the run is `WorkforceEngine.tidyMemories`): once a day from 04:00,
+  on a desktop that runs agents, each memory (company, open projects, teams, agents) with 8 or more entries that may go
+  and a new entry since the last tidy is read by its agent, which answers what to remove or merge. Kept entries never go,
+  and not more than half in one tidy. What went is in `memory-tidy.json` on this Mac for 30 days, with **Put back**
+  (`WFTidyLogSection` on the Company Memory page, next to the switch and **Tidy now**). A tidy is one model call per
+  memory read. An agent also looks back after a task that failed with 3 or more tool steps.
+- Pictures: `-debugSidebar scheduledJobs`, `-debugSidebar aiProviders`, `-debugSidebar archive -debugSidebarEnd YES`.
+- **Not tried**: a tidy with a real model (the tests use a scripted one), and the signed build's first daily tidy.

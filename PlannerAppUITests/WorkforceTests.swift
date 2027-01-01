@@ -82,8 +82,8 @@ final class WorkforceTests: XCTestCase {
         let atlas = element(app, "workforce.member.Atlas")
         XCTAssertTrue(atlas.waitForExistence(timeout: 10))
         atlas.tap()
-        // The agent's memory is in the group How I think (spec section 61).
-        let think = element(app, "workforce.member.group.think")
+        // The agent's memory is in the group Memory (spec section 66).
+        let think = element(app, "workforce.member.group.memory")
         XCTAssertTrue(think.waitForExistence(timeout: 5))
         think.tap()
         // Short drags: a full swipe throws the tabs past the top of an iPad's sheet.
@@ -125,7 +125,7 @@ final class WorkforceTests: XCTestCase {
         planner.switches.firstMatch.tap()
         XCTAssertEqual(planner.value as? String, "0", "switched off, and still on the list")
         shot(app, "allow-list")
-        element(app, "workforce.member.group.think").tap()
+        element(app, "workforce.member.group.memory").tap()
         let preferences = element(app, "workforce.memory.part.preference")
         for _ in 0..<12 where !(preferences.exists && preferences.isHittable) { app.swipeUp() }
         preferences.tap()

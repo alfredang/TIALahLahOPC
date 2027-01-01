@@ -608,6 +608,8 @@ final class WorkforceMacSupport {
         let workforce = Workforce.shared
         workforce.engine.externalRunners = [.claudeCode: WFClaudeCodeRunner(store: workforce.store), .codex: WFCodexRunner(store: workforce.store)]
         workforce.engine.localConnectors = MacConnectors.shared
+        // The Mac does the daily tidy of the memories (spec section 67); the phone does not.
+        workforce.engine.tidiesMemory = true
         workforce.localFacts = MacAgentFacts.shared
         // Skills from skills.sh (spec section 59): fetched as a zip from GitHub, added only after the CEO's yes.
         workforce.engine.skillFinder = { try await WFSkillFetcher.find($0) }

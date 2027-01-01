@@ -11,7 +11,7 @@ struct PlannerMacApp: App {
     /// command below and the toolbar button stay in sync via UserDefaults.
     @AppStorage("hermesPanelVisible") private var hermesVisible = true
     @AppStorage("sidebarVisible") private var showsSidebar = true
-    /// Providers ▸ Run in background: the menu bar item, and staying on with the window closed.
+    /// Company Setting ▸ General ▸ Run in background: the menu bar item, and staying on with the window closed.
     @AppStorage(MacCommands.keepRunningKey) private var keepsRunning = true
 
     /// Applies the saved Light/Dark/System default before the first window draws.
@@ -224,7 +224,7 @@ private struct NewWindowButton: View {
 final class PlannerMacAppDelegate: NSObject, NSApplicationDelegate {
     /// Closing the window must not quit Planner — reminders, the agent bridge and the
     /// background jobs keep running; the Dock icon and the menu bar item reopen the window.
-    /// Providers ▸ Run in background can switch that off.
+    /// Company Setting ▸ General ▸ Run in background can switch that off.
     @objc func quit(_ event: NSAppleEventDescriptor, reply: NSAppleEventDescriptor) {
         MainActor.assumeIsolated { Self.leave() }
     }

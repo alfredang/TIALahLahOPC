@@ -47,7 +47,7 @@ struct AppSectionView: View {
         case .work: stack("Work") { WFWorkView() }
         case .workflows: stack("Workflows") { WorkflowsPhoneView() }
         case .executions: stack("Executions") { ExecutionsPhoneView() }
-        case .jobs: stack("Scheduled jobs") { JobsPhoneView() }
+        case .jobs: stack("Scheduled Jobs") { JobsPhoneView() }
         case .schedule: CalendarView()
         case .settings: stack("Settings") { SettingsPhoneView() }
         }
@@ -333,7 +333,7 @@ struct WorkflowsPhoneView: View {
 
                 WFHeader("Scheduled workflows (\(jobs.count))").padding(.top, 12)
                 if jobs.isEmpty {
-                    Text("No scheduled workflows yet. Add a job under Schedules, Scheduled jobs: it appears here with its steps and every execution.")
+                    Text("No scheduled workflows yet. Add a job under Routines, Scheduled Jobs: it appears here with its steps and every execution.")
                         .font(.ll(.callout)).foregroundStyle(Theme.secondaryText)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .cardSurface()

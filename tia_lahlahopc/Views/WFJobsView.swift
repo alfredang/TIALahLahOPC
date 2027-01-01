@@ -1,34 +1,46 @@
 import SwiftUI
 
-/// Schedules ▸ Scheduled jobs: every agent's jobs in one list, with a form to add one, as in LahLah
-/// OPC. This Mac's other schedulers (Digital Workforce, Hermes, OpenClaw) have a list of their own.
+/// Two pages over the same jobs, as in LahLah OPC (spec section 65). Routines ▸ Scheduled Jobs (`flows` false) is
+/// where a job is made and timed: a press on one opens its form. Workflows ▸ Agentic Workflows (`flows` true) draws
+/// each job as a workflow with its executions. This Mac's other schedulers (Digital Workforce, Hermes, OpenClaw)
+/// have a list of their own.
 struct WFJobsView: View {
+    var flows = true
     private enum Look: String { case team, execution, mac }
     /// `-debugWorkflows execution` opens another look, for a picture.
     @State private var look = Look(rawValue: UserDefaults.standard.string(forKey: "debugWorkflows") ?? "") ?? .team
+    /// The workflow that Agentic Workflows opens when it is next shown: set by "Open the workflow" on Scheduled Jobs.
+    @MainActor static var toOpen: String?
     /// The workflow that is open, by its job's id.
     @State private var opened: String? = UserDefaults.standard.string(forKey: "debugWorkflow")
 
     var body: some View {
         VStack(spacing: 0) {
-            if opened == nil {
-                LLPageHeader(title: "Agentic workflows") {
+            if !flows {
+                LLPageHeader(title: "Scheduled Jobs") { EmptyView() }
+            } else if opened == nil {
+                LLPageHeader(title: "Agentic Workflows") {
                     LLSegmented(options: [(Look.team, "Team workflows"), (.execution, "Execution"), (.mac, "Other jobs on this Mac")], selection: $look)
                         .accessibilityIdentifier("workforce.jobs.look")
                 }
             }
-            switch look {
-            case .team: WFTeamJobs(opened: $opened)
+            switch flows ? look : .team {
+            case .team: WFTeamJobs(flows: flows, opened: $opened)
             case .execution: WFAllRunsView()
             case .mac: MacSchedulePane()
             }
         }
         .background(Theme.bg)
+        .onAppear {
+            if flows, let id = WFJobsView.toOpen { (look, opened) = (.team, id) }
+            WFJobsView.toOpen = nil
+        }
     }
 }
 
 private struct WFTeamJobs: View {
     @Environment(Workforce.self) private var workforce
+    var flows = true
     @Binding var opened: String?
     /// The workflow was opened by its status, so it opens on its executions.
     @State private var onRuns = false
@@ -39,6 +51,8 @@ private struct WFTeamJobs: View {
     @State private var waiting: Job?
     @State private var editingMac: MacJob?
     @State private var deletingMac: MacJob?
+    /// One job of this Mac to delete on Scheduled Jobs, where a part is a row of its own.
+    @State private var deletingOne: MacJob?
     /// Cards, three in a row, or a list: the owner's choice, remembered.
     @AppStorage("workflows.layout") private var layout = "cards"
 
@@ -70,9 +84,9 @@ private struct WFTeamJobs: View {
     }
 
     private func entries(now: Date) -> [Entry] {
-        (jobs(now: now).map(Entry.team) + mac.workflows.map { job in
+        (jobs(now: now).map(Entry.team) + (flows ? mac.workflows.map { job in
             .mac(job, next: mac.parts(job).compactMap { next($0, now: now) }.min())
-        })
+        } : mac.jobs.map { .mac($0, next: next($0, now: now)) }))
         .sorted { ($0.next ?? .distantFuture, $0.name) < ($1.next ?? .distantFuture, $1.name) }
     }
 
@@ -83,7 +97,9 @@ private struct WFTeamJobs: View {
     var body: some View {
         TimelineView(.periodic(from: .now, by: 30)) { timeline in
             let jobs = entries(now: timeline.date)
-            if opened == WFOnboarding.origin {
+            if !flows {
+                timetable(jobs)
+            } else if opened == WFOnboarding.origin {
                 WFOnboardingView(opensOn: onRuns ? "execution" : UserDefaults.standard.string(forKey: "debugWorkflowTab") ?? "workflow", close: { opened = nil })
             } else if let open = jobs.first(where: { $0.id == opened }) {
                 WFWorkflowView(name: open.name.isEmpty ? "Untitled job" : open.name, parts: flows(open), close: { opened = nil }, opensOn: onRuns ? "execution" : nil)
@@ -91,34 +107,26 @@ private struct WFTeamJobs: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     HStack(spacing: 10) {
-                        Text("Work your agents do on a timetable. Open one to see its steps and its runs. They run while TIA LahLah OPC is open or in the menu bar.")
+                        Text("Agentic workflows: work your agents do on a timetable. Open one to see its steps and its executions. They run while TIA LahLah OPC is open or in the menu bar.")
                             .font(.ll(size: 14)).foregroundStyle(LL.muted)
                         Spacer(minLength: 0)
                         WFLayoutSwitch(layout: $layout)
-                        if let first = store.doc.coordinator ?? agents.first {
-                            Button("New scheduled job") { editing = Editing(memberID: first.id, schedule: WFSchedule()) }
-                                .llButton(prominent: true)
-                                .accessibilityIdentifier("workforce.addJob")
-                        } else {
+                        if agents.isEmpty {
                             Button("Add an agent first") { MacCommands.shared.page = .agent }.llButton()
+                        } else {
+                            Button { MacCommands.shared.page = .scheduledJobs } label: { Label { Text("Scheduled Jobs") } icon: { LLIcon("clock", size: 13) } }
+                                .llButton()
+                                .accessibilityIdentifier("workforce.jobs.scheduled")
                         }
                     }
-                    if !store.settings.runsAgentsHere {
-                        warning("Agents are switched off on this Mac, so no job starts here. Turn on “Run agents on this Mac” in Providers.")
-                    } else if !store.settings.consented, !jobs.isEmpty {
-                        HStack {
-                            warning("Jobs start after you agree to what agents send to your model provider.")
-                            Spacer(minLength: 0)
-                            Button("Review and agree") { asking = true }.llButton()
-                        }
-                    }
+                    warnings(jobs)
                     let standings = Dictionary(jobs.map { ($0.id, flows($0).map { ($0, status($0)) }) }, uniquingKeysWith: { first, _ in first })
                     if let all = WFWorkflowStatus.summary(standings.values.map { WFWorkflowStatus.whole($0.map(\.1.state)) }) {
                         Text(all).font(.ll(size: 14, weight: .semibold)).foregroundStyle(LL.ink).accessibilityIdentifier("workforce.jobs.summary")
                     }
                     onboardingRow
                     if jobs.isEmpty {
-                        Text("No scheduled jobs yet. Try a morning brief: every day at 7:00, “List today's appointments and the three tasks that matter most.”")
+                        Text("No scheduled job yet. Make one under Routines ▸ Scheduled Jobs, and it is drawn here as a workflow.")
                             .foregroundStyle(LL.muted)
                     } else if layout != "list" {
                         LazyVGrid(columns: WFLayoutSwitch.threeCards, alignment: .leading, spacing: 10) {
@@ -157,6 +165,10 @@ private struct WFTeamJobs: View {
                             titleVisibility: .visible, presenting: deletingMac) { job in
             Button("Delete", role: .destructive) { mac.parts(job).reversed().forEach(mac.delete) }
         } message: { job in Text(mac.parts(job).count > 1 ? "Its \(mac.parts(job).count) parts, their instructions and notes go too." : "Its instructions and notes go too.") }
+        .confirmationDialog("Delete \(deletingOne.map(mac.title) ?? "this job")?", isPresented: Binding(get: { deletingOne != nil }, set: { if !$0 { deletingOne = nil } }),
+                            titleVisibility: .visible, presenting: deletingOne) { job in
+            Button("Delete", role: .destructive) { mac.delete(job) }
+        } message: { _ in Text("Its instructions and notes go too.") }
         .sheet(isPresented: $asking, onDismiss: { waiting = nil }) {
             WFConsentSheet { if let job = waiting { start(job) } }
         }
@@ -164,6 +176,116 @@ private struct WFTeamJobs: View {
                             titleVisibility: .visible, presenting: deleting) { schedule in
             Button("Delete", role: .destructive) { store.deleteJob(schedule.id) }
         }
+    }
+
+    @ViewBuilder private func warnings(_ jobs: [Entry]) -> some View {
+        if !store.settings.runsAgentsHere {
+            warning("Agents are switched off on this Mac, so no job starts here. Turn on “Run agents on this Mac” in Company Setting ▸ Agents.")
+        } else if !store.settings.consented, !jobs.isEmpty {
+            HStack {
+                warning("Jobs start after you agree to what agents send to your model provider.")
+                Spacer(minLength: 0)
+                Button("Review and agree") { asking = true }.llButton()
+            }
+        }
+    }
+
+    /// Routines ▸ Scheduled Jobs: every job as a row with its times, its switch and its buttons. A press opens its form.
+    private func timetable(_ jobs: [Entry]) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                HStack(spacing: 10) {
+                    Text("Scheduled jobs: give an agent work to do at set times. Each job is an agentic workflow: its steps and executions are under Workflows.")
+                        .font(.ll(size: 14)).foregroundStyle(LL.muted)
+                    Spacer(minLength: 0)
+                    if let first = store.doc.coordinator ?? agents.first {
+                        Button("New scheduled job") { editing = Editing(memberID: first.id, schedule: WFSchedule()) }
+                            .llButton(prominent: true)
+                            .accessibilityIdentifier("workforce.addJob")
+                    } else {
+                        Button("Add an agent first") { MacCommands.shared.page = .agent }.llButton()
+                    }
+                }
+                warnings(jobs)
+                if jobs.isEmpty {
+                    Text("No scheduled jobs yet. Try a morning brief: every day at 7:00, “List today's appointments and the three tasks that matter most.”")
+                        .foregroundStyle(LL.muted)
+                } else {
+                    VStack(spacing: 0) {
+                        ForEach(jobs) { job in
+                            switch job {
+                            case .team(let team): timeRow(team)
+                            case .mac(let part, let next): timeRow(part, next: next)
+                            }
+                            if job.id != jobs.last?.id { Rectangle().fill(LL.hairline).frame(height: 1) }
+                        }
+                    }
+                    .llRows()
+                    .accessibilityIdentifier("workforce.scheduledJobs.rows")
+                }
+            }
+            .padding(20)
+        }
+    }
+
+    private func timeLabel(_ name: String, tag: String, facts: String, last: Date?, dim: Bool, edit: @escaping () -> Void) -> some View {
+        Button(action: edit) {
+            HStack(spacing: 10) {
+                LLDisc(icon: "clock")
+                VStack(alignment: .leading, spacing: 1) {
+                    HStack(spacing: 7) {
+                        Text(name).font(.ll(size: 14, weight: .semibold)).foregroundStyle(LL.ink).lineLimit(1)
+                        LLTag(tag)
+                    }
+                    Text(facts + (last.map { "   Last run \(Self.stamp($0))" } ?? "")).font(.ll(size: 12.5)).foregroundStyle(LL.muted).lineLimit(1)
+                }
+                Spacer(minLength: 0)
+            }
+            .contentShape(Rectangle())
+            .opacity(dim ? 0.55 : 1)
+        }
+        .buttonStyle(.plain)
+        .help("Edit the job")
+        .accessibilityIdentifier("workforce.scheduledJob.\(name)")
+    }
+
+    private func openFlow(_ id: String) {
+        WFJobsView.toOpen = id
+        MacCommands.shared.page = .jobs
+    }
+
+    private func timeRow(_ job: Job) -> some View {
+        let name = name(job.schedule)
+        return HStack(spacing: 8) {
+            timeLabel(name, tag: job.agent.displayName, facts: facts(job), last: job.schedule.lastRunAt, dim: job.next == nil) {
+                editing = Editing(memberID: job.agent.id, schedule: job.schedule)
+            }
+            LLIconButton("calendar-clock", "Open the workflow of \(name)") { openFlow(job.id) }
+            controls(job, spread: false)
+        }
+        .padding(.leading, 12).padding(.trailing, 10).padding(.vertical, 8)
+    }
+
+    /// A job that stays on this Mac. A part of a workflow is a row of its own, named with its workflow.
+    private func timeRow(_ job: MacJob, next: Date?) -> some View {
+        let running = mac.running.contains(job.id), name = mac.title(job)
+        return HStack(spacing: 8) {
+            timeLabel(name, tag: job.memberId == nil ? "This Mac" : store.doc.member(job.memberId)?.displayName ?? "No agent",
+                      facts: facts(job, next: next, running: running), last: mac.records[job.id]?.lastRun, dim: next == nil && !running) { editingMac = job }
+            LLIconButton("calendar-clock", "Open the workflow of \(name)") { openFlow(mac.top(job).id) }
+            if running { ProgressView().controlSize(.small) }
+            Toggle("\(name) on", isOn: Binding(get: { job.enabled }, set: { on in
+                var changed = job
+                changed.enabled = on
+                mac.save(changed)
+            }))
+            .toggleStyle(.switch).controlSize(.small).tint(LL.ember).labelsHidden()
+            if running { LLIconButton("square", "Stop \(name)") { mac.stop(job) } }
+            else { LLIconButton("play", "Run \(name) now") { run(job) } }
+            LLIconButton("pencil", "Edit \(name)") { editingMac = job }
+            LLDeleteButton(label: "Delete \(name)") { deletingOne = job }.fixedSize()
+        }
+        .padding(.leading, 12).padding(.trailing, 10).padding(.vertical, 8)
     }
 
     /// The parts of a workflow, one for most, as the workflow page shows them.

@@ -109,7 +109,7 @@ final class MacSignIn {
     }
 }
 
-/// Whether Claude Code and Codex are signed in on this Mac, for Providers ▸ AI models and its tab's dot.
+/// Whether Claude Code and Codex are signed in on this Mac, for Company ▸ AI Providers and its row's dot.
 @MainActor @Observable
 final class MacSubscriptions {
     static let shared = MacSubscriptions()

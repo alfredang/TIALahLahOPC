@@ -23,6 +23,8 @@ struct WFMemoryRules: Hashable, Sendable {
     /// Nil when nobody chose. 0 is never.
     var months: Int?
     var text = ""
+    /// The daily tidy of the memories (spec section 67). Only `false` is written; only the company's counts.
+    var tidy = true
     var extra: [String: JSONValue] = [:]
 
     init(months: Int? = nil, text: String = "") { (self.months, self.text) = (months, WFMemoryRules.clean(text)) }
@@ -31,6 +33,7 @@ struct WFMemoryRules: Hashable, Sendable {
         var reader = JSONReader(json)
         months = reader.take("months").doubleValue.flatMap { $0 == $0.rounded() && (0...Double(WFMemoryRules.most)).contains($0) ? Int($0) : nil }
         text = WFMemoryRules.clean(reader.string("text"))
+        if case .bool(false) = reader.take("tidy") { tidy = false }
         extra = reader.rest
     }
 
@@ -39,11 +42,12 @@ struct WFMemoryRules: Hashable, Sendable {
         if let months { object["months"] = .number(Double(months)) }
         let text = WFMemoryRules.clean(text)
         if !text.isEmpty { object["text"] = .string(text) }
+        if !tidy { object["tidy"] = .bool(false) }
         return .object(object)
     }
 
     /// Rules that say nothing are left out of the file.
-    var isEmpty: Bool { months == nil && WFMemoryRules.clean(text).isEmpty && extra.isEmpty }
+    var isEmpty: Bool { months == nil && WFMemoryRules.clean(text).isEmpty && tidy && extra.isEmpty }
 
     static func clean(_ text: String) -> String {
         String(text.trimmingCharacters(in: .whitespacesAndNewlines).prefix(textLimit)).trimmingCharacters(in: .whitespacesAndNewlines)

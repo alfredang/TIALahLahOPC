@@ -44,14 +44,15 @@ struct MacSettingsPane: View {
     @State private var pendingBackup: (backup: PlannerBackup, adds: PlannerBackup.Restored)?
     @State private var backupNote = ""
 
-    /// The tabs of Settings (spec section 50). The one last opened stays open until the app is closed.
+    /// The tabs of Company Setting (spec section 65). The one last opened stays open until the app is closed.
+    /// What new agents run on has a page of its own, AI Providers.
     enum Tab: String, CaseIterable {
-        case ai = "AI models", agents = "Agents", general = "General", data = "Data", about = "About"
+        case agents = "Agents", general = "General", data = "Data", about = "About"
         #if DEBUG
         /// `-debugSettingsTab General` for pictures.
-        static var last = UserDefaults.standard.string(forKey: "debugSettingsTab").flatMap(Tab.init) ?? .ai
+        static var last = UserDefaults.standard.string(forKey: "debugSettingsTab").flatMap(Tab.init) ?? .agents
         #else
-        static var last = Tab.ai
+        static var last = Tab.agents
         #endif
     }
     @State private var tab = Tab.last
@@ -61,7 +62,6 @@ struct MacSettingsPane: View {
             tabs
             Group {
                 switch tab {
-                case .ai: MacAIModels()
                 case .agents: Form { agentsSection; safetySection; webhookSection; CompanySystemsSection(); terminalSection }
                 case .general: Form { appearanceSection; meSection; alertSection; whatsAppSection; startupSection }
                 case .data: Form { WFTeamFileSection(); backupSection; CalendarSyncSection(); maintenanceSection; morePagesSection }
@@ -70,18 +70,17 @@ struct MacSettingsPane: View {
             }
             .formStyle(.llWide)
         }
-        .llPage("Providers")
+        .llPage("Company Setting")
         .task { power = await PowerSettings.status() }
-        .task { await MacSubscriptions.shared.check() }
     }
 
-    /// A tab with something to do has a dot: no AI that works yet, or a new version.
+    /// A tab with something to do has a dot: a new version.
     private var tabs: some View {
         HStack(spacing: 4) {
             ForEach(Tab.allCases, id: \.self) { item in
-                let on = item == tab, setup = WFAISetup(workforce.store)
+                let on = item == tab
                 let update = item == .about && SelfUpdate.shared.hasNew
-                let todo = update || (item == .ai && !MacSubscriptions.shared.states.isEmpty && !setup.isReady(setup.inUse))
+                let todo = update
                 Button { tab = item; Tab.last = item } label: {
                     HStack(spacing: 6) {
                         Text(item.rawValue).font(.ll(size: 13.5, weight: .semibold)).foregroundStyle(on ? LL.ink : LL.muted)
@@ -447,4 +446,14 @@ struct MacSettingsPane: View {
     MacSettingsPane()
         .environment(Workforce.shared)
         .frame(width: 420, height: 300)
+}
+
+/// Company ▸ AI Providers (spec section 65): what new agents run on, on a page of its own.
+struct MacAIProvidersPage: View {
+    var body: some View {
+        MacAIModels()
+            .formStyle(.llWide)
+            .llPage("AI Providers")
+            .task { await MacSubscriptions.shared.check() }
+    }
 }

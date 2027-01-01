@@ -3290,3 +3290,191 @@ under it. A press opens the window **Sign in with Claude subscription** or **Sig
 - `https://evil.example/claude.ai`, `https://claude.ai.evil.example/x` and `http://claude.ai/x` give no link.
 - Pasted codes: ` abc#def ` is `abc#def`; an empty one, `a b` and 2001 characters are refused.
 - With `ab12cd34` open, Remove company opens `main` and moves `companies/ab12cd34`. With `main` open it is refused.
+
+## 65. Routines, AI Providers and Company Setting: the names in the sidebar
+
+For the desktop apps (LahLah OPC and TIA LahLah OPC). Both have the same parts, with the same rows, in this order. A name in
+the sidebar, and the title of its page, has a capital at the start of each word.
+
+| Part | Rows |
+|---|---|
+| Company | Company Profile, Company Ontology, Company Memory, AI Providers, Company Setting |
+| CEO | as section 36 |
+| Workforce | Org Chart, Teams, Human, Agent |
+| Work | Projects, Tasks, Archive |
+| Routines | Scheduled Jobs |
+| Workflows | Agentic Workflows |
+| Plugins | Connectors, Skills, Channels |
+
+- **Routines** is the part that was Schedules. **Archive** is in Work, after Tasks.
+- **Scheduled Jobs** (was "Scheduled jobs") is where a job is made and timed: every job with its agent, its times, the next
+  run, a switch, Run now, Open the workflow, Edit and Delete, and **New scheduled job**. TIA LahLah OPC lists its jobs that
+  stay on the Mac there too. **Agentic Workflows** (was "Agentic workflows") draws each job as a workflow with its
+  executions (sections 27 and 40), and has a button **Scheduled Jobs**. A new job is made on Scheduled Jobs only.
+- **AI Providers** is a page of its own: what the tab AI models of section 50 held (what new agents run on, the choices, the
+  sign-in of section 64). Its row has a dot while the choice in use does not work.
+- **Company Setting** is the page that section 64 calls Providers, without that tab: **Agents**, **General**, **Data**,
+  **About**. It opens on Agents, and on the tab last opened until the app is closed. Its row has a dot when a new version
+  is there.
+- Every line that says where to go follows: `AI Providers`, `Company Setting ▸ Agents`, `Company Setting ▸ Data`,
+  `Routines ▸ Scheduled Jobs`, `Workflows ▸ Agentic Workflows`, `Company ▸ Company Memory`. Wherever sections 1 to 64 say
+  Providers ▸ AI models of a desktop app, read AI Providers; Providers with another tab, read Company Setting; Schedules ▸
+  Scheduled jobs, read Routines ▸ Scheduled Jobs.
+- An error that says where a key goes names the page: on a desktop app `Check the API key in AI Providers.` and
+  `Add a Claude API key in AI Providers.`; on the phone `Settings ▸ AI models`, as before.
+- **The phone** keeps its Settings. Its tab Schedules is **Routines**, and the page in it is **Scheduled Jobs**.
+
+### Test vectors
+- The rows of Company, in order: Company Profile, Company Ontology, Company Memory, AI Providers, Company Setting.
+- The rows of Work: Projects, Tasks, Archive. The rows of Routines: Scheduled Jobs. The rows of Workflows: Agentic Workflows.
+- The tabs of Company Setting: Agents, General, Data, About.
+- On a desktop app, a run of an agent on OpenAI without a key fails with `Add a OpenAI API key in AI Providers.`, and a
+  refused key with `OpenAI 401: Incorrect API key provided. Check the API key in AI Providers.`
+
+## 66. An agent's page in six groups
+
+This replaces the five groups of section 61. What a part holds is as section 61 says unless it is said here.
+
+| Group | What is in it, in this order |
+|---|---|
+| `Profile` | what `Who am I` held |
+| `AI Model` | Model; Knowledge base; Usage; Providers |
+| `Memory` | Learns from its work; Agent memory; Rules for this memory; Project memory |
+| `Tools & Skills` | what `My capabilities` held |
+| `Channels` | what `My channels` held |
+| `Routines` | what `My routines` held |
+
+### Memory
+- **Learns from its work** is the switch of section 17 (`member.learns`), with the line "After a task it looks back once and
+  improves its memory and skills. That is one more model call." Under it, what the agent learnt by itself: the entries of
+  its own memory that it saved itself (those with `by`), and the skills it wrote (`learnedBy`):
+  `Learnt by itself: 7 entries and 2 skills.` One is `1 entry`, `1 skill`. With neither: `Nothing learnt by itself yet.`
+- **Agent memory** is the agent's own memory in the four parts of section 48, with the two file buttons on a desktop.
+- **Rules for this memory** is what section 56 says of an agent's own memory.
+- **Project memory** is as section 61 says.
+- **The company's memory is not shown here.** One line stands in its place: "The company's memory is shared by every agent.
+  It is in Company ▸ Company Memory." Everything about the company's memory (its entries, its rules, the daily tidy of
+  section 67) is on the Company Memory page.
+
+### Routines
+- The line under the scheduled jobs says: "Change them in Routines ▸ Scheduled Jobs."
+
+### Test vectors
+- The groups are `Profile`, `AI Model`, `Memory`, `Tools & Skills`, `Channels`, `Routines`.
+- An agent Mia whose memory has two entries with `by: "Mia"` and one without, and one skill with her id in `learnedBy`:
+  `Learnt by itself: 2 entries and 1 skill.` With one entry and no skill: `Learnt by itself: 1 entry and 0 skills.`
+  With neither: `Nothing learnt by itself yet.`
+
+## 67. A memory that keeps what matters: the daily tidy, and learning from what went wrong
+
+Three memories carry the company (sections 17, 20 and 56). **Each agent has its own**: what it learnt about its own job.
+**Each project has one**: every agent that works on the project reads it and adds to it. **The company has one**: every
+agent reads it before every task. (A team has one too.) This section keeps them small and true.
+
+### Only what matters is saved
+`## Using your memory` has one more line, after "Save a fact worth knowing later …":
+
+    - Save only what will matter in a later task: a decision, a lasting fact, a preference, a promise, a lesson learnt. Not what the task itself says, not a passing detail, not what your memory already says.
+
+### The daily tidy
+Once a day an agent reads each memory and takes out what is out of date, repeated or too small to matter. A desktop app
+does it (LahLah OPC, TIA LahLah OPC). The phone does not.
+
+- **The switch** is `memoryRules.tidy`: `false` switches the tidy off. Left out it is on; any other value counts as left
+  out. `memoryTidiedAt`, at the top of the team file, is when the last tidy started, so that one device does it once a
+  day. Both are left out when they say nothing.
+- **When.** The tidy's day starts at 04:00, local time. At the hourly look of section 56 the tidy is due when
+  `memoryTidiedAt` is missing or before the last 04:00. It starts only when agents run on this computer, the owner agreed
+  to the data notice, and no agent is working. Otherwise it waits for the next look. `memoryTidiedAt` is set when it starts.
+- **Which memories.** In this order: the company's, each project's that is not archived, each team's, each agent's own.
+  One is read only when it has **8** entries or more that may go, and one of its entries was saved after the tidy before
+  (all of them count the first time).
+- **Who reads it.** An agent's own memory: that agent, when it is Active. The company's, a project's and a team's: the
+  coordinator (section 1). Without one, it is left.
+- **What may go:** a fact, a preference or a commitment that is not kept. An instruction and a kept entry never go, and
+  are never changed (section 56).
+- **The run** has the origin `tidy`. It has no tools at all. Like a look back it is not a task: no diary line, no look
+  back, nothing in CEO Update, and it is left out wherever a look back is. In a list of runs its origin reads "Memory tidy".
+- **The message** to the agent, where `<memory>` is `the company's memory, shared by every agent`, `the memory of the
+  project <name>`, `the memory of the team <name>` or `your own memory`. Each line of `## Stays as it is` and `## May go`
+  is as `memory_read` writes an entry (sections 48 and 56), the ones that may go numbered from 1, oldest first. With
+  nothing that stays, that part holds `Nothing.`
+
+      This is the daily tidy of a memory, not a task. Do no work and use no tools.
+
+      The memory: <memory>
+      Today is 2027-01-01.
+
+      ## Stays as it is
+      - 2026-12-01, instruction: Keep reports to one page
+
+      ## May go
+      1. 2026-11-02, fact: The office moves in December
+      2. 2026-12-20, preference: Short emails
+
+      ## What to do
+      A memory holds only what will matter in a later task. Decide for each numbered entry:
+      - Remove it when it is out of date, was about one task only, says what another entry already says, or is too small to matter.
+      - Merge entries that say the same thing, or parts of one thing, into one entry in plain words.
+      - Leave everything else. When you are not sure, leave it.
+
+      Answer with one JSON object and nothing else:
+      {"remove": [{"n": 1, "why": "out of date"}], "merge": [{"n": [2, 5], "note": "The one entry that replaces them"}]}
+      Both lists may be empty.
+
+- **Reading the answer.** The text from the first `{` to the last `}` is read as JSON. `remove` is a list of
+  `{"n", "why"?}`, or of bare numbers. `merge` is a list of `{"n": [numbers], "note"}`. A number is a whole number from 1
+  to the count of numbered entries. The removals are read first, then the merges in order: a number that was used before
+  is skipped, and so is one that is not a number of the list. A merge needs a note that is not empty (stored as a note of
+  section 17: one line, 500 characters) and two numbers or more that are left; else it is dropped. `why` is cut to 200
+  characters.
+- **Not more than half.** The entries that go are the removed ones and, of each merge, all but one. When that is more than
+  half of the numbered entries (rounded down), or the answer cannot be read, **nothing changes**.
+- **Applying it.** A removed entry is deleted. A merge puts its note in the place of its lowest number: that entry keeps
+  its part, `by` and `keep`, loses `why`, and gets the newest `at` of the merged ones, so merging does not start its time
+  again. The other entries of the merge are deleted. An entry that changed or went since the message was written is left
+  as it is: entries are found again by their text and date.
+- **What went is kept for 30 days**, on the device: for each tidy of a memory, when, which memory, every entry that went
+  as it was, with the reason or the note it was merged into. The newest 200 tidies are kept.
+
+### Screens (desktop)
+- **Company Memory ▸ Memory rules** has the switch **Tidy the memories every day**, with "Once a day an agent reads each
+  memory and takes out what is out of date, repeated or too small to matter. Instructions and kept entries are never
+  touched." Under it: `Last tidied 1 Jan 2027, 04:12: 3 removed, 1 merged.` (`Not tidied yet.` before the first one; a
+  tidy that changed nothing says `nothing to take out`), and **Tidy now**, which starts one at once for every memory with
+  8 entries or more that may go. While it runs: "Tidying…".
+- **What the tidy took out** lists, the newest first, every entry that went in the last 30 days: its text, the memory it
+  was in, "Removed: <why>" or "Merged into: <note>", and **Put back**. Put back adds the entry again as it was, with its
+  own date. It is refused when the memory is full ("This memory is full."), and does nothing when the same text is there.
+- The counts: `1 removed`, `3 removed`, `1 merged`, `2 merged`, where merged counts the merges.
+
+### Learning from what went wrong
+Section 17 looks back after a task that succeeded. A task that **failed** is looked back on too, when the agent used 3
+tools or more in it, with the same limits (10 a day, one at a time, the switches). A task that was stopped is not.
+
+- In the message the part `## Your answer` is `## What went wrong`, with the error of the run.
+- Its list of things to do is one point: "1. What to do differently. If this shows a way to avoid the failure next time,
+  save one lesson for yourself with remember, as a note: what to do, and when. If nothing would have helped, save
+  nothing." then "2. Reply with one line on what you saved, or "Nothing to save.""
+- Its last paragraph: "Save only what this task shows. Do not save that a tool is broken, that a key or a sign-in is
+  missing, or an error that may be gone tomorrow. Saving nothing is a good answer."
+
+### Test vectors
+- `{"tidy": false}` switches the tidy off and is written back. `{"tidy": true}`, `{"tidy": "no"}` → on, and `tidy` is left
+  out. `{"months": 6, "tidy": false}` keeps both.
+- Last tidy `2026-12-31T20:10` local, now `2027-01-01T03:59` local: not due. At `04:00`: due. Last tidy
+  `2027-01-01T04:05`, now `2027-01-01T23:00`: not due. No last tidy: due.
+- A memory with 7 facts and 5 instructions is not read. With 8 facts, none saved after the last tidy: not read. With 8
+  facts, one of them saved after it: read.
+- For the memory of the two vectors below (an instruction, then five notes), the message is the one above with its own
+  entries under the two headings.
+- Five numbered entries. `{"remove":[{"n":1,"why":"out of date"}],"merge":[{"n":[2,3],"note":" One  note "}]}` → 1 and 3
+  go, 2 reads `One note` with the newer date of 2 and 3; two went, which is not more than half of five.
+- `Sure. {"remove":[1,9,1.5,"2"],"merge":[]} Done.` → only 1 goes. `{"remove":[1],"merge":[{"n":[1,2],"note":"x"}]}` → 1
+  goes, the merge is dropped. `{"remove":[1,2,3]}` with five entries → nothing changes. `not json` → nothing changes.
+  `{"merge":[{"n":[4,5],"note":"  "}]}` → nothing changes.
+- A merge of a fact of `2026-11-02` (number 1, with `why` and `by: "Mia"`) and a preference of `2026-12-20` (number 2):
+  one fact, `by: "Mia"`, no `why`, dated `2026-12-20`.
+- An entry that was removed is put back with its own date, at the place its date gives. Put back twice: one entry.
+- `3 removed, 1 merged`; `1 removed`; `2 merged`; nothing went: `nothing to take out`.
+- A run that failed after 3 tool steps deserves a look back; after 2, not; a stopped run with 6, not.

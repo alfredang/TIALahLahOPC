@@ -11,7 +11,7 @@ projects**. On iPhone and iPad they sync through your private iCloud.
 
 | App | Latest version | Where |
 |---|---|---|
-| TIA LahLah OPC (native Mac, our company's own) | **4.38** (build 121, 1 Jan 2027) | `tia_lahlahopc/` here; not offered for download |
+| TIA LahLah OPC (native Mac, our company's own) | **4.39** (build 122, 1 Jan 2027) | `tia_lahlahopc/` here; not offered for download |
 | LahLah OPC for iPhone and iPad | **4.4** on the App Store; 4.6 (build 62) sent to App Review on 1 Jan 2027 | `PlannerApp/` here |
 | LahLah OPC for Windows and Mac | **4.29.0** (1 Jan 2027) | [lahlahopc](https://github.com/alfredang/lahlahopc) |
 
@@ -101,8 +101,8 @@ The iPhone and iPad apps share one private iCloud database. A team moves between
 ## AI Workforce
 
 - 🧭 **Six bottom tabs (iPhone and iPad, from 4.3)** — **Company** (Company Profile, CEO Update, CEO Notes),
-  **Workforce** (All, Humans, Agents, Teams, Org chart; the chart turns an iPhone on its side), **Project** (Projects, Tasks, Work), **Schedules**
-  (Scheduled jobs, Calendar), **Workflows** (every scheduled workflow with its steps, and Executions) and **Settings**. Archive, Feedback and About are in the ⋯ menu.
+  **Workforce** (All, Humans, Agents, Teams, Org chart; the chart turns an iPhone on its side), **Project** (Projects, Tasks, Work), **Routines**
+  (Scheduled Jobs, Calendar), **Workflows** (every scheduled workflow with its steps, and Executions) and **Settings**. Archive, Feedback and About are in the ⋯ menu.
 - 🏠 **CEO Update (iPhone and iPad)** — the app opens here: three numbers (AI agents, projects, pending tasks), what your
   agents reported after their work, **Key reminders** (overdue items,
   today's appointments, critical and high-priority to-dos and the next seven days, worked out on your device)
@@ -272,7 +272,7 @@ The iPhone and iPad apps share one private iCloud database. A team moves between
   org chart and the planner. Its source and notes are in
   [lahlahopc](https://github.com/alfredang/lahlahopc). `tia_lahlahopc/` here is TIA LahLah OPC,
   our company's own native Mac edition with the same Workforce features. It is not offered for download; the Mac notes
-  below are about it. In both, Connectors, Skills and Channels are cards, three in a row, Projects and Agentic workflows
+  below are about it. In both, Connectors, Skills and Channels are cards, three in a row, Projects and Agentic Workflows
   have a Cards or List switch, tasks are apart from appointments, and each task shows its executions. In the Mac edition
   the side-panel assistant (Claude Code or Codex) reads the Company Ontology as files, so it looks where a page says
   before it searches mail, calendar or disk, and a Company systems connector lets agents read the company's own

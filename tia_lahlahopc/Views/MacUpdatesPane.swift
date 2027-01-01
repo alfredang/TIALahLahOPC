@@ -142,7 +142,7 @@ struct MacUpdatesPane: View {
                 ContentUnavailableView(
                     feed == .updates ? (scope == .all ? "No updates yet" : "Nothing here") : "No logs yet", systemImage: "doc.richtext",
                     description: Text(feed == .updates
-                        ? "Opportunities, risks and important schedules your agents report, and the answers to tasks you gave. Everything else is under Workflows ▸ Agentic workflows ▸ Execution."
+                        ? "Opportunities, risks and important schedules your agents report, and the answers to tasks you gave. Everything else is under Workflows ▸ Agentic Workflows ▸ Execution."
                         : "Everything else the agents publish: project checks, scans, watchers and monitors."))
             }
           }

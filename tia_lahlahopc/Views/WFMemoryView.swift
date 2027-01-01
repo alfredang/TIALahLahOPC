@@ -104,6 +104,75 @@ struct WFMemoryList: View {
     }
 }
 
+/// The daily tidy (spec section 67): its switch, when it last ran and what it did, and Tidy now.
+private struct WFMemoryTidySwitch: View {
+    @Environment(Workforce.self) private var workforce
+    @State private var tidying = false
+
+    var body: some View {
+        let store = workforce.store
+        VStack(alignment: .leading, spacing: 6) {
+            Toggle("Tidy the memories every day", isOn: Binding(get: { store.doc.memoryRules.tidy }, set: { store.setTidiesMemory($0) }))
+                .toggleStyle(.switch).tint(LL.ember)
+                .accessibilityIdentifier("workforce.memory.tidy")
+            Text("Once a day an agent reads each memory and takes out what is out of date, repeated or too small to matter. Instructions and kept entries are never touched.")
+                .font(.ll(.footnote)).foregroundStyle(LL.muted).fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 10) {
+                Text(tidying ? "Tidying…" : WFTidyRecord.lastLine(store.tidyLog, tidiedAt: store.doc.memoryTidiedAt))
+                    .font(.ll(.footnote)).foregroundStyle(LL.ink)
+                    .accessibilityIdentifier("workforce.memory.tidy.last")
+                Spacer(minLength: 0)
+                if tidying { ProgressView().controlSize(.small) }
+                Button("Tidy now") {
+                    tidying = true
+                    Task {
+                        await workforce.engine.tidyMemories(all: true)
+                        tidying = false
+                    }
+                }
+                .llButton()
+                .disabled(tidying || !store.settings.runsAgentsHere || !store.settings.consented)
+                .help(store.settings.runsAgentsHere && store.settings.consented ? "Read every memory with 8 entries or more that may go" : "Agents do not run on this Mac yet (Company Setting ▸ Agents)")
+                .accessibilityIdentifier("workforce.memory.tidy.now")
+            }
+        }
+    }
+}
+
+/// What the tidy took out in the last 30 days, the newest first, each with Put back.
+private struct WFTidyLogSection: View {
+    @Environment(Workforce.self) private var workforce
+    @State private var showsAll = false
+    @State private var problem = ""
+
+    var body: some View {
+        let rows = workforce.store.tidyLog.reversed().flatMap { record in record.gone.map { (record, $0) } }
+        if !rows.isEmpty {
+            Section {
+                if !problem.isEmpty { Text(problem).foregroundStyle(LL.danger) }
+                ForEach(Array(rows.prefix(showsAll ? rows.count : 6)), id: \.1.id) { record, entry in
+                    HStack(alignment: .top, spacing: 10) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(entry.note?.text ?? "").fixedSize(horizontal: false, vertical: true)
+                            Text(entry.into.isEmpty ? "Removed\(entry.why.isEmpty ? "" : ": \(entry.why)")" : "Merged into: \(entry.into)")
+                                .font(.ll(.footnote)).foregroundStyle(LL.muted).fixedSize(horizontal: false, vertical: true)
+                            Text("\(record.name) · \(record.at.formatted(.dateTime.day().month(.abbreviated).year()))").font(.ll(.caption)).foregroundStyle(LL.faint)
+                        }
+                        Spacer(minLength: 8)
+                        Button("Put back") { problem = workforce.store.putBack(entry, of: record) ?? "" }.llButton()
+                            .accessibilityLabel("Put back: \(entry.note?.text ?? "")")
+                    }
+                }
+                if rows.count > 6, !showsAll { Button("Show all \(rows.count)") { showsAll = true }.buttonStyle(.borderless) }
+            } header: { Text("What the tidy took out") } footer: {
+                Text("Kept for \(WFMemoryTidy.logDays) days on this Mac. Put back adds the entry again as it was.")
+            }
+            .listRowBackground(Theme.card)
+            .accessibilityIdentifier("workforce.memory.tidy.log")
+        }
+    }
+}
+
 /// Company ▸ Memory: the CEO's rules, and the four levels, on one page.
 struct WFMemoryView: View {
     @Environment(Workforce.self) private var workforce
@@ -125,8 +194,11 @@ struct WFMemoryView: View {
                 if soon > 0 {
                     Text("\(WFMemoryRulesFields.entries(soon)) \(soon == 1 ? "goes" : "go") in the next \(WFMemoryRules.soonDays) days. Press Keep on the ones that matter.").fontWeight(.medium)
                 }
+                WFMemoryTidySwitch()
             } header: { Text("Memory rules") }
             .listRowBackground(Theme.card)
+
+            WFTidyLogSection()
 
             Section {
                 if let ceo = doc.ceo {
@@ -314,7 +386,7 @@ struct WFProjectsView: View {
     }
 
     private func tasks(of project: WFProject) -> Int {
-        workforce.store.topLevelRuns.filter { $0.projectId == project.id && $0.origin != WorkforceEngine.reviewOrigin }.count
+        workforce.store.topLevelRuns.filter { $0.projectId == project.id && !WorkforceEngine.isQuiet($0.origin) }.count
     }
 
     /// A project as a card: what it is, who has it, and how much was done in it.
@@ -495,7 +567,7 @@ private struct ProjectFields: View {
             Button("Save") { change { ($0.name, $0.about) = (name, about) } }.llButton(prominent: true)
         }
         WFMemoryList(keeper: WFMemoryLevel.project(project.id))
-        let runs = store.topLevelRuns.filter { $0.projectId == project.id && $0.origin != WorkforceEngine.reviewOrigin }
+        let runs = store.topLevelRuns.filter { $0.projectId == project.id && !WorkforceEngine.isQuiet($0.origin) }
         let cards = store.doc.cards.filter { $0.projectId == project.id }
         HStack {
             Button("\(showsTasks ? "Hide" : "Show") \(runs.count) task\(runs.count == 1 ? "" : "s")\(cards.isEmpty ? "" : " and \(cards.count) card\(cards.count == 1 ? "" : "s")")") { showsTasks.toggle() }

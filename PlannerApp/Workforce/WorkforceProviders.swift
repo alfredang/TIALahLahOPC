@@ -26,13 +26,22 @@ enum WFRunError: LocalizedError, Equatable {
     var errorDescription: String? { if case .message(let text) = self { return text } else { return nil } }
 }
 
-/// What the page with the AI models is called (spec section 64): Providers on a Mac, Settings on the phone.
+/// Where things are set (spec section 65). A Mac has the pages AI Providers and Company Setting in its sidebar; the
+/// phone has one Settings page.
 enum WFPlace {
     #if os(macOS)
-    static let settings = "Providers"
+    static let settings = "Company Setting"
+    /// Where a key and the model of new agents are set.
+    static let models = "AI Providers"
+    /// Where the agents of this device are switched on and the data notice is agreed to.
+    static let agents = "Company Setting ▸ Agents"
     #else
     static let settings = "Settings"
+    static let models = "Settings ▸ AI models"
+    static let agents = "Settings"
     #endif
+    static let jobs = "Routines ▸ Scheduled Jobs"
+    static let companyMemory = "Company ▸ Company Memory"
 }
 
 /// Signing in to a subscription from the app (spec section 64): the program's own sign-in, of which only the link and
@@ -385,7 +394,7 @@ enum WFProviderClient {
         }
     }
 
-    static let keyHint = " Check the API key in \(WFPlace.settings) ▸ AI models."
+    static let keyHint = " Check the API key in \(WFPlace.models)."
 
     static func trimmed(_ baseURL: String) -> String {
         var text = baseURL.trimmingCharacters(in: .whitespacesAndNewlines)

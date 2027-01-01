@@ -48,7 +48,7 @@ enum HermesBridge {
     /// Defaults to **false**: an agent must never destroy data the user did not explicitly
     /// ask it to. With this off, `delete` archives instead (recoverable from the Archive
     /// view) and `deletelist` is refused outright — deleting a list orphans its items, which
-    /// reads to the user as data loss. Toggle it in Providers.
+    /// reads to the user as data loss. Toggle it in Company Setting ▸ Agents.
     static let allowsAgentDeletionKey = "hermes.allowsAgentDeletion"
 
     private static var atoStatusStored: String {
@@ -321,11 +321,11 @@ enum HermesBridge {
             let title = item.title
             // Destructive commands are OFF by default: an agent must never destroy data the
             // user did not explicitly ask it to. Archive instead — recoverable from the
-            // Archive view. Enable real deletion in Providers ▸ "Allow agent to delete".
+            // Archive view. Enable real deletion in Company Setting ▸ Agents ▸ "Allow agent to delete".
             guard allowsAgentDeletion else {
                 if !item.isArchived { item.isArchived = true }
                 return "OK: archived “\(title)” (agent deletion is disabled — restore it from Archive, "
-                     + "or enable “Allow agent to delete” in Providers)"
+                     + "or enable “Allow agent to delete” in Company Setting ▸ Agents)"
             }
             context.delete(item)
             return "OK: deleted “\(title)”"
@@ -519,7 +519,7 @@ enum HermesBridge {
                 let n = list.subtreeActiveCount
                 return "REFUSED: agent deletion is disabled, so list “\(name)” was kept"
                      + (n > 0 ? " (it holds \(n) item\(n == 1 ? "" : "s") that would have been orphaned)." : ".")
-                     + " Enable “Allow agent to delete” in Providers, or delete the list yourself."
+                     + " Enable “Allow agent to delete” in Company Setting ▸ Agents, or delete the list yourself."
             }
             context.delete(list)   // items are kept — the relationship nullifies
             return "OK: deleted list “\(name)” (its items were kept)"
@@ -533,7 +533,7 @@ enum HermesBridge {
         }
     }
 
-    /// The timetable of this Mac (Schedules ▸ Scheduled jobs), for the agent in the panel. It can add a job for an agent of
+    /// The timetable of this Mac (Routines ▸ Scheduled Jobs), for the agent in the panel. It can add a job for an agent of
     /// the team and change the ones it added. A job with full access or a program is the owner's to change, in the app.
     @MainActor private static func job(_ command: String, _ params: [String: String]) -> String {
         let jobs = MacJobs.shared, doc = Workforce.shared.store.doc
@@ -552,7 +552,7 @@ enum HermesBridge {
             return "OK: “\(existing.name)” started. Its report shows in CEO Update\(existing.tellsPhone == true ? " and goes to the phone" : "")."
         }
         if let existing, existing.fullAccess == true || existing.memberId == nil || existing.allow?.isEmpty == false {
-            return "REFUSED: “\(existing.name)” has its own permissions. Only the owner changes it, in Schedules ▸ Scheduled jobs."
+            return "REFUSED: “\(existing.name)” has its own permissions. Only the owner changes it, in Routines ▸ Scheduled Jobs."
         }
         if command == "jobset", existing == nil { return "ERROR: no job with that id; see `jobs`" }
         var job = existing ?? MacJob(id: "", name: "", cron: "")
@@ -895,7 +895,7 @@ enum HermesBridge {
     ## Scheduled jobs: this app runs them
 
     Recurring work for the user's AI agents (a weekly report, a daily scan) is a **scheduled job of this app**
-    (Schedules ▸ Scheduled jobs). Do not build it anywhere else: `~/DigitalWorkforce`, launchd, cron and Hermes are
+    (Routines ▸ Scheduled Jobs). Do not build it anywhere else: `~/DigitalWorkforce`, launchd, cron and Hermes are
     paused or retired, and a job put there never runs. Use the same helper:
 
     | Action | URL |

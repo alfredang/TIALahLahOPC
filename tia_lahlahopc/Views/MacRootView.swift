@@ -10,7 +10,7 @@ enum SidebarItem: String, CaseIterable, Identifiable, Hashable {
     // Smart lists
     case all, today, scheduled, pinned, todos, appointments, pages, goals, ideas
     // Browse
-    case calendar, jobs, company, ontology, memory, projects, human, agent, teams, work, orgChart, connectors, skills, channels, updates, logs, archive
+    case calendar, jobs, scheduledJobs, aiProviders, company, ontology, memory, projects, human, agent, teams, work, orgChart, connectors, skills, channels, updates, logs, archive
     // Support
     case settings, feedback, about
 
@@ -28,7 +28,9 @@ enum SidebarItem: String, CaseIterable, Identifiable, Hashable {
         case .goals:        return "CEO Goal"
         case .ideas:        return "CEO Notes"
         case .calendar:     return "Calendar"
-        case .jobs:         return "Agentic workflows"
+        case .jobs:         return "Agentic Workflows"
+        case .scheduledJobs: return "Scheduled Jobs"
+        case .aiProviders:  return "AI Providers"
         case .work:         return "Tasks"
         case .human:        return "Human"
         case .agent:        return "Agent"
@@ -44,7 +46,7 @@ enum SidebarItem: String, CaseIterable, Identifiable, Hashable {
         case .updates:      return "CEO Update"
         case .logs:         return "Logs"
         case .archive:      return "Archive"
-        case .settings:     return "Providers"
+        case .settings:     return "Company Setting"
         case .feedback:     return "Feedback"
         case .about:        return "About"
         }
@@ -63,6 +65,8 @@ enum SidebarItem: String, CaseIterable, Identifiable, Hashable {
         case .ideas:        return "sticky-note"
         case .calendar:     return "calendar-days"
         case .jobs:         return "calendar-clock"
+        case .scheduledJobs: return "clock"
+        case .aiProviders:  return "cpu"
         case .work:         return "list-checks"
         case .human:        return "user-round"
         case .agent:        return "bot"
@@ -90,7 +94,7 @@ enum SidebarItem: String, CaseIterable, Identifiable, Hashable {
     /// Ideas stay out of the work lists, so they never inflate the Tasks or Pinned counts. The
     /// tasks and the pinned ones are on the Tasks page, as in the iPhone's Tasks tab. Not offered, but
     /// kept for `-debugSidebar`: `.all`, `.pinned`, `.todos` and `.scheduled`.
-    static let schedules: [SidebarItem] = [.jobs, .appointments, .today, .calendar, .archive]
+    static let schedules: [SidebarItem] = [.scheduledJobs, .jobs, .appointments, .today, .calendar, .archive]
     /// The CEO's own diary, the last three rows of the CEO section (spec section 36).
     static let diary: [SidebarItem] = [.appointments, .today, .calendar]
 
@@ -300,6 +304,8 @@ struct MacRootView: View {
                 withAnimation(.easeInOut(duration: 0.15)) { reveal(list) }
             }
         }
+        // So that the row AI Providers can say that nothing is connected (spec section 65).
+        .task { await MacSubscriptions.shared.check() }
         // A link on another page, the menu bar item, or ⌘N and ⌘F from a page without a planner list.
         .onChange(of: MacCommands.shared.page, initial: true) {
             guard let page = MacCommands.shared.page else { return }
@@ -535,9 +541,11 @@ struct MacRootView: View {
             category("Company") {
                 // What the company is, how the app is set up, how the company works, what it has learned.
                 categoryRow(.company)
-                categoryRow(.settings)
                 categoryRow(.ontology)
                 categoryRow(.memory)
+                // A dot while the AI in use does not work, and when a new version is there (spec section 65).
+                categoryRow(.aiProviders, dot: aiNeedsSetup ? "not connected yet" : nil)
+                categoryRow(.settings, dot: SelfUpdate.shared.hasNew ? "a new version is available" : nil)
             }
             // What the CEO reads, wants and writes (spec section 36).
             category("CEO") {
@@ -585,11 +593,13 @@ struct MacRootView: View {
                     categoryRow(.projects, count: workforceProjects)
                 }
                 categoryRow(.work, count: count(for: .all))
-            }
-            category("Schedules") {
                 categoryRow(.archive, count: archivedItems.count)
             }
-            // The scheduled workflows and their executions have a part of their own, after Schedules.
+            // Where a job is made and timed (spec section 65).
+            category("Routines") {
+                categoryRow(.scheduledJobs, count: 0)
+            }
+            // The scheduled workflows and their executions have a part of their own, after Routines.
             category("Workflows") {
                 categoryRow(.jobs, count: 0)
             }
@@ -750,10 +760,13 @@ struct MacRootView: View {
         return "Version \(version) (\(info?["CFBundleVersion"] as? String ?? "?")) for Mac"
     }()
 
-    private func categoryRow(_ item: SidebarItem, count: Int = 0) -> some View {
+    private func categoryRow(_ item: SidebarItem, count: Int = 0, dot: String? = nil) -> some View {
         let tag = SidebarSelection.category(item)
         return LLNavRow(selected: selection == tag) {
-            LLNavLabel(title: item.title, icon: item.icon, count: count, selected: selection == tag)
+            HStack(spacing: 6) {
+                LLNavLabel(title: item.title, icon: item.icon, count: count, selected: selection == tag)
+                if let dot { Circle().fill(LL.ember).frame(width: 7, height: 7).accessibilityLabel(dot).accessibilityIdentifier("sidebar.\(item.rawValue).dot") }
+            }
         }
         .tag(tag)
         .accessibilityIdentifier("sidebar.\(item.rawValue)")
@@ -1070,7 +1083,11 @@ struct MacRootView: View {
         case .category(.calendar):
             MacCalendarPane()
         case .category(.jobs):
-            WFJobsView().environment(Workforce.shared)
+            WFJobsView(flows: true).environment(Workforce.shared).id(SidebarItem.jobs)
+        case .category(.scheduledJobs):
+            WFJobsView(flows: false).environment(Workforce.shared).id(SidebarItem.scheduledJobs)
+        case .category(.aiProviders):
+            MacAIProvidersPage().environment(Workforce.shared)
         // An id each, or SwiftUI keeps the first one's area when the row changes.
         case .category(.work):
             WFTasksView().environment(Workforce.shared)
@@ -1128,6 +1145,12 @@ struct MacRootView: View {
                            onOpenList: { selection = .userList($0) },
                            onOpenAgent: { selection = .digitalStaff($0) })
         }
+    }
+
+    /// The AI that new agents run on is not ready yet. Nothing is said before the subscriptions were looked at.
+    private var aiNeedsSetup: Bool {
+        let setup = WFAISetup(Workforce.shared.store)
+        return !MacSubscriptions.shared.states.isEmpty && !setup.isReady(setup.inUse)
     }
 
     private func membersPage(_ kind: WFMemberKind, group: String?) -> some View {

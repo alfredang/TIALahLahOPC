@@ -109,7 +109,7 @@ struct WFUpdate: Identifiable, Equatable {
     }
 
     private static func entries(_ run: WFRun) -> [WFUpdate] {
-        guard run.parentRunId == nil, run.status != .running, !["chat", "review", WFOnboarding.origin].contains(run.origin) else { return [] }
+        guard run.parentRunId == nil, run.status != .running, !["chat", "review", WFMemoryTidy.origin, WFOnboarding.origin].contains(run.origin) else { return [] }
         let failed = run.status == .failed
         let isReport = ["job", "jobnow", "schedule"].contains(run.origin)
         let (points, said) = isReport ? WFTopic.read(run.output, at: run.startedAt) : (nil, run.output.trimmingCharacters(in: .whitespacesAndNewlines))
@@ -766,7 +766,7 @@ enum WFLive {
     /// Started earlier first. Runs made at the same moment keep the order they were made in (`runs` is newest first).
     static func children(of id: String, in runs: [WFRun]) -> [WFRun] {
         // An agent's review of its own work is not part of how the task went through the team.
-        runs.filter { $0.parentRunId == id && $0.origin != WorkforceEngine.reviewOrigin }.reversed().enumerated()
+        runs.filter { $0.parentRunId == id && !WorkforceEngine.isQuiet($0.origin) }.reversed().enumerated()
             .sorted { ($0.element.startedAt, $0.offset) < ($1.element.startedAt, $1.offset) }.map(\.element)
     }
 
@@ -917,7 +917,7 @@ enum WFLive {
         }
         var lines = extra
         // An agent's review of its own work is not part of the work. What it learned is a note there.
-        for run in runs.reversed() where run.origin != WorkforceEngine.reviewOrigin {
+        for run in runs.reversed() where !WorkforceEngine.isQuiet(run.origin) {
             let work = top(run)
             func add(_ part: String, _ at: Date, _ kind: WFLogLine.Kind, _ title: String = "", _ detail: String) {
                 lines.append(WFLogLine(id: "\(run.id):\(part)", at: at, kind: kind, memberId: run.memberId, name: run.memberName, work: work, title: title, detail: detail))
@@ -1172,16 +1172,18 @@ extension WorkforceDoc {
 
 /// The five groups of an agent's editor, in order.
 enum WFAgentGroup: String, CaseIterable, Identifiable, Sendable {
-    case who, think, capabilities, channels, routines
+    case who, think, memory, capabilities, channels, routines
 
     var id: String { rawValue }
+    /// The six groups of spec section 66.
     var title: String {
         switch self {
-        case .who: "Who am I"
-        case .think: "How I think"
-        case .capabilities: "My capabilities"
-        case .channels: "My channels"
-        case .routines: "My routines"
+        case .who: "Profile"
+        case .think: "AI Model"
+        case .memory: "Memory"
+        case .capabilities: "Tools & Skills"
+        case .channels: "Channels"
+        case .routines: "Routines"
         }
     }
 }

@@ -298,6 +298,7 @@ final class WorkforceStore {
             }
         }
         rememberSchedules()
+        loadTidyLog()
         cloud?.observe { [weak self] in self?.pull() }
         pull()
         pruneMemory()
@@ -707,6 +708,46 @@ final class WorkforceStore {
     func pruneMemoryHourly(now: Date = Date()) {
         if abs(now.timeIntervalSince(prunedAt)) >= 3_600 { pruneMemory(now: now) }
     }
+
+    // MARK: The daily tidy (spec section 67)
+
+    /// What the tidy took out in the last 30 days, oldest first. On this device only.
+    private(set) var tidyLog: [WFTidyRecord] = []
+    private var tidyURL: URL { directory.appendingPathComponent("memory-tidy.json") }
+
+    private func loadTidyLog(now: Date = Date()) {
+        let saved = (try? Data(contentsOf: tidyURL)).flatMap { try? JSONDecoder.workforce.decode([WFTidyRecord].self, from: $0) } ?? []
+        tidyLog = WFTidyRecord.kept(saved, now: now)
+    }
+
+    private func writeTidyLog() { try? JSONEncoder.workforce.encode(tidyLog).write(to: tidyURL, options: .atomic) }
+
+    func addTidy(_ record: WFTidyRecord, now: Date = Date()) {
+        tidyLog = WFTidyRecord.kept(tidyLog + [record], now: now)
+        writeTidyLog()
+    }
+
+    /// Changes the entries of one memory for the tidy. The limits of a memory are not applied: it only takes out.
+    func tidy(_ keeper: String, at date: Date = Date(), _ change: (inout [WFMemoryNote]) -> Void) {
+        update(meta: !isMember(keeper)) { doc in doc.changeMemory(of: keeper, at: date) { change(&$0.memory) } }
+    }
+
+    /// Puts an entry that the tidy took out back as it was. Nil when it is back; else what is wrong.
+    @discardableResult
+    func putBack(_ entry: WFTidyRecord.Entry, of record: WFTidyRecord, now: Date = Date()) -> String? {
+        guard let note = entry.note else { return nil }
+        var problem: String?
+        tidy(record.keeper, at: now) { problem = WFMemoryTidy.putBack(note, into: &$0) }
+        guard problem == nil else { return problem }
+        if let index = tidyLog.firstIndex(where: { $0.id == record.id }) {
+            tidyLog[index].gone.removeAll { $0.id == entry.id }
+            writeTidyLog()
+        }
+        return nil
+    }
+
+    /// Switches the daily tidy on or off for the company.
+    func setTidiesMemory(_ on: Bool) { update(meta: true) { $0.memoryRules.tidy = on } }
 
     /// A team's and a project's memory are team-wide settings; a member's travels with the member.
     private func isMember(_ keeper: String) -> Bool { !keeper.hasPrefix(WFMemoryLevel.teamPrefix) && !keeper.hasPrefix(WFMemoryLevel.projectPrefix) }

@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Agentic workflows ▸ Execution (spec section 39): the runs of every workflow in one list, the newest first,
+/// Agentic Workflows ▸ Execution (spec section 39): the runs of every workflow in one list, the newest first,
 /// whether an agent or a program did it. What CEO Update leaves out is here.
 struct WFAllRunsView: View {
     @Environment(Workforce.self) private var workforce

@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Providers ▸ AI models (spec section 50): choose what powers the agents (a subscription or an API key), connect it,
+/// Company ▸ AI Providers (spec sections 50 and 65): choose what powers the agents (a subscription or an API key), connect it,
 /// and pick its model. Picking a choice opens its own steps and its models; picking a model puts it in use.
 struct MacAIModels: View {
     @Environment(Workforce.self) private var workforce

@@ -340,6 +340,7 @@ extension WFRun {
         case "telegram": "Telegram"
         case "whatsapp": "WhatsApp"
         case "review": "Learning"
+        case "tidy": "Memory tidy"
         case "card": "Board card"
         default: origin.capitalized
         }
@@ -1356,6 +1357,8 @@ struct WorkforceDoc: Hashable, Sendable {
     var teamMemory: [String: [WFMemoryNote]] = [:]
     /// How long entries are kept, and the CEO's own rules (spec section 56). Left out when empty.
     var memoryRules = WFMemoryRules()
+    /// When the last daily tidy of the memories started (spec section 67). Left out before the first one.
+    var memoryTidiedAt: Date?
     var members: [WFMember] = []
     var connectors: [WFConnector] = []
     var skills: [WFSkill] = []
@@ -1397,6 +1400,7 @@ struct WorkforceDoc: Hashable, Sendable {
             if !notes.isEmpty { teamMemory[id] = notes }
         }
         memoryRules = WFMemoryRules(json: reader.take("memoryRules"))
+        memoryTidiedAt = reader.date("memoryTidiedAt")
         members = reader.array("members").map(WFMember.init(json:))
         connectors = reader.array("connectors").map(WFConnector.init(json:))
         tidyAccounts()
@@ -1439,6 +1443,7 @@ struct WorkforceDoc: Hashable, Sendable {
         if !ontology.isEmpty { object["ontology"] = .array(ontology.map(\.json)) }
         if !teamMemory.isEmpty { object["teamMemory"] = .object(teamMemory.mapValues { .array($0.map(\.json)) }) }
         if !memoryRules.isEmpty { object["memoryRules"] = memoryRules.json }
+        if let memoryTidiedAt { object["memoryTidiedAt"] = WFTime.json(memoryTidiedAt) }
         object["members"] = .array(members.map(\.json))
         object["connectors"] = .array(connectors.map(\.json))
         object["skills"] = .array(skills.map(\.json))

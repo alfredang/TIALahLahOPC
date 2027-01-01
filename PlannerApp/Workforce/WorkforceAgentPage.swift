@@ -59,19 +59,13 @@ struct WFMemorySummary: View {
     }
 }
 
-/// Company memory and Project memory, read only.
+/// Project memory, read only, and where the company's memory is.
 struct WFSharedMemorySections: View {
     @Environment(Workforce.self) private var workforce
     var member: WFMember
 
     var body: some View {
         let doc = workforce.store.doc
-        Section {
-            WFMemorySummary(memory: doc.ceo?.memory ?? [], shown: 5)
-        } header: { Text("Company memory") } footer: {
-            Text("Shared by every agent of the company. Change it in Company ▸ Memory.")
-        }
-        .accessibilityIdentifier("workforce.member.companyMemory")
         Section {
             let projects = doc.projects(of: member).filter { !$0.archived }
             if projects.isEmpty { Text("Not in a project yet.").foregroundStyle(Theme.secondaryText) }
@@ -90,6 +84,11 @@ struct WFSharedMemorySections: View {
             Text("Shared by the members of each project this agent is in.")
         }
         .accessibilityIdentifier("workforce.member.projectMemory")
+        // The company's memory is not shown on an agent's page (spec section 66).
+        Section {
+            Text("The company's memory is shared by every agent. It is in \(WFPlace.companyMemory).").foregroundStyle(Theme.secondaryText)
+        }
+        .accessibilityIdentifier("workforce.member.companyMemory")
     }
 }
 
@@ -168,7 +167,7 @@ struct WFProvidersSection: View {
                 WFFactLineRow(line: WFFactLine(id: provider.rawValue, title: provider.title, detail: "API key", state: saved ? "Key saved" : "No key", isOn: saved))
             }
         } header: { Text("Providers") } footer: {
-            Text("Change them in \(WFPlace.settings) ▸ AI models\(subscriptions.isEmpty ? "" : " and \(WFPlace.settings) ▸ AI subscriptions").")
+            Text("Change them in \(WFPlace.models).")
         }
         .accessibilityIdentifier("workforce.member.providers")
         .task { subscriptions = await workforce.localFacts?.subscriptions() ?? [] }

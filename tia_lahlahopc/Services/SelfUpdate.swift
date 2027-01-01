@@ -14,7 +14,7 @@ final class SelfUpdate {
 
     private(set) var state = SelfUpdateFiles.State.none
 
-    /// A new version waits: Providers ▸ About has a dot (spec section 50).
+    /// A new version waits: Company Setting ▸ About has a dot (spec sections 50 and 65).
     var hasNew: Bool {
         switch state {
         case .available, .ready: true

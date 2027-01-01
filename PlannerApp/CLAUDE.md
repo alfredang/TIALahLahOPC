@@ -50,15 +50,15 @@ CloudKit sync with the Mac edition; Mac notes are in `../tia_lahlahopc/CLAUDE.md
   `SmartParser` (deterministic dates), `ReminderScheduler` + `TodayAlerts` (local
   notifications), `CalendarSync` (two-way EventKit sync with every ticked calendar, e.g. Google angchewhoe@ + angch@: each appointment is copied to all of them, events from any come into Planner; `CalendarAutoSync` runs it at launch, on `EKEventStoreChanged` and every 2 min; links by `calendarItemExternalIdentifier` in `calendarEventID` + a `Planner id:` line in each copy's notes + per-device `calendar.links`; per-device agreed-state in UserDefaults decides push vs pull; same-marker duplicate copies are removed; **classes are read-only**: `ClassEvent.isClass` (Models/ClassEvent.swift — mode tag, `WSQ - `, TGS code, Course Run ID, `Class:` line, TMS organiser) makes `write` refuse them, since classes, their events and Meets come only from AI-LMS-TMS / AI-MMS / Apps Script; keep it in step with `is_class` in Hermes `calendar-sync/dual_sync.py`), `CloudSyncStatus` (`syncNow`, last sync),
   `DuplicateAudit`, `ModelUndoSupport`, `SpeechRecognizer`, `WeekStart`.
-- UI (`Views/MainTabView.swift`): six bottom tabs, **Company | Workforce | Project | Schedules |
-  Workflows | Settings** (`AppNavigator.Section`). Six do not fit the system tab bar on an iPhone, so the
+- UI (`Views/MainTabView.swift`): six bottom tabs, **Company | Workforce | Project | Routines |
+  Workflows | Settings** (Routines was Schedules until 4.7) (`AppNavigator.Section`). Six do not fit the system tab bar on an iPhone, so the
   bar is the app's own (buttons `tab.<section>`; hidden while the keyboard is up; a section is built
   when first opened and then kept). Each tab shows a segmented bar of its pages
   (`AppNavigator.Tab`, drawn by `AppSectionView` in `Views/AppSections.swift`, iOS only):
   Company = Profile, CEO Update, CEO Notes, Calendar (the CEO's diary, spec section 36); Workforce = All, Humans, Agents, Teams, Org chart (`OrgChartPhoneView`; on a phone `MainTabView.turn`
   asks for landscape when the page opens and portrait when it is left, and the bar and title shrink
   for the short screen); Project =
-  Projects, Tasks, Work (the composer); Schedules = Scheduled jobs; Workflows = Workflows
+  Projects, Tasks, Work (the composer); Routines = Scheduled Jobs; Workflows = Workflows
   (`WorkflowsPhoneView`: onboarding, then each scheduled job with next run and last result) and
   Executions (`ExecutionsPhoneView`: runs of workflows, or All); Settings. The app opens on
   CEO Update, and each tab remembers its page. `-openPage <page>` opens a page at launch.

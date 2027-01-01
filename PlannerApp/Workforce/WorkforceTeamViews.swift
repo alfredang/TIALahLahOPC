@@ -407,11 +407,13 @@ struct WFMemberEditor: View {
                             manner
                         case .think:
                             model
-                            memory
-                            WFSharedMemorySections(member: member)
                             knowledge
                             WFUsageSection(member: member)
                             WFProvidersSection()
+                        case .memory:
+                            learning
+                            memory
+                            WFSharedMemorySections(member: member)
                         case .capabilities:
                             tools
                             skills
@@ -525,7 +527,7 @@ struct WFMemberEditor: View {
                 if lines.isEmpty { Text("No scheduled job is done by this agent.").foregroundStyle(Theme.secondaryText) }
                 ForEach(lines) { WFFactLineRow(line: $0) }
             } header: { Text("Scheduled jobs") } footer: {
-                Text("Change them in Schedules ▸ Scheduled jobs.")
+                Text("Change them in \(WFPlace.jobs).")
             }
             .accessibilityIdentifier("workforce.member.jobs")
         }
@@ -732,9 +734,18 @@ struct WFMemberEditor: View {
                 if !memoryNote.isEmpty { Text(memoryNote).font(.ll(.caption)).foregroundStyle(Theme.secondaryText) }
             }
             if !isNew { WFAgentMemoryRules(memberId: member.id) }
-            if member.isAgent { Toggle("Learns from its work", isOn: $member.learns).accessibilityIdentifier("workforce.member.learns") }
         } header: { Text("Agent memory") } footer: {
             Text("Read at the start of every task. Instructions are what you told this agent to do from now on: here, or in a message such as “From now on, …”. They are never dropped, and neither is an entry you keep. Facts, preferences and commitments are notes: up to \(WFMember.memoryLimit) entries in all, the oldest notes go first, and each goes when its time under Rules for this memory has ended. It also keeps a searchable diary of its tasks on this device.")
+        }
+    }
+
+    /// The switch of section 17, and what the agent learnt by itself (spec section 66).
+    private var learning: some View {
+        Section {
+            Toggle("Learns from its work", isOn: $member.learns).accessibilityIdentifier("workforce.member.learns")
+            Text(doc.learntLine(of: member)).foregroundStyle(Theme.secondaryText).accessibilityIdentifier("workforce.member.learnt")
+        } footer: {
+            Text("After a task it looks back once and improves its memory and skills. That is one more model call.")
         }
     }
 
@@ -1002,7 +1013,7 @@ struct WFMemberEditor: View {
     private func loadModels() {
         let key = workforce.store.secrets.secret(WFSecretKey.provider(provider))
         guard !key.isEmpty else {
-            modelNote = "Add a \(provider.title) API key in \(WFPlace.settings) ▸ AI models."
+            modelNote = "Add a \(provider.title) API key in \(WFPlace.models)."
             return
         }
         loadingModels = true

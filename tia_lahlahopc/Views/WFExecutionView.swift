@@ -101,7 +101,7 @@ struct WFExecutionView: View {
                     by: "Program · \(WFLive.startedBy(run.byHand == true))", from: run.at, to: run.ended, words: run.text, program: run)
             }
         }
-        return workforce.store.topLevelRuns.filter { $0.origin != WorkforceEngine.reviewOrigin && (scope?.holds($0) ?? true) }.map { run in
+        return workforce.store.topLevelRuns.filter { !WorkforceEngine.isQuiet($0.origin) && (scope?.holds($0) ?? true) }.map { run in
             let said = run.status == .failed ? (WFLive.isStopped(run) ? "" : run.error) : WFLive.said(run)
             return Row(id: run.id, show: Self.state(run), title: scope == nil ? WFLiveTeamView.short(run.input, 90) : WFLive.name(ofRun: run.id),
                        line: scope == nil ? "" : WFUpdate.short(said.replacingOccurrences(of: "**", with: ""), 120), memberId: run.memberId,
@@ -280,7 +280,7 @@ struct WFExecutionView: View {
     private func works(_ extra: [WFLogLine]) -> [(String?, String)] {
         var seen = Set<String>()
         let programs = extra.reversed().filter { $0.kind == .started && seen.insert($0.work).inserted }.map { (Optional($0.work), $0.title) }
-        return workforce.store.topLevelRuns.filter { $0.origin != WorkforceEngine.reviewOrigin }.prefix(40).map { run in
+        return workforce.store.topLevelRuns.filter { !WorkforceEngine.isQuiet($0.origin) }.prefix(40).map { run in
             (Optional(run.id), "\(WFLiveTeamView.short(run.input, 44)) (\(run.startedAt.formatted(.dateTime.day().month().hour().minute())))")
         } + programs
     }
