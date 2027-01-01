@@ -11,7 +11,7 @@ projects**. On iPhone and iPad they sync through your private iCloud.
 
 | App | Latest version | Where |
 |---|---|---|
-| TIA LahLah OPC (native Mac, our company's own) | **4.42** (build 126, 1 Jan 2027) | `tia_lahlahopc/` here; not offered for download |
+| TIA LahLah OPC (native Mac, our company's own) | **4.43** (build 127, 1 Jan 2027) | `tia_lahlahopc/` here; not offered for download |
 | LahLah OPC for iPhone and iPad | **4.4** on the App Store; 4.7 (build 63) sent to App Review on 1 Jan 2027 | `PlannerApp/` here |
 | LahLah OPC for Windows and Mac | **4.29.0** (1 Jan 2027) | [lahlahopc](https://github.com/alfredang/lahlahopc) |
 
@@ -109,7 +109,8 @@ The iPhone and iPad apps share one private iCloud database. A team moves between
   and **Key opportunities** (your team's latest opportunity scan, with a button to ask for a new one).
 - 🟢 **Active, Stopped and onboarding** — every agent shows **Active** (green) or **Stopped** (red). You can
   stop an agent, make it active again or terminate it. **Agent onboarding** has the agent read your company
-  pages and answer Confirmed; it is the first row of the agentic workflows.
+  pages and answer Confirmed; it is the first row of the agentic workflows. **Start onboarding** on an agent's own
+  page does the same for that one agent.
 - 🧑‍🤝‍🧑 **Team of agents and people** — the **Workforce** tab (Team & Agents on Mac) lists your AI
   agents and your people. On first use you choose how to start: people and AI agents, AI agents
   only, or a sample company.
