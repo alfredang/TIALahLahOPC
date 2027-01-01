@@ -971,5 +971,12 @@ Spec sections 65, 66 and 67.
   and not more than half in one tidy. What went is in `memory-tidy.json` on this Mac for 30 days, with **Put back**
   (`WFTidyLogSection` on the Company Memory page, next to the switch and **Tidy now**). A tidy is one model call per
   memory read. An agent also looks back after a task that failed with 3 or more tool steps.
+- **Section 68.** `WFMember.memoryOff` (the switch **Use its own memory**; off, the prompt, `remember`, `forget`,
+  `memory_read`, `recall` and the tidy leave the agent's own memory alone), **Delete all memory**, and each agent's own
+  **AGENTS.md**: `Services/MacAgentsFiles.swift` keeps `Application Support/Workforce/agents/<agent id>/AGENTS.md` the same
+  as the team file in both directions (rules in `WFAgentsFile`, `WorkforceMemoryFile.swift`; `written.json` there is what
+  this Mac wrote last). The team file still carries the memory between devices. A file changed by hand is taken in at
+  launch, after a change of the team file and when the app comes to the front. **Not tried**: a hand edit in the signed app
+  (the rules are tested; a `-seedSampleData` run has a new folder each time).
 - Pictures: `-debugSidebar scheduledJobs`, `-debugSidebar aiProviders`, `-debugSidebar archive -debugSidebarEnd YES`.
 - **Not tried**: a tidy with a real model (the tests use a scripted one), and the signed build's first daily tidy.

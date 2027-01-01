@@ -53,10 +53,15 @@ enum WFMemoryTidy {
                 found.append(Target(keeper: WFMemoryLevel.team(team.id), what: "the memory of the team \(team.name)", name: "Team \(team.name)", reader: reader))
             }
         }
-        for agent in doc.members where agent.isAgent && agent.enabled {
+        for agent in doc.members where agent.isAgent && agent.enabled && !agent.memoryOff {
             found.append(Target(keeper: agent.id, what: "your own memory", name: agent.displayName, reader: agent.id))
         }
         return found.filter { isRead(doc.memory(of: $0.keeper), since: last) }
+    }
+
+    /// The entries the message numbers: the ones that may go, oldest first, and in the file's order when the dates are the same.
+    static func numbered(_ memory: [WFMemoryNote]) -> [WFMemoryNote] {
+        memory.filter(mayGo).enumerated().sorted { ($0.element.at, $0.offset) < ($1.element.at, $1.offset) }.map(\.element)
     }
 
     /// An entry as `memory_read` writes it, without the dash.
@@ -67,7 +72,7 @@ enum WFMemoryTidy {
     /// What the agent is sent. The entries that may go are numbered from 1, oldest first.
     static func message(what: String, memory: [WFMemoryNote], today: Date) -> String {
         let stays = memory.filter { !mayGo($0) }.map { "- \(line($0))" }
-        let goes = memory.filter(mayGo).enumerated().map { "\($0.offset + 1). \(line($0.element))" }
+        let goes = numbered(memory).enumerated().map { "\($0.offset + 1). \(line($0.element))" }
         return """
             This is the daily tidy of a memory, not a task. Do no work and use no tools.
 
@@ -151,14 +156,15 @@ enum WFMemoryTidy {
             gone.append(Gone(note: memory.remove(at: index), why: removal.why))
         }
         for merge in plan.merged {
-            let found = merge.n.filter { find($0) != nil }
-            guard found.count >= 2, let first = find(found[0]) else { continue }
-            let parts = found.compactMap { find($0).map { memory[$0] } }
+            // Only when every one of its entries is still there, each a different one.
+            let places = merge.n.compactMap(find)
+            guard places.count == merge.n.count, places.count >= 2, Set(places).count == places.count, let first = places.first else { continue }
+            let parts = places.map { memory[$0] }
             gone.append(contentsOf: parts.map { Gone(note: $0, into: merge.note) })
             memory[first].text = merge.note
             memory[first].why = ""
             memory[first].at = parts.map(\.at).max() ?? memory[first].at
-            for n in found.dropFirst() { if let index = find(n) { memory.remove(at: index) } }
+            for index in places.dropFirst().sorted(by: >) { memory.remove(at: index) }
             merges += 1
         }
         return (gone, merges)
@@ -167,7 +173,8 @@ enum WFMemoryTidy {
     /// Adds an entry that went again, as it was, at the place its date gives. Nil when it is back (or was there);
     /// else what is wrong.
     static func putBack(_ note: WFMemoryNote, into memory: inout [WFMemoryNote]) -> String? {
-        if memory.contains(where: { $0.text.lowercased() == note.text.lowercased() }) { return nil }
+        let text = note.text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if memory.contains(where: { $0.text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == text }) { return nil }
         guard memory.count < WFMember.memoryLimit else { return full }
         memory.insert(note, at: memory.firstIndex { $0.at > note.at } ?? memory.count)
         return nil

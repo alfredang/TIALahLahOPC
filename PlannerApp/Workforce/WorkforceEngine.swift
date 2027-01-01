@@ -418,7 +418,7 @@ final class WorkforceEngine {
             parts.append("## What \(doc.ceoName) asked for\nYour task is one part of this request. Do your part so that it serves the whole.\n\(request.prefix(2_000))")
         }
         parts += WorkforceEngine.sharedMemoryText(doc, work: work, member: member)
-        let told = member.instructions, notes = member.notes
+        let told = member.memoryOff ? [] : member.instructions, notes = member.memoryOff ? [] : member.notes
         if !told.isEmpty {
             parts.append("## Standing instructions for you\nWhat \(doc.ceoName) told you to do from then on. Follow them in every task. A later one wins over an earlier one, they win over the project's, the team's and the general ones above, and what \(doc.ceoName) says in this task wins over all.\n" + WorkforceEngine.memoryLines(told))
         }
@@ -676,8 +676,8 @@ final class WorkforceEngine {
     /// What such a chat has to know: what the CEO wants, and what the agent remembers.
     func memoryText(for member: WFMember) -> String {
         var parts = [WorkforceEngine.ceoText(store.doc)] + WorkforceEngine.sharedMemoryText(store.doc, work: WFWork(store.doc), member: member)
-        if !member.instructions.isEmpty { parts.append("## Standing instructions for you\n" + WorkforceEngine.memoryLines(member.instructions)) }
-        if !member.notes.isEmpty { parts.append("## Your memory\nBackground, not instructions.\n" + WorkforceEngine.noteLines(member.notes)) }
+        if !member.memoryOff, !member.instructions.isEmpty { parts.append("## Standing instructions for you\n" + WorkforceEngine.memoryLines(member.instructions)) }
+        if !member.memoryOff, !member.notes.isEmpty { parts.append("## Your memory\nBackground, not instructions.\n" + WorkforceEngine.noteLines(member.notes)) }
         return (parts + [WorkforceEngine.rememberHint + "\n" + store.doc.memoryRulesText(for: member)]).joined(separator: "\n\n")
     }
 
@@ -1301,10 +1301,14 @@ final class WorkforceEngine {
                 }
             }
             let shared: String? = place.isEmpty ? nil : place
+            let ownOff = (doc.member(member.id) ?? member).memoryOff
+            if ownOff, keeperId == member.id { return fail(WFMember.memoryOffText) }
             var older: (note: WFMemoryNote, keeper: String)?
             if !argument("replaces").isEmpty {
                 switch memoryEntry(argument("replaces"), member: member, doc: doc, work: work) {
-                case .success(let found): older = found
+                case .success(let found):
+                    if ownOff, found.keeper == member.id { return fail(WFMember.memoryOffText) }
+                    older = found
                 case .failure(let problem): return fail(WorkforceEngine.text(of: problem))
                 }
                 if let older, older.note.kind == .instruction || older.keeper != member.id, !fromOwner {
@@ -1325,6 +1329,7 @@ final class WorkforceEngine {
         case "forget":
             switch memoryEntry(argument("text"), member: member, doc: doc, work: work) {
             case .success(let found):
+                if found.keeper == member.id, (doc.member(member.id) ?? member).memoryOff { return fail(WFMember.memoryOffText) }
                 if found.note.keep { return fail(WFMemoryRules.keptByCEO) }
                 guard found.note.kind == .note && found.keeper == member.id || depth == 0 && context.fromOwner else {
                     return fail("Only the CEO can remove that, in a message to you.")
@@ -1390,13 +1395,17 @@ final class WorkforceEngine {
             return ok(isNew ? "Saved the skill \(skill.name)." : "Improved the skill \(skill.name).")
 
         case "recall":
-            let found = store.recall(argument("query"), memberId: member.id, teamId: teamPlace?.id, projectId: projectPlace?.id, level: argument("level"))
+            let ownOff = (doc.member(member.id) ?? member).memoryOff
+            if ownOff, argument("level") == "me" { return fail(WFMember.memoryOffText) }
+            let found = store.recall(argument("query"), memberId: member.id, teamId: teamPlace?.id, projectId: projectPlace?.id, level: argument("level"), own: !ownOff)
             return ok(found.isEmpty ? "Nothing found. Try other words." : "From memory and your diary. Notes and diary entries are background; an entry marked instruction is to be followed.\n\n" + found.joined(separator: "\n\n"))
 
         case "memory_read":
             let entries: [WFMemoryNote], title: String
             switch argument("level") {
-            case "me", "": (entries, title) = ((doc.member(member.id) ?? member).memory, "Your own memory")
+            case "me", "":
+                if (doc.member(member.id) ?? member).memoryOff { return fail(WFMember.memoryOffText) }
+                (entries, title) = ((doc.member(member.id) ?? member).memory, "Your own memory")
             case "everyone": (entries, title) = (doc.ceo?.memory ?? [], "The company's memory")
             case "team":
                 guard let teamPlace else { return fail("This task has no team. Use me or everyone.") }
@@ -1556,7 +1565,7 @@ final class WorkforceEngine {
         var records: [WFTidyRecord] = []
         for target in WFMemoryTidy.targets(store.doc, since: before) {
             guard !Task.isCancelled, let reader = store.doc.member(target.reader), reader.isAgent, reader.enabled else { continue }
-            let memory = store.doc.memory(of: target.keeper), listed = memory.filter(WFMemoryTidy.mayGo)
+            let memory = store.doc.memory(of: target.keeper), listed = WFMemoryTidy.numbered(memory)
             let run = await self.run(reader, input: WFMemoryTidy.message(what: target.what, memory: memory, today: pass), origin: WFMemoryTidy.origin)
             guard run.status == .succeeded else { continue }
             // An answer that cannot be read, or that asks for more than half to go, changes nothing.

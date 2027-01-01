@@ -304,6 +304,8 @@ final class WorkforceStore {
         pruneMemory()
     }
 
+    /// Where an agent's own AGENTS.md is (spec section 68).
+    var agentsFolder: URL { directory.appendingPathComponent(WFAgentsFile.folder) }
     private var stateURL: URL { directory.appendingPathComponent("workforce-state.json") }
     private var runsURL: URL { directory.appendingPathComponent("runs.json") }
 
@@ -831,7 +833,7 @@ final class WorkforceStore {
     }
 
     /// The memory and diary entries that match a search best, best first, as lines with their dates.
-    func recall(_ query: String, memberId: String, teamId: String? = nil, projectId: String? = nil, level: String = "", limit: Int = 8) -> [String] {
+    func recall(_ query: String, memberId: String, teamId: String? = nil, projectId: String? = nil, level: String = "", own: Bool = true, limit: Int = 8) -> [String] {
         let small: Set<String> = ["the", "and", "for", "what", "when", "did", "was", "were", "that", "this", "with", "about", "you", "our", "how", "who", "are", "from"]
         let words = Set(query.lowercased().split { !$0.isLetter && !$0.isNumber }.map(String.init).filter { $0.count > 2 && !small.contains($0) })
         guard !words.isEmpty else { return [] }
@@ -839,7 +841,7 @@ final class WorkforceStore {
         func score(_ text: String) -> Int { let text = text.lowercased(); return words.reduce(0) { $0 + (text.contains($1) ? 1 : 0) } }
         // Every match names its level, so the agent knows how far it holds.
         let places: [(String, String, [WFMemoryNote])] = [
-            ("me", "your memory", doc.member(memberId)?.memory ?? []),
+            ("me", "your memory", own ? doc.member(memberId)?.memory ?? [] : []),
             ("project", "the project", projectId.map { doc.memory(of: WFMemoryLevel.project($0)) } ?? []),
             ("team", "the team", teamId.map { doc.memory(of: WFMemoryLevel.team($0)) } ?? []),
             ("everyone", "the company", doc.ceo?.memory ?? []),

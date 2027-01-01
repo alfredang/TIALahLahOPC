@@ -559,6 +559,9 @@ struct WFMember: Hashable, Sendable, Identifiable {
     var memoryRules = WFMemoryRules()
     /// Reviews its finished work and improves its memory and skills. Only written when switched off.
     var learns = true
+    /// Its own memory is switched off (spec section 68): nothing is read from it and nothing saved to it. Only written when off.
+    var memoryOff = false
+    static let memoryOffText = "Your own memory is switched off. The CEO can switch it on on your page, under Memory."
     var schedules: [WFSchedule] = []
     var webhooks: [WFWebhook] = []
     var contact = ""
@@ -600,6 +603,7 @@ struct WFMember: Hashable, Sendable, Identifiable {
         if kind == .agent { memoryRules = rules }
         let accountsRead = WFOwnAccounts.read(reader.take("accounts"))
         learns = reader.bool("learns", true)
+        memoryOff = reader.bool("memoryOff", false)
         schedules = reader.array("schedules").map(WFSchedule.init(json:))
         webhooks = reader.array("webhooks").map(WFWebhook.init(json:))
         contact = reader.string("contact")
@@ -640,6 +644,7 @@ struct WFMember: Hashable, Sendable, Identifiable {
         if !off.isEmpty { object["switchedOff"] = off.json }
         if isAgent, !memoryRules.isEmpty { object["memoryRules"] = memoryRules.json }
         if !learns { object["learns"] = .bool(false) }
+        if memoryOff { object["memoryOff"] = .bool(true) }
         object["schedules"] = .array(schedules.map(\.json))
         object["webhooks"] = .array(webhooks.map(\.json))
         object["contact"] = .string(contact)

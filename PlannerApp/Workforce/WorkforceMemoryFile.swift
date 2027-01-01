@@ -53,6 +53,14 @@ enum WFMemoryFile {
         return found
     }
 
+    /// Whether the text has one of the four headings at least.
+    static func hasPart(_ text: String) -> Bool {
+        text.replacingOccurrences(of: "\r\n", with: "\n").components(separatedBy: "\n").contains { raw in
+            guard let heading = groups(raw.trimmingCharacters(in: .whitespaces), #"^#{1,6}\s+(.*?)\s*#*$"#) else { return false }
+            return WFMemoryNote.Part.allCases.contains { $0.title.lowercased() == heading[1].lowercased() }
+        }
+    }
+
     struct Plan: Equatable, Sendable {
         var add: [Entry] = []
         /// How many the memory has already, and how many instructions do not fit.
@@ -91,5 +99,71 @@ extension WFMember {
         let plan = WFMemoryFile.plan(memory, WFMemoryFile.read(text))
         for entry in plan.add { remember(entry.text, kind: entry.part.kind, why: entry.why, section: entry.part.section, at: now) }
         return WFMemoryFile.said(plan)
+    }
+}
+
+// An agent's own AGENTS.md (spec section 68): the memory as a file on a desktop, kept the same as the team file in both
+// directions. Pure; the Mac's `MacAgentsFiles` reads and writes the files.
+enum WFAgentsFile {
+    static let name = "AGENTS.md", folder = "agents"
+    static let line = "Kept in AGENTS.md on this computer. Change the file and the memory follows."
+    static let showButton = "Show AGENTS.md"
+    /// Set on a desktop: shows the agent's file in Finder.
+    @MainActor static var show: ((_ memberId: String) -> Void)?
+
+    enum Step: Equatable, Sendable { case nothing, write, take }
+
+    /// What to do with the text of the file, the text the memory gives now, and the text this device wrote or took in last.
+    static func step(file: String?, memory: String, last: String?) -> Step {
+        guard let file else { return .write }
+        if file == memory { return .nothing }
+        guard let last, file != last else { return .write }
+        return .take
+    }
+
+    /// The memory a file changed by hand gives. Nil when the file is not taken in: too large, or none of the four headings.
+    static func take(_ text: String, memory: [WFMemoryNote], now: Date) -> [WFMemoryNote]? {
+        guard text.utf8.count <= WFMemoryFile.max else { return nil }
+        guard WFMemoryFile.hasPart(text) else { return nil }
+        func key(_ text: String) -> String { text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
+        var wanted: [String: WFMemoryFile.Entry] = [:], fresh: [WFMemoryFile.Entry] = []
+        let had = Set(memory.map { key($0.text) })
+        var holder = WFMember()
+        var instructions = 0, total = 0
+        var order: [String] = []
+        for entry in WFMemoryFile.read(text) {
+            let k = key(entry.text)
+            guard !k.isEmpty, wanted[k] == nil else { continue }
+            guard total < WFMember.memoryLimit, entry.part != .instruction || instructions < WFMember.instructionLimit else { continue }
+            total += 1
+            if entry.part == .instruction { instructions += 1 }
+            wanted[k] = entry
+            order.append(k)
+            if !had.contains(k) { fresh.append(entry) }
+        }
+        var seen = Set<String>()
+        for var note in memory {
+            let k = key(note.text)
+            guard let entry = wanted[k], seen.insert(k).inserted else { continue }
+            note.kind = entry.part.kind
+            note.section = entry.part.section
+            note.why = entry.why
+            holder.memory.append(note)
+        }
+        for entry in fresh {
+            let text = WFMemoryNote.clean(entry.text)
+            if !text.isEmpty { holder.memory.append(WFMemoryNote(at: now, text: text, kind: entry.part.kind, why: entry.why, by: "", section: entry.part.section)) }
+        }
+        return holder.memory
+    }
+}
+
+extension WFMember {
+    /// The text under "Delete all of <name>'s memory?" (spec section 68).
+    var deleteAllMemoryText: String {
+        let count = memory.count, kept = memory.filter(\.keep).count
+        let entries = count == 1 ? "1 entry" : "\(count) entries"
+        let keptPart = kept == 0 ? "" : count == 1 ? ", the kept one too" : ", the kept ones too"
+        return "\(entries)\(keptPart). This cannot be undone."
     }
 }

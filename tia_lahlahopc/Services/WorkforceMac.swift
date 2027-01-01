@@ -610,6 +610,8 @@ final class WorkforceMacSupport {
         workforce.engine.localConnectors = MacConnectors.shared
         // The Mac does the daily tidy of the memories (spec section 67); the phone does not.
         workforce.engine.tidiesMemory = true
+        // Each agent's own AGENTS.md (spec section 68).
+        MacAgentsFiles.shared.start(workforce.store)
         workforce.localFacts = MacAgentFacts.shared
         // Skills from skills.sh (spec section 59): fetched as a zip from GitHub, added only after the CEO's yes.
         workforce.engine.skillFinder = { try await WFSkillFetcher.find($0) }

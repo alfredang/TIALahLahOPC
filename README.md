@@ -12,7 +12,7 @@ projects**. On iPhone and iPad they sync through your private iCloud.
 | App | Latest version | Where |
 |---|---|---|
 | TIA LahLah OPC (native Mac, our company's own) | **4.39** (build 122, 1 Jan 2027) | `tia_lahlahopc/` here; not offered for download |
-| LahLah OPC for iPhone and iPad | **4.4** on the App Store; 4.6 (build 62) sent to App Review on 1 Jan 2027 | `PlannerApp/` here |
+| LahLah OPC for iPhone and iPad | **4.4** on the App Store; 4.7 (build 63) sent to App Review on 1 Jan 2027 | `PlannerApp/` here |
 | LahLah OPC for Windows and Mac | **4.29.0** (1 Jan 2027) | [lahlahopc](https://github.com/alfredang/lahlahopc) |
 
 The two apps are kept in step: a feature added to one is added to the other.
@@ -37,7 +37,7 @@ Formerly LahLah OPC and Tertiary Planner. Your tasks, appointments and lists are
 
 | Platform | Get it | Source |
 |---|---|---|
-| iPhone / iPad | [App Store](https://apps.apple.com/app/id6785397240) (version 4.4; 4.6 is in App Review since 1 Jan 2027) | this repo (`PlannerApp/`) |
+| iPhone / iPad | [App Store](https://apps.apple.com/app/id6785397240) (version 4.4; 4.7 is in App Review since 1 Jan 2027) | this repo (`PlannerApp/`) |
 | Mac | [LahLah-OPC.dmg](https://github.com/alfredang/lahlahopc/releases/latest/download/LahLah-OPC.dmg), **version 4.29.0** (1 Jan 2027): macOS 13 or newer, Apple silicon and Intel. Open it and drag the app onto **Applications** (signed and notarized). The same app as on Windows | [lahlahopc](https://github.com/alfredang/lahlahopc) |
 | Windows | [LahLah-OPC-Setup.exe](https://github.com/alfredang/lahlahopc/releases/latest/download/LahLah-OPC-Setup.exe), **version 4.29.0** (1 Jan 2027) (unsigned: Windows SmartScreen asks you to confirm) | [lahlahopc](https://github.com/alfredang/lahlahopc) |
 | Android | [Google Play](https://play.google.com/store/apps/details?id=com.tertiaryinfotech.tertiaryplannerapp) (version 4.0: an earlier planner, without the company, CEO and workflow pages) | [lahlahopc_android](https://github.com/alfredang/lahlahopc_android) |
@@ -304,11 +304,20 @@ The iPhone and iPad apps share one private iCloud database. A team moves between
   can also ask an agent in the chat to add one: it asks you first.
 - 👥 **Group chat (Mac)** — **New group chat…** in the AI assistant's menu: tick the agents, pick the lead, and the chat
   shows what each agent answered, with its name and avatar, before the lead's answer.
+- 🧹 **A memory that keeps what matters (4.39 on the Mac, 4.7 on iPhone)** — each agent has its own memory, each project
+  and team a shared one, and the company one that every agent reads. On the Mac an agent reads each memory once a day and
+  removes or merges what is out of date, repeated or too small to matter; instructions and kept entries are never touched,
+  and what went can be put back for 30 days (Company Memory). Agents look back after a task that failed and save what
+  to do differently. Each agent has a switch **Use its own memory** and a **Delete all memory** button, and on the Mac its
+  memory is also a file of its own, `AGENTS.md`, that you can edit by hand.
 - 🧠 **memory.md (iPhone + Mac)** — **Export memory.md…** and **Import memory.md…** in an agent's editor move its
   memory between agents, devices and the Windows app.
-- 🪪 **An agent's page in five groups (iPhone + Mac)** — **Who am I** (name, avatar, persona, instructions, a
-  conversational style and a voice choice), **How I think** (model, agent, company and project memory, tokens per day and
-  by agent, providers), **My capabilities** (tools and skills), **My channels** and **My routines**.
+- 🪪 **An agent's page in six groups (iPhone + Mac)** — **Profile** (name, avatar, persona, instructions, a
+  conversational style and a voice choice), **AI Model** (model, knowledge, tokens per day and by agent, providers),
+  **Memory** (its own memory, what it learnt by itself, its rules, the project memory), **Tools & Skills**, **Channels**
+  and **Routines**.
+- 🧭 **The Mac's sidebar** — Company ends with **AI Providers** and **Company Setting**; **Archive** is in Work, after
+  Tasks; **Routines** holds **Scheduled Jobs**, where a job is made and timed; Workflows holds **Agentic Workflows**.
 - 🔌 **Connectors in groups (Mac)** — Ready to connect is sorted into Google, Microsoft, Communication, Productivity,
   Documents and files, Design, Payments, Research and web, Developer and data. LahLah Voice, LahLah Drama and LahLah Video
   are cards that download the app.

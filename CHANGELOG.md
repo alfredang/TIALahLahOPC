@@ -1,5 +1,29 @@
 # Changelog
 
+## [4.7] — 2027-01-01
+
+iPhone and iPad. Includes 4.5 and 4.6, which 4.7 replaced before their review.
+
+- **Routines**: the Schedules tab is now Routines, and its page is Scheduled Jobs
+- **An agent's page in six groups**: Profile, AI Model, Memory, Tools & Skills, Channels and Routines. Memory holds the agent's memory, its rules and what it learnt by itself
+- **Use its own memory**: a switch on each agent. Off, the agent reads nothing from its own memory and saves nothing to it; the entries stay
+- **Delete all memory**: one button removes every entry of an agent's memory, after asking
+- **Agents learn from a task that failed**: after a failure they look back once and save what to do differently
+- Agents are told to save only what will matter in a later task
+- **MiniMax** is a new provider: connect it with your own API key or the Subscription Key of an M Plan, and choose MiniMax-M4,
+  M4 Highspeed or M3.1 Flash for an agent
+- **An agent's page in five groups**: Who am I, How I think, My capabilities, My channels and My routines
+- **Conversational style**: choose how an agent talks, from concise or technical to teacher, Shakespeare or noir
+- **Tokens used**: a chart of tokens per day for one agent or all of them, and the share of each agent
+- **An allow list for each agent**: choose the tools and skills an agent may use, and switch each one on or off
+- **Rules for the memory**: say how long an agent keeps a kind of note, and keep an entry for good
+- **memory.md**: export an agent's memory as one text file and import it into another agent or device
+- **Skills from skills.sh**: on the Skills page, add a skill from a repository. Only its text is read
+- **CEO Update**: a report is shown in points, with a link that opens the email it is about
+- **Lock with Face ID**: turn it on in Settings and LahLah OPC asks for your face, finger or passcode before it opens and each time you come back to it
+- Settings and About show the app's version, and tell you when a newer version is in the App Store
+- **Theme**: Dark, Light or System in Settings
+
 ## [4.6] — 2027-01-01
 
 iPhone and iPad. Includes 4.5, which 4.6 replaced before its review.

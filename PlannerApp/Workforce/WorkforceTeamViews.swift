@@ -376,6 +376,7 @@ struct WFMemberEditor: View {
     @State private var newNote = ""
     @State private var memoryPart = WFMemoryNote.Part.instruction
     @State private var clearingMemory = false
+    @State private var deletingMemory = false
     @State private var memoryProblem = ""
     @State private var soulNote = ""
     @State private var promptNote = ""
@@ -411,6 +412,7 @@ struct WFMemberEditor: View {
                             WFUsageSection(member: member)
                             WFProvidersSection()
                         case .memory:
+                            memorySwitch
                             learning
                             memory
                             WFSharedMemorySections(member: member)
@@ -716,6 +718,15 @@ struct WFMemberEditor: View {
                         Button("Clear \(loose) note\(loose == 1 ? "" : "s")", role: .destructive) { member.clearMemory() }
                     } message: { Text("The notes are removed when you save. This cannot be undone.") }
             }
+            if member.isAgent {
+                Button("Delete all memory", role: .destructive) { deletingMemory = true }
+                    .disabled(member.memory.isEmpty)
+                    .accessibilityIdentifier("workforce.member.memory.deleteAll")
+                    .confirmationDialog("Delete all of \(member.displayName)'s memory?", isPresented: $deletingMemory, titleVisibility: .visible) {
+                        Button("Delete", role: .destructive) { member.memory.removeAll() }
+                        Button("Cancel", role: .cancel) {}
+                    } message: { Text(member.deleteAllMemoryText) }
+            }
             // The memory as a file (spec section 48): memory.md with its four parts.
             if member.isAgent {
                 HStack {
@@ -733,6 +744,14 @@ struct WFMemberEditor: View {
                 .buttonStyle(.borderless)
                 if !memoryNote.isEmpty { Text(memoryNote).font(.ll(.caption)).foregroundStyle(Theme.secondaryText) }
             }
+            if member.isAgent, !isNew, let show = WFAgentsFile.show {
+                HStack {
+                    Text(WFAgentsFile.line).font(.ll(.footnote)).foregroundStyle(Theme.secondaryText)
+                    Spacer()
+                    Button(WFAgentsFile.showButton) { show(member.id) }.buttonStyle(.borderless)
+                        .accessibilityIdentifier("workforce.member.memory.agentsFile")
+                }
+            }
             if !isNew { WFAgentMemoryRules(memberId: member.id) }
         } header: { Text("Agent memory") } footer: {
             Text("Read at the start of every task. Instructions are what you told this agent to do from now on: here, or in a message such as “From now on, …”. They are never dropped, and neither is an entry you keep. Facts, preferences and commitments are notes: up to \(WFMember.memoryLimit) entries in all, the oldest notes go first, and each goes when its time under Rules for this memory has ended. It also keeps a searchable diary of its tasks on this device.")
@@ -740,6 +759,16 @@ struct WFMemberEditor: View {
     }
 
     /// The switch of section 17, and what the agent learnt by itself (spec section 66).
+    /// The switch of the agent's own memory (spec section 68).
+    private var memorySwitch: some View {
+        Section {
+            Toggle("Use its own memory", isOn: Binding(get: { !member.memoryOff }, set: { member.memoryOff = !$0 }))
+                .accessibilityIdentifier("workforce.member.memory.on")
+        } footer: {
+            Text("Off: this agent reads nothing from its own memory and saves nothing to it. The entries stay. The company's memory and the memories of its projects and teams are not changed by this.")
+        }
+    }
+
     private var learning: some View {
         Section {
             Toggle("Learns from its work", isOn: $member.learns).accessibilityIdentifier("workforce.member.learns")

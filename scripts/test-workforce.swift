@@ -1575,11 +1575,94 @@ struct WorkforceTests {
         testMemoryFile()
         await testGroupChat()
         await memoryTidy()
+        await agentsFile()
         print(failures == 0 ? "OK: \(checks) checks passed" : "\(failures) of \(checks) checks FAILED")
         exit(failures == 0 ? 0 : 1)
     }
 
     // MARK: The names of section 65, the six groups of 66, and the daily tidy of 67
+
+    @MainActor
+    /// Spec section 68: the switch of an agent's own memory, Delete all memory, and AGENTS.md.
+    static func agentsFile() async {
+        func note(_ text: String, _ date: String, section: String = "", kind: WFMemoryNote.Kind = .note, keep: Bool = false, by: String = "") -> WFMemoryNote {
+            var note = WFMemoryNote(at: at(date + "T00:00:00Z"), text: text, kind: kind, why: "", by: by, section: section)
+            note.keep = keep
+            return note
+        }
+        // The switch in the file.
+        var member = WorkforceDoc.starter().members[1]
+        check(member.json["memoryOff"].isNull, "68: on is left out")
+        member.memoryOff = true
+        equal(member.json["memoryOff"], true, "68: off is written")
+        var read = member.json
+        check(WFMember(json: read).memoryOff, "68: off is read back")
+        for on: JSONValue in [false, "yes"] {
+            read["memoryOff"] = on
+            check(!WFMember(json: read).memoryOff && WFMember(json: read).json["memoryOff"].isNull, "68: \(on) counts as on")
+        }
+
+        // While it is off.
+        let store = WorkforceStore(directory: FileManager.default.temporaryDirectory.appendingPathComponent("wf-test-" + UUID().uuidString),
+                                   secrets: WFMemorySecrets(), defaults: UserDefaults(suiteName: "wf-test-" + UUID().uuidString)!)
+        let engine = WorkforceEngine(store: store, http: FakeHTTP())
+        store.update { $0 = WorkforceDoc.starter() }
+        let id = store.doc.members[1].id
+        store.update { doc in
+            doc.members[1].memory = (1...9).map { note("Fact number \($0) about apples", "2026-12-0\($0)") } + [note("Always write in points", "2026-12-01", kind: .instruction)]
+        }
+        check(engine.systemPrompt(for: store.doc.members[1], doc: store.doc).contains("## Your memory"), "68: on, the prompt has the memory")
+        check(WFMemoryTidy.targets(store.doc, since: nil).contains { $0.keeper == id }, "68: on, the tidy reads it")
+        store.update { $0.members[1].memoryOff = true }
+        let off = store.doc.members[1]
+        let prompt = engine.systemPrompt(for: off, doc: store.doc)
+        check(!prompt.contains("## Your memory") && !prompt.contains("## Standing instructions for you"), "68: off, the prompt has none of it")
+        check(!engine.memoryText(for: off).contains("## Your memory"), "68: off, a chat has none of it")
+        check(!WFMemoryTidy.targets(store.doc, since: nil).contains { $0.keeper == id }, "68: off, the tidy leaves it")
+        func call(_ name: String, _ input: JSONValue) async -> WFToolResult { await engine.memoryCall(WFToolCall(id: "1", name: name, input: input), member: off) }
+        var result = await call("remember", ["note": "x"])
+        check(result.isError && result.text.contains(WFMember.memoryOffText), "68: off, remember fails")
+        equal(store.doc.members[1].memory.count, 10, "68: and saves nothing")
+        result = await call("remember", ["note": "Everyone writes in points", "for": "everyone"])
+        check(!result.isError && store.doc.ceo?.memory.contains { $0.text == "Everyone writes in points" } == true, "68: off, the company's memory still takes an entry")
+        result = await call("memory_read", ["level": "me"])
+        check(result.isError && result.text.contains(WFMember.memoryOffText), "68: off, memory_read of its own fails")
+        result = await call("recall", ["query": "apples", "level": "me"])
+        check(result.isError, "68: off, recall of its own fails")
+        result = await call("recall", ["query": "apples"])
+        check(!result.text.contains("apples"), "68: off, recall leaves its own memory out")
+        result = await call("forget", ["text": "Fact number 3"])
+        check(result.isError && store.doc.members[1].memory.count == 10, "68: off, forget fails")
+
+        // Delete all memory.
+        var asked = WFMember()
+        asked.memory = (1...12).map { note("n\($0)", "2026-12-01", keep: $0 < 3) }
+        equal(asked.deleteAllMemoryText, "12 entries, the kept ones too. This cannot be undone.", "68: twelve, two kept")
+        asked.memory = [note("a", "2026-12-01", keep: true)]
+        equal(asked.deleteAllMemoryText, "1 entry, the kept one too. This cannot be undone.", "68: one, kept")
+        asked.memory = (1...3).map { note("n\($0)", "2026-12-01") }
+        equal(asked.deleteAllMemoryText, "3 entries. This cannot be undone.", "68: three, none kept")
+
+        // AGENTS.md: what to do.
+        equal(WFAgentsFile.step(file: "a", memory: "a", last: nil), .nothing, "68: the same")
+        equal(WFAgentsFile.step(file: nil, memory: "a", last: nil), .write, "68: no file")
+        equal(WFAgentsFile.step(file: "a", memory: "b", last: "a"), .write, "68: the memory changed")
+        equal(WFAgentsFile.step(file: "c", memory: "b", last: "a"), .take, "68: the file was changed by hand")
+        equal(WFAgentsFile.step(file: "c", memory: "b", last: nil), .write, "68: nothing known of the last one")
+
+        // Taking a file in.
+        var alpha = note("Alpha", "2026-11-02", keep: true, by: "Mia")
+        alpha.why = "old"
+        let memory = [alpha, note("Beta", "2026-11-03")]
+        let now = at("2027-01-01T00:00:00Z")
+        let taken = WFAgentsFile.take("# Memory of Mia\n\n## Instructions\n\n## Facts\n\n## Preferences\n- alpha (Why: new reason)\n- Gamma\n\n## Commitments\n", memory: memory, now: now) ?? []
+        equal(taken.map(\.text), ["Alpha", "Gamma"], "68: what stayed, then what is new; Beta is gone")
+        check(taken.first?.part == .preference && taken.first?.keep == true && taken.first?.by == "Mia" && taken.first?.at == alpha.at && taken.first?.why == "new reason", "68: an entry that stayed keeps its date, by and keep, in the file's part with its reason")
+        check(taken.last?.part == .preference && taken.last?.at == now && taken.last?.by == "", "68: a new entry is the CEO's own, dated now")
+        check(WFAgentsFile.take("hello", memory: memory, now: now) == nil, "68: no heading, not taken in")
+        equal(WFAgentsFile.take("## Instructions\n## Facts\n## Preferences\n## Commitments\n", memory: memory, now: now)?.count, 0, "68: the headings and no entry empty the memory")
+        equal(WFAgentsFile.take(WFMemoryFile.text(name: "Mia", notes: memory), memory: memory, now: now), memory, "68: the file the app writes gives the same memory")
+    }
 
     @MainActor
     static func memoryTidy() async {

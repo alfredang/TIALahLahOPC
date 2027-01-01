@@ -3397,7 +3397,7 @@ does it (LahLah OPC, TIA LahLah OPC). The phone does not.
   back, nothing in CEO Update, and it is left out wherever a look back is. In a list of runs its origin reads "Memory tidy".
 - **The message** to the agent, where `<memory>` is `the company's memory, shared by every agent`, `the memory of the
   project <name>`, `the memory of the team <name>` or `your own memory`. Each line of `## Stays as it is` and `## May go`
-  is as `memory_read` writes an entry (sections 48 and 56), the ones that may go numbered from 1, oldest first. With
+  is as `memory_read` writes an entry (sections 48 and 56), the ones that may go numbered from 1, oldest first by their date (in the order of the file when two dates are the same). With
   nothing that stays, that part holds `Nothing.`
 
       This is the daily tidy of a memory, not a task. Do no work and use no tools.
@@ -3433,7 +3433,8 @@ does it (LahLah OPC, TIA LahLah OPC). The phone does not.
 - **Applying it.** A removed entry is deleted. A merge puts its note in the place of its lowest number: that entry keeps
   its part, `by` and `keep`, loses `why`, and gets the newest `at` of the merged ones, so merging does not start its time
   again. The other entries of the merge are deleted. An entry that changed or went since the message was written is left
-  as it is: entries are found again by their text and date.
+  as it is: entries are found again by their text and date. A removal of such an entry is skipped, and a merge is made only
+  when every one of its entries is still there.
 - **What went is kept for 30 days**, on the device: for each tidy of a memory, when, which memory, every entry that went
   as it was, with the reason or the note it was merged into. The newest 200 tidies are kept.
 
@@ -3478,3 +3479,69 @@ tools or more in it, with the same limits (10 a day, one at a time, the switches
 - An entry that was removed is put back with its own date, at the place its date gives. Put back twice: one entry.
 - `3 removed, 1 merged`; `1 removed`; `2 merged`; nothing went: `nothing to take out`.
 - A run that failed after 3 tool steps deserves a look back; after 2, not; a stopped run with 6, not.
+
+## 68. An agent's memory: its own AGENTS.md, the switch, and Delete all memory
+
+### The switch
+- An agent's page, group **Memory**, starts with the switch **Use its own memory**, on for every agent. Under it: "Off:
+  this agent reads nothing from its own memory and saves nothing to it. The entries stay. The company's memory and the
+  memories of its projects and teams are not changed by this."
+- In the team file an agent that has it off has `"memoryOff": true`. On, the field is left out.
+- **While it is off**, for the agent's own memory only:
+  - The system prompt holds none of it: no standing instructions of its own and no notes of its own.
+  - `remember` that would save to its own memory (`for: me`, no `for`, or a team or project the task does not have)
+    fails with `Your own memory is switched off. The CEO can switch it on on your page, under Memory.` and saves nothing.
+    So does `forget`, and `remember` with `replaces`, for an entry of its own memory.
+  - `memory_read` and `recall` with the level `me` fail with the same words. `recall` without a level leaves its own
+    memory out and still looks in the other memories and the diary.
+  - The daily tidy (section 67) does not read it.
+- Nothing else changes: the entries can be read, changed, exported and deleted on the page, and the shared memories work
+  as before. A look back (section 17) still runs and may save a skill.
+
+### Delete all memory
+- In **Agent memory**, after the button that clears the memory but the kept entries, is **Delete all memory**. It is
+  shown disabled while the memory is empty.
+- It asks first: the title `Delete all of <name>'s memory?`, the text `12 entries, the kept ones too. This cannot be
+  undone.` (`1 entry, the kept one too.` for one; without `, the kept ones too` when none is kept), and the buttons
+  **Delete** and **Cancel**.
+- Delete removes every entry of the agent's own memory: instructions, facts, preferences, commitments, kept or not.
+
+### AGENTS.md (desktop)
+- Each agent has its own file, `agents/<agent id>/AGENTS.md`, in the folder of the team file. It holds the agent's own
+  memory as the `memory.md` of section 48 writes it: `# Memory of <name>`, then the four parts with one entry a line.
+  A person has none. The phone has no such files.
+- The team file still carries the memory between devices. On a desktop the file and the team file are kept the same, in
+  both directions, by three values: **F**, the text of the file (none when there is no file); **M**, the text the memory
+  gives now; **L**, the text this device wrote or took in last for that agent (kept on the device; none at first).
+  - F = M: nothing to do; L becomes M.
+  - F differs from M and F = L, or there is no file, or there is no L: the file is written again from the memory.
+  - F differs from M and from L: the file was changed by hand. It is **taken in**, then written again from the memory.
+- **Taking a file in.** A file over 200 KB, or one with none of the four headings (`## Instructions`, `## Facts`,
+  `## Preferences`, `## Commitments`), is not taken in: the memory stays and the file is written again. Else its entries
+  are read as section 48 reads a `memory.md`, each text once (compared without case, trimmed), and the memory becomes:
+  - an entry whose text the memory has already stays as it was (its date, `by`, `keep`), in the part and with the reason
+    the file gives;
+  - a new entry is the CEO's own, dated now, in the part of its heading;
+  - an entry the file no longer has is deleted, a kept one too: the CEO changed the file;
+  - the order is the entries that stayed, in the order they had, then the new ones in the order of the file;
+  - past 10 instructions or 100 entries in all, the rest of the file is left out.
+- **When.** The files are compared when the app starts, after each change of the team file, and when the app's window
+  comes to the front. The folder of an agent that is no longer in the team file is removed.
+- In **Agent memory**, under the buttons: "Kept in AGENTS.md on this computer. Change the file and the memory follows."
+  and the button **Show AGENTS.md**, which shows the file in Finder or Explorer.
+
+### Test vectors
+- `{"memoryOff": true}` is read as off and written back. `{"memoryOff": false}`, `{"memoryOff": "yes"}` → on, and the
+  field is left out.
+- With it off: `remember {"note":"x"}` fails with the words above; `remember {"note":"x","for":"everyone"}` in the CEO's
+  own message is saved to the company's memory; `memory_read {"level":"me"}` fails; the system prompt has no
+  `## Your memory`; an own memory of 9 facts is not a target of the tidy.
+- The confirmation: 12 entries, 2 kept → `12 entries, the kept ones too. This cannot be undone.`; 1 entry, kept →
+  `1 entry, the kept one too. This cannot be undone.`; 3 entries, none kept → `3 entries. This cannot be undone.`
+- F = `a`, M = `a`, L = none → nothing. No file, M = `a` → write. F = `a`, M = `b`, L = `a` → write. F = `c`, M = `b`,
+  L = `a` → take in. F = `c`, M = `b`, no L → write.
+- Memory: the fact `Alpha` of 2026-11-02, kept, by `Mia`, and the fact `Beta`. File: under `## Preferences` the lines
+  `- alpha (Why: new reason)` and `- Gamma`, under `## Facts` nothing. After taking in at 2027-01-01: `Alpha`, a
+  preference, kept, by `Mia`, of 2026-11-02, with the reason `new reason`; then `Gamma`, a preference of 2027-01-01,
+  the CEO's own. `Beta` is gone.
+- A file `hello` (no heading) is not taken in. A file with the four headings and no entry empties the memory.
