@@ -11,7 +11,7 @@ projects**. On iPhone and iPad they sync through your private iCloud.
 
 | App | Latest version | Where |
 |---|---|---|
-| TIA LahLah OPC (native Mac, our company's own) | **4.39** (build 122, 1 Jan 2027) | `tia_lahlahopc/` here; not offered for download |
+| TIA LahLah OPC (native Mac, our company's own) | **4.40** (build 123, 1 Jan 2027) | `tia_lahlahopc/` here; not offered for download |
 | LahLah OPC for iPhone and iPad | **4.4** on the App Store; 4.7 (build 63) sent to App Review on 1 Jan 2027 | `PlannerApp/` here |
 | LahLah OPC for Windows and Mac | **4.29.0** (1 Jan 2027) | [lahlahopc](https://github.com/alfredang/lahlahopc) |
 
@@ -305,6 +305,13 @@ The iPhone and iPad apps share one private iCloud database. A team moves between
   can also ask an agent in the chat to add one: it asks you first.
 - 👥 **Group chat (Mac)** — **New group chat…** in the AI assistant's menu: tick the agents, pick the lead, and the chat
   shows what each agent answered, with its name and avatar, before the lead's answer.
+- 📚 **Prompt Library (4.40 on the Mac)** — the CEO keeps prompt templates with `{{blanks}}`, fills them in a form and sends the
+  finished prompt to an agent or a team. Fifteen starter templates, and the Mac can bring in the instructions of its scheduled jobs.
+- 🔎 **Company Ontology scan (4.40 on the Mac)** — one agent reads email and chosen files with reading tools only, after the CEO
+  authorises the scan, and proposes pages. Nothing enters the ontology until the CEO accepts it.
+- 🗓️ **CEO Appointments and CEO Calendar (4.40 on the Mac)** — Today and Upcoming in one page, with appointments and the CEO's own tasks.
+- 🔔 **Alerts and reminders on the phone (4.40 on the Mac, 4.7 on iPhone)** — each new alert and reminder of CEO Update comes to the
+  iPhone as a notification with a number on the app's icon.
 - 🧹 **A memory that keeps what matters (4.39 on the Mac, 4.7 on iPhone)** — each agent has its own memory, each project
   and team a shared one, and the company one that every agent reads. On the Mac an agent reads each memory once a day and
   removes or merges what is out of date, repeated or too small to matter; instructions and kept entries are never touched,

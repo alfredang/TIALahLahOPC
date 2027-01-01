@@ -4,6 +4,9 @@
 
 iPhone and iPad. Includes 4.5 and 4.6, which 4.7 replaced before their review.
 
+- **Alerts and reminders from your agents**: each new alert and reminder of CEO Update comes as a notification, with a number on the app's icon. The switch is in Settings
+- **CEO Calendar**: the calendar under Company has its new name and sits before CEO Notes
+- **Employee ID**: a person's profile shows the ID from the company's HR system when there is one
 - **Routines**: the Schedules tab is now Routines, and its page is Scheduled Jobs
 - **An agent's page in six groups**: Profile, AI Model, Memory, Tools & Skills, Channels and Routines. Memory holds the agent's memory, its rules and what it learnt by itself
 - **Use its own memory**: a switch on each agent. Off, the agent reads nothing from its own memory and saves nothing to it; the entries stay

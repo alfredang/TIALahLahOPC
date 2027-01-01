@@ -952,6 +952,19 @@ program's own sign-in (`codex login --device-auth`, `claude auth login`) and `WF
 parsing is `WFSignIn` in `WorkforceProviders.swift`. New provider `.minimax`. **Not tried with a real account sign-in.**
 Removing a company (the rest of section 64) is LahLah OPC only: this app has one company.
 
+## 4.40: Prompt Library, the ontology scan, CEO Appointments, Credentials, alerts on the phone (1 Jan 2027, build 123)
+
+Built on 4.39 the same day; the notes of each part are the bullets at the end of the 4.39 section below.
+
+- **Prompt Library** (spec 75) in the CEO part after CEO Calendar.
+- **Company Ontology scan** (spec 74): an agent reads email and chosen files, read only, after the CEO authorises it, and proposes pages.
+- **CEO Goals, CEO Appointments (Today and Upcoming), CEO Calendar, Prompt Library, CEO Notes** (spec 72).
+- **Company Setting ▸ Credentials** (company only, not in LahLah OPC): Company systems and named slots kept in the Keychain. The slots
+  other than Company systems are stored only; nothing reads them yet.
+- **Alerts and reminders on the CEO's iPhone** (spec 73), with iPhone 4.7.
+- **A person's Employee ID** from the HRMS, **a skill from the chat box** and **the Kopi Kaki sample with Labs 2 to 4** (spec 71).
+- A default connector nobody connected is left out of a run quietly (spec 69).
+
 ## 4.39: Routines, AI Providers and Company Setting; an agent's page in six groups; the daily memory tidy
 
 Spec sections 65, 66 and 67.
@@ -1014,6 +1027,25 @@ Spec sections 65, 66 and 67.
   `PlannerApp/Workforce/WorkforcePhoneAlerts.swift`, tested by `scripts/test-phone-alerts.swift` (42 checks).
   `phoneAlerts.since` in UserDefaults is when this Mac began: older lines are not sent. **Not tried**: a real iPhone
   (Apple's delivery, the badge it counts, the 100-character cut) and a signed Mac writing the rows to the live iCloud.
+- **Prompt Library (spec section 75).** CEO ▸ Prompt Library (`SidebarItem.prompts`, after CEO Calendar, before CEO Notes; icon `ll-library`) is
+  `Views/WFPromptsView.swift`: the page of cards, `WFPromptEditor`, `WFPromptUseSheet` and the chat box's `WFPromptChatButton` (in
+  `WFAssistantChatView`, beside the attach button). All rules are in the shared, tested `PlannerApp/Workforce/WorkforcePrompts.swift`: blanks
+  `{{name}}` and `{{name|ready answer}}`, the app's own `today`, `weekday`, `company`, `ceo`, `agent`, and the 15 starter templates. The
+  templates are `prompts` in the team file, with `promptStarters: true` once the starters were added. Starters are added the first time the
+  page opens, not at launch. Send uses the task box's route (`engine.submit`). More ▸ Bring In From Scheduled Jobs reads `MacJobs` at run
+  time (id `job-<job id>`) and never changes a job; it asks first, because the instructions then go into the team file and sync through
+  the owner's iCloud. The starters in code are generic: this repository is public. The phone has no page yet. Pictures:
+  `-debugSidebar prompts`, with `-debugPromptUse <template id>`, `-debugPromptEdit <template id>` or `-debugPromptJobs YES`.
+- **Company Ontology scan (spec section 74).** The CEO lets one agent read email and chosen files, read only, and the agent proposes pages;
+  nothing enters the ontology until the CEO accepts. The pure logic, the system prompts, the output format and the team-file fields
+  (`ontologyScans`, `ontologyScanStanding`, kept in `extra`) are in `PlannerApp/Workforce/WorkforceOntologyScan.swift`.
+  `WorkforceEngine.scan(...)` is the only way into a scan: it sets `WFRunContext.scan`, and the engine then gives the run a fixed list of
+  reading tools and routes every call through `callScan`. On the Mac, `Services/OntologyScanner.swift` keeps the standing authorisation,
+  makes the job and runs scans; the pages are `WFOntologyScanView.swift` and `WFOntologyView.swift`. `MacConnectors.openReading` opens the
+  email connector with only the listed reading tools. Claude Code is started with no tools of its own; Codex cannot be held, so an agent
+  on it scans on the API key or not at all. The job **Ontology scan** (id `ontology-scan`) is run by the app itself in `MacJobs.runAgent`.
+  The paths of the chosen folders stay on this Mac (`ontologyScan.places` in UserDefaults). Pictures: `-debugScanSheet YES`,
+  `-debugScanProposals YES`, `-debugScanPane scans`. **Not tried**: a scan of a real mailbox or real files with a real model.
 - Pictures: `-debugSidebar scheduledJobs`, `-debugSidebar aiProviders`, `-debugSidebar archive -debugSidebarEnd YES`.
 - **Not tried**: a tidy with a real model (the tests use a scripted one), and the signed build's first daily tidy.
 - **Section 71, a skill from the chat box.** One line typed in the AI assistant's box that is `npx skills add …` or
