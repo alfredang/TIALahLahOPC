@@ -153,6 +153,17 @@ extension WorkforceEngine {
         guard let lead = store.doc.chatLead(of: team) else { return nil }
         return start(lead, input: input, origin: WFAssistant.origin, team: team.storedID, mode: WFAssistant.mode(of: team), files: files, shell: shell)
     }
+
+    /// A skill pasted into the chat box (spec section 71): when what the CEO typed is the command, the app adds the skill
+    /// itself, for the agent of the chat or the lead of its team, and this is the run's id. Nil: an ordinary message, for
+    /// the agent. It is decided on the typed line alone, before the earlier turns of the chat are put under it.
+    func chatSkill(_ typed: String, with member: WFMember, team: WFTeam? = nil) -> String? {
+        guard let line = WFSkillShop.chatSkillLine(typed) else { return nil }
+        let text = typed.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let team else { return addSkillFromChat(member, input: text, source: line.source) }
+        guard let lead = store.doc.chatLead(of: team) else { return nil }
+        return addSkillFromChat(lead, input: text, source: line.source, team: team.storedID)
+    }
 }
 
 // MARK: A group chat (spec section 60)

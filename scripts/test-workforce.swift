@@ -1572,6 +1572,7 @@ struct WorkforceTests {
         do { try await testSkillShop() } catch { check(false, "skills.sh: \(error)") }
         await testSound()
         await testSkillFiles()
+        await testChatSkill()
         testMemoryFile()
         await testGroupChat()
         await memoryTidy()
@@ -4020,6 +4021,139 @@ struct WorkforceTests {
         http.handler = { _, _ in says(["role": "assistant", "content": "Hi."]) }
         _ = await finished(engine.start(lead, input: "Add Beta", origin: "schedule"))
         check(!offered().contains("skill_install"), "59: a task that did not come from the CEO's own words has no skill_install")
+    }
+
+    // MARK: A skill from the chat box (spec section 71)
+
+    @MainActor
+    static func testChatSkill() async {
+        func read(_ line: String) -> String {
+            guard let found = WFSkillShop.chatSkillLine(line) else { return "for the agent" }
+            return found.source.map { "\($0.owner) \($0.repo) \($0.skill)".trimmingCharacters(in: .whitespaces) } ?? "help"
+        }
+        for line in ["npx skills add vercel-labs/agent-skills --skill web-design", "npx -y skills add https://github.com/vercel-labs/agent-skills -s web-design -g", "skills add vercel-labs/agent-skills@web-design",
+                     "pnpx skills@latest add vercel-labs/agent-skills@web-design", "  $ npx skills add vercel-labs/agent-skills@web-design  ", "`npx skills add vercel-labs/agent-skills@web-design`",
+                     "/skill vercel-labs/agent-skills@web-design", "/skill https://skills.sh/vercel-labs/agent-skills/web-design", "/skill npx skills add vercel-labs/agent-skills --skill web-design", "/Skills vercel-labs/agent-skills@web-design"] {
+            equal(read(line), "vercel-labs agent-skills web-design", "71: the command: \(line)")
+        }
+        equal(read("npx skills add anthropics/skills"), "anthropics skills", "71: the command with no skill named")
+        equal(read("NPX Skills Add anthropics/skills\n"), "anthropics skills", "71: capitals do not matter")
+        // The command, with no skill behind it: the app answers with the help line.
+        for line in ["/skill", "/skill frontend design", "npx skills add", "npx skills add a/b/c", "skills add https://gitlab.com/a/b"] { equal(read(line), "help", "71: the command with no skill behind it: \(line)") }
+        // An ordinary message, a sentence about a skill, a bare source, another command, and more than one line.
+        for line in ["", "Add the skill frontend-design from anthropics/skills on skills.sh.", "anthropics/skills@frontend-design", "https://skills.sh/anthropics/skills/frontend-design", "add anthropics/skills",
+                     "please run npx skills add anthropics/skills", "npx create-next-app add anthropics/skills", "npm install skills add a/b", "/skillful a/b", "/help",
+                     "npx skills add anthropics/skills@frontend-design\nThen build the website."] {
+            equal(read(line), "for the agent", "71: not the command: \(line)")
+        }
+
+        // The app's own words.
+        equal(WFSkillShop.chatAdded("frontend-design", "Mia"), "Added the skill frontend-design for Mia, switched on. Mia reads it when a task needs it.", "71: added")
+        let two = WFSkillShop.Found(from: "github.com/acme/repo", skills: [WFSkillShop.SkillText(name: "Web design", description: "Lay out a page", instructions: "Start with the grid."),
+                                                                           WFSkillShop.SkillText(name: "Copy", description: "", instructions: "Short words.")])
+        let web = WFSkillShop.Found(from: two.from, skills: [two.skills[0]])
+        equal(WFSkillShop.chatWhich(two), "acme/repo has 2 skills: Web design, Copy. Send it again with the one you want, for example: /skill acme/repo@Web design", "71: several skills and none named")
+        equal(WFSkillShop.chatSaidNo("a"), "You said no, so the skill a was not added.", "71: no")
+        equal(WFSkillShop.chatNoAnswer("a"), "There was no answer in 10 minutes, so the skill a was not added. Send the line again when you are ready.", "71: no answer")
+        // The message box.
+        equal(WFSkillShop.chatHint, "Paste an npx skills add line to add a skill for this agent.", "71: what the grey text ends with")
+        equal(WFSkillShop.chatBoxLine("npx skills add anthropics/skills --skill frontend-design", agent: "Mia"), "Send adds this skill for Mia. You are asked first, and no model is called.", "71: the line above the buttons")
+        equal(WFSkillShop.chatBoxLine("/skill frontend design", agent: "Mia"), WFSkillShop.sourceHelp, "71: the help line when what follows is no skill")
+        equal(WFSkillShop.chatBoxLine("Add the skill frontend-design from anthropics/skills", agent: "Mia"), nil, "71: no line for an ordinary message")
+
+        // The engine: the app adds it itself. No model may be called: there is no key and no agreement to send data.
+        struct Ended { var run: WFRun, store: WorkforceStore, atlas: WFMember, asked: [String], fetched: [WFSkillShop.Source], requests: Int }
+        func add(_ typed: String = "npx skills add acme/repo", found: WFSkillShop.Found? = web, problem: String = "", answer: WFReplaceAnswer = .yes,
+                 tools: Bool = true, team: Bool = false, change: (WorkforceStore, WFMember) -> Void = { _, _ in }) async -> Ended? {
+            let store = makeStore([:]), http = FakeHTTP(), engine = WorkforceEngine(store: store, http: http)
+            store.settings.consented = false
+            guard let atlas = store.doc.members.first(where: { $0.name == "Atlas" && $0.isAgent }) else { check(false, "71: the starter team has Atlas"); return nil }
+            change(store, atlas)
+            var asked: [String] = [], fetched: [WFSkillShop.Source] = [], told: [String] = []
+            if tools {
+                engine.skillFinder = { source in
+                    fetched.append(source)
+                    if let found { return found }
+                    throw WFShopProblem(problem)
+                }
+                engine.skillAsk = { agent, skill, from, run in asked.append("\(WFSkillShop.question(agent, skill.name)) | \(skill.description) | \(from) | \(run)"); return answer }
+            }
+            engine.onFinished = { run, _ in told.append(run.id) }
+            let crew = team ? store.doc.assistantTeams.first : nil
+            guard let id = engine.chatSkill(typed, with: atlas, team: crew) else { check(false, "71: \(typed) is the command"); return nil }
+            while engine.isActive(id) { try? await Task.sleep(for: .milliseconds(5)) }
+            guard let run = store.runs.first(where: { $0.id == id }) else { check(false, "71: the run is on the Execution pages"); return nil }
+            equal(told, [id], "71: the finished run is told once")
+            if team { check(crew != nil && run.memberId == crew.flatMap { store.doc.chatLead(of: $0) }?.id && run.teamId == crew?.storedID, "71: in a chat with a team it is the lead's run, with the team") }
+            return Ended(run: run, store: store, atlas: store.doc.member(atlas.id) ?? atlas, asked: asked, fetched: fetched, requests: http.requests.count)
+        }
+        func skills(_ ended: Ended) -> [String] { ended.store.doc.skills.map(\.name) }
+
+        if let yes = await add() {
+            equal([yes.run.status.rawValue, yes.run.origin, yes.run.memberId, yes.run.input, yes.run.output],
+                  ["succeeded", "chat", yes.atlas.id, "npx skills add acme/repo", "Added the skill Web design for Atlas, switched on. Atlas reads it when a task needs it."], "71: yes: the run and the app's answer")
+            equal(yes.asked, ["Atlas wants to add the skill Web design | Lay out a page | github.com/acme/repo | \(yes.run.id)"], "71: the CEO is asked the question of section 59")
+            equal(yes.fetched, [WFSkillShop.Source(owner: "acme", repo: "repo")], "71: the source is read as in section 59")
+            let skill = yes.store.doc.skills.first { $0.name == "Web design" }
+            check(skill?.source == "imported" && skill?.instructions == "Start with the grid." && skill?.isLearned == false, "71: the skill is imported")
+            check(yes.atlas.skillIds.contains(skill?.id ?? "-"), "71: and it is on Atlas's list, switched on")
+            equal(yes.run.steps.map(\.title), ["Waits for your yes: add the skill Web design", "Added the skill Web design"], "71: the steps")
+            equal(yes.requests, 0, "71: no request went to a model, with no key and no agreement given")
+            check(yes.run.endedAt != nil, "71: the run has ended")
+        }
+        if let no = await add(answer: .no) {
+            equal([no.run.status.rawValue, no.run.output], ["succeeded", "You said no, so the skill Web design was not added."], "71: the CEO says no")
+            check(!skills(no).contains("Web design") && no.asked.count == 1 && no.requests == 0, "71: no: no skill, asked once, no model")
+        }
+        if let late = await add(answer: .late) {
+            equal([late.run.status.rawValue, late.run.output], ["succeeded", "There was no answer in 10 minutes, so the skill Web design was not added. Send the line again when you are ready."], "71: no answer in 10 minutes")
+            check(!skills(late).contains("Web design"), "71: no answer: no skill")
+        }
+        if let several = await add(found: two) {
+            equal([several.run.status.rawValue, several.run.output], ["succeeded", "acme/repo has 2 skills: Web design, Copy. Send it again with the one you want, for example: /skill acme/repo@Web design"], "71: two skills found")
+            check(several.asked.isEmpty && several.run.steps.isEmpty && !skills(several).contains("Web design") && !skills(several).contains("Copy"), "71: two skills found: nothing is asked and nothing is added")
+        }
+        if let gone = await add(found: nil, problem: "No public repository acme/repo was found on GitHub. Check the name.") {
+            equal([gone.run.status.rawValue, gone.run.output], ["succeeded", "No public repository acme/repo was found on GitHub. Check the name."], "71: the errors are those of section 59")
+            check(gone.asked.isEmpty, "71: a repository that is not there asks nothing")
+        }
+        if let help = await add("/skill frontend design") {
+            equal([help.run.status.rawValue, help.run.output, help.run.input], ["succeeded", WFSkillShop.sourceHelp, "/skill frontend design"], "71: what follows is no skill: the help line")
+            check(help.fetched.isEmpty && help.asked.isEmpty && help.requests == 0, "71: and nothing is fetched")
+        }
+        if let named = await add("  /skill acme/repo@Copy  ") {
+            equal(named.fetched, [WFSkillShop.Source(owner: "acme", repo: "repo", skill: "Copy")], "71: the skill that was named is the one fetched")
+            equal(named.run.input, "/skill acme/repo@Copy", "71: the run keeps the line as it was typed")
+        }
+        // A skill the CEO wrote under that name is left alone.
+        if let mine = await add(change: { store, _ in var own = WFSkill(); own.name = "Web Design"; own.instructions = "Mine."; store.save(own) }) {
+            equal(mine.run.output, "There is already a skill called Web Design. The CEO can rename or delete it on the Skills page first.", "71: any other skill of that name is left alone")
+            check(mine.asked.isEmpty && mine.store.doc.skills.first { $0.name == "Web Design" }?.instructions == "Mine.", "71: it keeps its text, and nothing is asked")
+        }
+        // Atlas has the imported skill "web design" switched off: after the yes it has the new text and is switched on.
+        var old = WFSkill(); old.name = "web design"; old.instructions = "Old."; old.source = "imported"
+        if let again = await add(change: { store, atlas in
+            store.save(old)
+            store.update { doc in if let index = doc.members.firstIndex(where: { $0.id == atlas.id }) { doc.members[index].put(old.id, in: .skills, .off) } }
+        }) {
+            let kept = again.store.doc.skills.filter { $0.name.lowercased() == "web design" }
+            equal(kept.map { "\($0.id == old.id) \($0.name) \($0.instructions)" }, ["true web design Start with the grid."], "71: an imported skill of that name is replaced by the new text")
+            check(again.atlas.place(of: old.id, in: .skills) == .on && again.atlas.skillIds == [old.id] && !again.atlas.switchedOff.skillIds.contains(old.id), "71: and it is switched on, though the agent had it switched off")
+        }
+        // In a chat with a team or a group chat it is the lead's.
+        if let crew = await add(team: true) { equal(crew.run.status.rawValue, "succeeded", "71: a team's chat adds it for the lead") }
+        // A device that cannot fetch or ask: the help line, and nothing is done.
+        if let bare = await add(tools: false) { equal([bare.run.status.rawValue, bare.run.output], ["succeeded", WFSkillShop.sourceHelp], "71: a device that cannot fetch answers with the help line") }
+
+        // A link in a chat answer: an https address opens (in the default browser); no other kind of link does.
+        let answer = WFLinks.answer("See https://example.com/a and [the site](https://kopi.example/menu).\n[Open](planner://todo/1) [File](file:///etc/hosts) **bold**")
+        equal(answer.runs.compactMap(\.link).map(\.absoluteString), ["https://example.com/a", "https://kopi.example/menu"], "71: in a chat answer only https links open")
+        equal(String(answer.characters), "See https://example.com/a and the site.\nOpen File bold", "71: a link that does not open shows its words")
+
+        // Every other message is for the agent: no run is started here.
+        let store = makeStore(), engine = WorkforceEngine(store: store, http: FakeHTTP())
+        let before = store.runs.count
+        check(engine.chatSkill("Add the skill frontend-design from anthropics/skills on skills.sh.", with: store.doc.assistants[0]) == nil && store.runs.count == before, "71: a sentence that asks for a skill goes to the agent")
     }
 
     // MARK: The memory as a file (spec section 48)

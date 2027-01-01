@@ -639,11 +639,14 @@ final class WorkforceStore {
     }
 
     /// Saves a skill an agent worked out, and gives it to that agent.
-    func saveLearned(_ skill: WFSkill, memberId: String) {
+    func saveLearned(_ skill: WFSkill, memberId: String, switchOn: Bool = false) {
         save(skill)
         update { doc in
-            guard let index = doc.members.firstIndex(where: { $0.id == memberId }), doc.members[index].place(of: skill.id, in: .skills) == .gone else { return }
-            doc.members[index].skillIds.append(skill.id)
+            guard let index = doc.members.firstIndex(where: { $0.id == memberId }) else { return }
+            let place = doc.members[index].place(of: skill.id, in: .skills)
+            // A skill the agent has switched off stays off, unless the CEO has just said yes to adding it (spec section 71).
+            guard place == .gone || (switchOn && place == .off) else { return }
+            doc.members[index].put(skill.id, in: .skills, .on)
             doc.members[index].updatedAt = Date()
         }
     }

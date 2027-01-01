@@ -121,6 +121,44 @@ enum WFSkillShop {
         return made(m[1], m[2], named.isEmpty ? m[3] : named)
     }
 
+    // MARK: A skill from the chat box (spec section 71)
+
+    /// What the message box's grey text ends with.
+    static let chatHint = "Paste an npx skills add line to add a skill for this agent."
+    /// Shown above the buttons of the message box while what is typed is such a line.
+    static func chatSends(_ agent: String) -> String { "Send adds this skill for \(agent). You are asked first, and no model is called." }
+    /// A message that is the command: the skill it names, or nil when what follows is no skill (the app answers with `sourceHelp`).
+    struct ChatLine: Equatable, Sendable { var source: Source? }
+
+    /// Whether a message in the chat is the CEO adding a skill by hand, and which one. Nil: an ordinary message, for the
+    /// agent. It is the command when the message is one line and either starts with `/skill` or `/skills` and a space, or
+    /// its first words are `skills add` with nothing before them but `npx`, `pnpx`, `bunx`, `-y` and `--yes`. A `$` or `>`
+    /// in front and back-ticks around it are left out first.
+    static func chatSkillLine(_ message: String) -> ChatLine? {
+        var line = message.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !line.isEmpty, !line.contains(where: \.isNewline) else { return nil }
+        line = line.replacingOccurrences(of: "^`+|`+$", with: "", options: .regularExpression).trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: #"^[$>]\s+"#, with: "", options: .regularExpression)
+        if let slash = groups(line, #"^/skills?(?:\s+(.*))?$"#, insensitive: true) { return ChatLine(source: readSource(slash[1])) }
+        let words = line.split(whereSeparator: \.isWhitespace).map(String.init)
+        guard let add = words.firstIndex(where: { $0.lowercased() == "add" }), add >= 1, matches(words[add - 1], #"^skills(@[\w.-]+)?$"#, insensitive: true),
+              words[..<(add - 1)].allSatisfy({ matches($0, "^(npx|pnpx|bunx|-y|--yes)$", insensitive: true) }) else { return nil }
+        return ChatLine(source: readSource(line))
+    }
+    /// The line above the buttons of the message box: nil while what is typed is an ordinary message.
+    static func chatBoxLine(_ typed: String, agent: String) -> String? {
+        chatSkillLine(typed).map { $0.source == nil ? sourceHelp : chatSends(agent) }
+    }
+
+    /// The app's own answers in the chat.
+    static func chatAdded(_ skill: String, _ agent: String) -> String { "Added the skill \(skill) for \(agent), switched on. \(agent) reads it when a task needs it." }
+    static func chatWhich(_ found: Found) -> String {
+        let from = found.from.hasPrefix("github.com/") ? String(found.from.dropFirst(11)) : found.from
+        return "\(from) has \(found.skills.count) skills: \(found.skills.map(\.name).joined(separator: ", ")). Send it again with the one you want, for example: /skill \(from)@\(found.skills.first?.name ?? "")"
+    }
+    static func chatSaidNo(_ skill: String) -> String { "You said no, so the skill \(skill) was not added." }
+    static func chatNoAnswer(_ skill: String) -> String { "There was no answer in 10 minutes, so the skill \(skill) was not added. Send the line again when you are ready." }
+
     /// Where the app fetches it: the repository's newest files as one zip. No sign-in and no API.
     static func zipURL(_ source: Source, base: String = "https://codeload.github.com") -> String { "\(base)/\(source.owner)/\(source.repo)/zip/HEAD" }
 

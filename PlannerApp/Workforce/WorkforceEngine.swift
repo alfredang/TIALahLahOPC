@@ -940,6 +940,80 @@ final class WorkforceEngine {
         return run
     }
 
+    // MARK: Adding a skill from skills.sh (spec sections 59 and 71)
+
+    enum SkillAdded: Equatable {
+        case added(String), which(WFSkillShop.Found), problem(String)
+        /// The CEO said no, did not answer in time, or the run was stopped: with the skill's name.
+        case no(String), late(String), stopped
+    }
+
+    /// Fetches a skill, asks the CEO, and on yes adds it to the company and switches it on for this agent, also when the
+    /// agent had it switched off. The agent's tool and the chat box share it.
+    private func addSkill(_ source: WFSkillShop.Source, for member: WFMember, run: String,
+                          find: (WFSkillShop.Source) async throws -> WFSkillShop.Found,
+                          ask: (_ agent: String, _ skill: WFSkillShop.SkillText, _ from: String, _ run: String) async -> WFReplaceAnswer,
+                          step: (_ title: String, _ detail: String) -> Void) async -> SkillAdded {
+        let found: WFSkillShop.Found
+        do { found = try await find(source) } catch { return .problem(WorkforceEngine.text(of: error)) }
+        if found.skills.count > 1 { return .which(found) }
+        guard let one = found.skills.first else { return .problem(WFSkillShop.noSkills(source)) }
+        if let taken = WFSkillShop.taken(store.doc.skills, one.name), WFSkillShop.blocks(taken) { return .problem(WFSkillShop.already(taken.name)) }
+        step("Waits for your yes: add the skill \(one.name)", "")
+        switch await ask(member.displayName, one, source.label, run) {
+        case .yes: break
+        case .no: return .no(one.name)
+        case .late: return .late(one.name)
+        case .stopped: return .stopped
+        }
+        // The team may have changed while the CEO read the question.
+        let old = WFSkillShop.taken(store.doc.skills, one.name)
+        if let old, WFSkillShop.blocks(old) { return .problem(WFSkillShop.already(old.name)) }
+        let skill = WFSkillShop.skill(from: one, replacing: old, at: now())
+        store.saveLearned(skill, memberId: member.id, switchOn: true)
+        step("Added the skill \(String(skill.name.prefix(120)))", source.label)
+        return .added(skill.name)
+    }
+
+    /// A skill the CEO adds from the chat box (spec section 71): a run of the agent, with the origin `chat`, in which the
+    /// app itself does the work. No model is called, so it needs no key and no agreement to send data. `source` nil: what
+    /// followed the command was no skill. Returns the run's id straight away.
+    @discardableResult
+    func addSkillFromChat(_ member: WFMember, input: String, source: WFSkillShop.Source?, team: String? = nil, mode: WFMode? = nil) -> String {
+        var run = WFRun()
+        run.id = UUID().uuidString.lowercased()
+        (run.memberId, run.memberName, run.origin, run.input, run.startedAt) = (member.id, member.displayName, WFAssistant.origin, input, now())
+        (run.teamId, run.mode) = (team, mode?.rawValue)
+        store.record(run)
+        let id = run.id
+        tasks[id] = Task { [weak self] in
+            guard let self else { return }
+            var run = run
+            if let agent = self.store.doc.member(member.id), agent.isAgent {
+                if let source, let find = self.skillFinder, let ask = self.skillAsk {
+                    let did = await self.addSkill(source, for: agent, run: id, find: find, ask: ask) { title, detail in
+                        run.steps.append(WFRunStep(at: self.now(), kind: .note, title: title, detail: String(detail.prefix(WorkforceEngine.detailLimit))))
+                        self.store.record(run)
+                    }
+                    switch did {
+                    case .added(let name): run.output = WFSkillShop.chatAdded(name, agent.displayName)
+                    case .which(let found): run.output = WFSkillShop.chatWhich(found)
+                    case .problem(let text): run.output = text
+                    case .no(let name): run.output = WFSkillShop.chatSaidNo(name)
+                    case .late(let name): run.output = WFSkillShop.chatNoAnswer(name)
+                    case .stopped: run.error = "Stopped."
+                    }
+                } else { run.output = WFSkillShop.sourceHelp }
+            } else { run.error = "That agent no longer exists." }
+            run.status = run.error.isEmpty ? .succeeded : .failed
+            run.endedAt = self.now()
+            self.store.record(run)
+            self.onFinished?(run, member)
+            self.tasks[id] = nil
+        }
+        return id
+    }
+
     /// After a run: the owner's "from now on…" is kept even when the agent did not save it, and the task
     /// goes into the agent's diary.
     private func keepInMemory(_ run: inout WFRun, member: WFMember, fromOwner: Bool) {
@@ -1193,25 +1267,14 @@ final class WorkforceEngine {
             guard depth == 0, context.fromOwner, !WorkforceEngine.isReviewing, let skillFinder, let skillAsk else { return fail("Only the agent the CEO wrote to can add a skill.") }
             guard var source = WFSkillShop.readSource(argument("source")) else { return fail(WFSkillShop.sourceHelp) }
             if !argument("skill").isEmpty { source.skill = argument("skill") }
-            let found: WFSkillShop.Found
-            do { found = try await skillFinder(source) } catch { return fail(WorkforceEngine.text(of: error)) }
-            if found.skills.count > 1 { return ok(WFSkillShop.which(found)) }
-            guard let one = found.skills.first else { return fail(WFSkillShop.noSkills(source)) }
-            if let taken = WFSkillShop.taken(store.doc.skills, one.name), WFSkillShop.blocks(taken) { return fail(WFSkillShop.already(taken.name)) }
-            step(.note, "Waits for your yes: add the skill \(one.name)", "")
-            switch await skillAsk(member.displayName, one, source.label, run.id) {
-            case .yes: break
+            switch await addSkill(source, for: member, run: run.id, find: skillFinder, ask: skillAsk, step: { step(.note, $0, $1) }) {
+            case .added(let name): return ok(WFSkillShop.installed(name))
+            case .which(let found): return ok(WFSkillShop.which(found))
+            case .problem(let text): return fail(text)
             case .no: return fail(WorkforceEngine.saidNo)
             case .late: return fail(WorkforceEngine.noAnswer)
             case .stopped: return fail("The task was stopped. Nothing was done.")
             }
-            // The team may have changed while the CEO read the question.
-            let old = WFSkillShop.taken(store.doc.skills, one.name)
-            if let old, WFSkillShop.blocks(old) { return fail(WFSkillShop.already(old.name)) }
-            let skill = WFSkillShop.skill(from: one, replacing: old, at: now())
-            store.saveLearned(skill, memberId: member.id)
-            step(.note, "Added the skill \(String(skill.name.prefix(120)))", source.label)
-            return ok(WFSkillShop.installed(skill.name))
 
         case "board_list":
             let wanted = WFCardStatus(rawValue: argument("status").lowercased())

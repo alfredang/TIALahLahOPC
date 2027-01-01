@@ -402,6 +402,15 @@ enum WFLinks {
         for range in shown.runs.filter({ $0.link.map { !opens($0) } == true }).map(\.range) { shown[range].link = nil }
         return shown
     }
+
+    /// An answer in the chat: bold, code and links as the agent wrote them, line breaks kept. An https address opens in
+    /// the browser; a link of any other kind (`planner://`, `file://`) shows its words only, so an answer cannot start
+    /// another program or open a file (spec sections 53 and 71).
+    static func answer(_ text: String) -> AttributedString {
+        guard var shown = try? AttributedString(markdown: text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)) else { return AttributedString(text) }
+        for range in shown.runs.filter({ $0.link.map { !opens($0) } == true }).map(\.range) { shown[range].link = nil }
+        return shown
+    }
 }
 
 /// The title of a report that has no `CEO:` lines (spec section 39): its first finding.

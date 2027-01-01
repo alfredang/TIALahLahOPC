@@ -2,7 +2,7 @@
 // disk, links, replacing, reading Word, PowerPoint, Excel, PDF and pictures, and the deck, picture and video an agent makes
 // (a page is really drawn and a film really encoded; nothing is opened on screen). In a folder of its own under the
 // temporary folder.
-// Run: xcrun swiftc -D DEBUG -parse-as-library PlannerApp/Workforce/Workforce{JSON,Models,Schedule,Providers,MCP,Store,Engine,Roster,Live,Flow,Samples,Teams,Goals,Assistant,Files,Readable,Outputs,Slides,SkillShop,MemoryFile,Sound}.swift tia_lahlahopc/Services/{ChatFiles,PageRenderer}.swift scripts/test-chat-files.swift -o /tmp/lahlah-chat-files-tests && /tmp/lahlah-chat-files-tests   (prints "OK: N checks passed")
+// Run: xcrun swiftc -D DEBUG -parse-as-library PlannerApp/Workforce/Workforce{JSON,Models,Schedule,Providers,MCP,Store,Engine,Roster,Live,Flow,Samples,Teams,Goals,Assistant,Files,Readable,Outputs,Slides,SkillShop,MemoryFile,Sound,Accounts,OwnAccounts,MemoryRules,MemoryTidy,Defaults}.swift tia_lahlahopc/Services/{ChatFiles,PageRenderer}.swift scripts/test-chat-files.swift -o /tmp/lahlah-chat-files-tests && /tmp/lahlah-chat-files-tests   (prints "OK: N checks passed")
 import AppKit
 import AVFoundation
 import Network
@@ -177,6 +177,14 @@ struct ChatFilesTests {
         equal(await read("outputs/deck/kopi-kaki.pptx"), "## Slide 1\nKopi Kaki\n\n## Slide 2\nWhy now\nPre-orders\nA code\n2\n\n## Slide 3\nAsk\nFund it.\n3", "and reads back as its slides")
         let zip = try WFReadable.Zip(bytes("outputs/deck/kopi-kaki.pptx"))
         check(zip.names.contains("ppt/media/image1.png") && zip.names.contains("ppt/notesSlides/notesSlide2.xml"), "with its picture and its notes in it")
+        // The same name again: the deck of this chat is replaced, with no question, and no second file is left beside it (spec section 71).
+        let shorter = try WFOutputs.readDeck(["title": "Kopi Kaki", "slides": [["title": "Ask", "text": "Fund it now."]]])
+        line = await make("outputs/deck/kopi-kaki.pptx", .slides(shorter))
+        check(matches(line, #"Replaced lab/outputs/deck/kopi-kaki\.pptx \(2 slides, \d+(\.\d+)? KB\)\."#) && OwnerAsks.shared.asked.count == asksBefore, "a second deck under the same name replaces the first: \(line)")
+        equal(await read("outputs/deck/kopi-kaki.pptx"), "## Slide 1\nKopi Kaki\n\n## Slide 2\nAsk\nFund it now.\n2", "and it reads back as the new slides")
+        equal((try? fm.contentsOfDirectory(atPath: lab.appendingPathComponent("outputs/deck").path)) ?? [], ["kopi-kaki.pptx"], "one file under that name, in the attached folder")
+        line = await make("outputs/deck/kopi-kaki.pptx", .slides(deck))
+        check(line.hasPrefix("Replaced lab/outputs/deck/kopi-kaki.pptx (3 slides, "), "and the first deck is put back for the checks below: \(line)")
         var bad = deck
         bad.slides[0].picture = "menu.csv"
         equal(await make("outputs/deck/bad.pptx", .slides(bad)), "Slide 1: lab/menu.csv is not a PNG or JPEG picture.", "a slide's picture must be a picture")

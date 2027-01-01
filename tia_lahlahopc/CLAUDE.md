@@ -1003,3 +1003,15 @@ Spec sections 65, 66 and 67.
   CEO Appointments page (Today and Upcoming are under Project ▸ Tasks ▸ Appointments there).
 - Pictures: `-debugSidebar scheduledJobs`, `-debugSidebar aiProviders`, `-debugSidebar archive -debugSidebarEnd YES`.
 - **Not tried**: a tidy with a real model (the tests use a scripted one), and the signed build's first daily tidy.
+- **Section 71, a skill from the chat box.** One line typed in the AI assistant's box that is `npx skills add …` or
+  `/skill …` is added by the app itself: `WFSkillShop.chatSkillLine` (pure, `WorkforceSkillShop.swift`) decides,
+  `WorkforceEngine.chatSkill` (`WorkforceAssistant.swift`) starts `addSkillFromChat`, a run with the origin `chat` and no
+  model call, so `WFAssistantChatView.send` does it before the AI data notice and on the typed line alone, not on the
+  line with the chat's earlier turns under it. The agent's `skill_install` and the chat share `WorkforceEngine.addSkill`;
+  after the CEO's yes the skill is switched on also when the agent had it switched off
+  (`store.saveLearned(…, switchOn: true)`). The box's grey text ends with `WFSkillShop.chatHint`, and
+  `WFSkillShop.chatBoxLine` is the line above the buttons. A phone channel's message still goes to the agent, and the
+  iPhone app has no such box (`WFAskView` is unchanged). In a chat answer only an https link opens (`WFLinks.answer`).
+  Picture: `-hermesPanelVisible YES -debugAssistantAgent YES -debugAssistantText "npx skills add anthropics/skills --skill frontend-design"`.
+  **Not tried**: a real fetch from GitHub through the chat box, and the yes in the ask box of the signed app (the tests
+  use a scripted finder and answer).

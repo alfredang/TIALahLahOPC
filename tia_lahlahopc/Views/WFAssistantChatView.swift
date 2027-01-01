@@ -191,11 +191,17 @@ struct WFAssistantChatView: View {
             if let problem = files.problem {
                 Text(problem).font(.ll(size: 12)).foregroundStyle(LL.danger).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
             }
-            TextField(team.map { WFAssistant.teamHint($0.name) } ?? "Ask \(member.name). Enter sends, Shift+Enter makes a new line.", text: $text, axis: .vertical)
+            TextField((team.map { WFAssistant.teamHint($0.name) } ?? "Ask \(member.name). Enter sends, Shift+Enter makes a new line.") + " " + WFSkillShop.chatHint, text: $text, axis: .vertical)
                 .textFieldStyle(.plain).font(.ll(size: 13.5)).lineLimit(2...7).focused($focused)
                 .padding(.horizontal, 4)
                 .onSubmit(send)
                 .accessibilityIdentifier("assistant.box")
+            // A skill pasted as the line skills.sh shows is added by the app itself (spec section 71).
+            if let line = WFSkillShop.chatBoxLine(text, agent: member.name) {
+                Text(line).font(.ll(size: 12)).foregroundStyle(LL.muted).fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 4)
+                    .accessibilityIdentifier("assistant.skillLine")
+            }
             HStack(spacing: 6) {
                 AttachMenu { files.choose(folder: $0) }
                 modelMenu
@@ -238,6 +244,14 @@ struct WFAssistantChatView: View {
 
     private func send() {
         guard runID == nil, let typed = WFAssistant.message(text, attached: !files.attached.isEmpty) else { return }
+        // A skill pasted into the box: the app adds it itself. No model is called, so it waits for no agreement (spec section 71).
+        if let skill = workforce.engine.chatSkill(typed, with: member, team: team) {
+            turns = WFAssistant.keep(turns + [WFAssistant.Turn(owner: true, text: typed)])
+            (text, files.problem) = ("", nil)
+            save()
+            runID = skill
+            return
+        }
         // Nothing is sent before the AI data notice is accepted; agreeing there sends it.
         guard workforce.store.settings.consented else { showingConsent = true; return }
         let input = WFAssistant.input(typed, earlier: turns)
@@ -277,6 +291,10 @@ struct WFAssistantChatView: View {
             turns = []
             save()
         }
+        #if DEBUG
+        // `-debugAssistantText <words>` puts words in the box, for a picture.
+        if let typed = UserDefaults.standard.string(forKey: "debugAssistantText") { text = typed }
+        #endif
         focused = true
     }
 
@@ -285,10 +303,8 @@ struct WFAssistantChatView: View {
         UserDefaults.standard.set(try? JSONEncoder().encode(turns), forKey: Self.turnsKey)
     }
 
-    /// Headings, lists, bold, code and links, with the line breaks kept.
-    private static func rich(_ text: String) -> AttributedString {
-        (try? AttributedString(markdown: text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(text)
-    }
+    /// Headings, lists, bold, code and links, with the line breaks kept. Only an https link opens, in the default browser.
+    private static func rich(_ text: String) -> AttributedString { WFLinks.answer(text) }
 }
 
 /// The microphone of a chat box (spec section 44): LahLah Voice. `focus` puts the keyboard in the box, where
