@@ -381,6 +381,23 @@ final class ChatFiles: WFFileSpace {
         return (text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "\(place.name) is empty." : try WFFiles.partOf(text, from: from), nil)
     }
 
+    // MARK: A scan for the Company Ontology (spec section 74)
+
+    /// What is in the places the CEO picked for a scan.
+    nonisolated static func scanList(_ picked: [WFFiles.Attached], _ name: String) throws -> String { try listing(picked, name) }
+
+    /// The text of one file in the places the CEO picked. The same reading as in a chat, held once more to those places:
+    /// the real file, with every link followed, must be in one of them.
+    nonisolated static func scanRead(_ picked: [WFFiles.Attached], _ name: String) throws -> String {
+        let file = try find(try WFFiles.places(picked, name), name).file
+        guard WFOntologyScan.inside(file, roots: picked.compactMap { try? real($0.path, $0.name) }) else {
+            throw WFFileProblem("\"\(name)\" is not in what the CEO chose for this scan.")
+        }
+        let read = try reading(picked, name, from: 1)
+        guard read.picture == nil else { throw WFFileProblem(WFOntologyScan.notGiven) }
+        return read.text
+    }
+
     nonisolated private static func pdf(_ data: Data) throws -> String {
         guard let document = PDFDocument(data: data), !document.isLocked else { throw WFFileProblem(WFReadable.damaged) }
         let pages = (0..<document.pageCount).map { (document.page(at: $0)?.string ?? "").trimmingCharacters(in: .whitespacesAndNewlines) }

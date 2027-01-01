@@ -109,7 +109,7 @@ struct WFUpdate: Identifiable, Equatable {
     }
 
     private static func entries(_ run: WFRun) -> [WFUpdate] {
-        guard run.parentRunId == nil, run.status != .running, !["chat", "review", WFMemoryTidy.origin, WFOnboarding.origin].contains(run.origin) else { return [] }
+        guard run.parentRunId == nil, run.status != .running, !["chat", "review", WFMemoryTidy.origin, WFOnboarding.origin, WFOntologyScan.origin].contains(run.origin) else { return [] }
         let failed = run.status == .failed
         let isReport = ["job", "jobnow", "schedule"].contains(run.origin)
         let (points, said) = isReport ? WFTopic.read(run.output, at: run.startedAt) : (nil, run.output.trimmingCharacters(in: .whitespacesAndNewlines))

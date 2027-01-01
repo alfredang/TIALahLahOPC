@@ -240,6 +240,15 @@ final class WFClaudeCodeRunner: WFExternalRunner {
         return arguments
     }
 
+    /// A scan for the Company Ontology (spec section 74): Claude Code gets none of its own tools, no connector of its own
+    /// and no settings of the owner's. It has the tools the app offers on the team server, which the app checks one by one.
+    static func heldArguments(system: String, model: String, configPath: String) -> [String] {
+        ["-p", "--verbose", "--output-format", "stream-json", "--no-session-persistence", "--append-system-prompt", system, "--mcp-config", configPath,
+         "--permission-mode", "default", "--strict-mcp-config", "--tools", "", "--allowedTools", "mcp__team"] + (model.hasPrefix("claude-") ? ["--model", model] : [])
+    }
+
+    var holdsToTools: Bool { true }
+
     /// Claude Code asks this before a tool it was not told it may use. Only the app answers it.
     static let approve = WFToolSpec(name: "approve", description: "Used by the app itself to check a tool call. Never call it.",
                                     schema: WFToolSpec.object(["tool_name": WFToolSpec.string("The tool."), "input": ["type": "object"]], required: ["tool_name"]))
@@ -289,7 +298,10 @@ final class WFClaudeCodeRunner: WFExternalRunner {
         defer { try? FileManager.default.removeItem(at: config) }
 
         let prompt = system + "\n\nYour team tools are the ones whose names start with mcp__team__ (for example mcp__team__board_list)."
-        let arguments = WFClaudeCodeRunner.arguments(system: prompt, model: member.model.provider == "anthropic" ? member.model.model : "",
+        let held = WorkforceEngine.toolsOnly, model = member.model.provider == "anthropic" ? member.model.model : ""
+        if held, servers.count != 1 || !account.isEmpty { throw WFRunError.message("A scan runs with the app's own tools only.") }
+        let arguments = held ? WFClaudeCodeRunner.heldArguments(system: prompt, model: model, configPath: config.path)
+            : WFClaudeCodeRunner.arguments(system: prompt, model: model,
                                                      configPath: config.path, servers: servers.keys.sorted(),
                                                      fullAccess: WFCommandLine.fullAccess(store), allow: WorkforceEngine.isReviewing ? [] : MacJobs.access?.allow ?? [],
                                                      account: account, others: MacConnectors.shared.claudeOthers(than: account))

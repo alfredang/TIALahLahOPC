@@ -20,6 +20,13 @@ protocol WFExternalRunner: AnyObject {
              connectors: [(connector: WFConnector, token: String)],
              callTool: @escaping @MainActor (WFToolCall) async -> WFToolResult,
              onStep: @escaping @MainActor (_ title: String, _ detail: String) -> Void) async throws -> String
+    /// It can run with the offered tools and no others: none of its own, no shell, no files, no connectors of its own.
+    /// It does so while `WorkforceEngine.toolsOnly` is set (a scan for the Company Ontology, spec section 74).
+    var holdsToTools: Bool { get }
+}
+
+extension WFExternalRunner {
+    var holdsToTools: Bool { false }
 }
 
 /// Reaches connectors that run on this device (`WFConnector.isLocal`): on the Mac, its own programs and logins.
@@ -36,9 +43,15 @@ protocol WFLocalConnectors: AnyObject {
     /// The connectors of the member's own AI account that stand in for this one in a run on that subscription
     /// (spec section 52). Nil is the app's own way. No entries: it cannot be used, and `problem` says why.
     func account(_ connector: WFConnector, for member: WFMember) async -> (entries: [WFConnector], problem: String)?
+    /// Opens the connector for a scan (spec section 74): it offers only the tools named in `only` that read, with the
+    /// company's own sign-in, and never asks the owner anything.
+    func openReading(_ connector: WFConnector, for member: String, only: Set<String>, onCall: @escaping @MainActor (WFToolCall, WFToolResult) -> Void) async throws -> (url: String, token: String)
 }
 
 extension WFLocalConnectors {
+    func openReading(_ connector: WFConnector, for member: String, only: Set<String>, onCall: @escaping @MainActor (WFToolCall, WFToolResult) -> Void) async throws -> (url: String, token: String) {
+        throw WFRunError.message("This app cannot hold \(connector.name) to reading only.")
+    }
     func proxies(_ connector: WFConnector) -> Bool { false }
     func account(_ connector: WFConnector, for member: WFMember) async -> (entries: [WFConnector], problem: String)? { nil }
 }
@@ -77,6 +90,8 @@ final class WFRunContext {
     var itemId: String?
     /// The project the task is part of, if any. The runs it starts keep it.
     var projectId: String?
+    /// A scan for the Company Ontology that the CEO authorised (spec section 74). The run then has only tools that read.
+    var scan: WFScanSession?
 }
 
 /// Who works on a task, and how (spec section 18).
@@ -697,6 +712,9 @@ final class WorkforceEngine {
         // The daily tidy of a memory is like a look back, with no tools at all (spec section 67).
         let tidying = origin == WFMemoryTidy.origin
         let reviewing = origin == WorkforceEngine.reviewOrigin || tidying
+        // A scan for the Company Ontology: only the agent that was asked, with tools that read, and nothing kept or sent after it.
+        let scan = depth == 0 && parent == nil ? context.scan : nil
+        let quiet = reviewing || scan != nil
         var run = WFRun()
         if let runID { run.id = runID }
         run.parentRunId = parent?.id
@@ -710,7 +728,7 @@ final class WorkforceEngine {
         run.mode = context.mode?.rawValue
         if parent == nil, let job {
             run.job = job
-            run.flow = WFWorkflow.start(workflow ?? input, agent: member.displayName)
+            if scan == nil { run.flow = WFWorkflow.start(workflow ?? input, agent: member.displayName) }
             run.collected = collected ? true : nil
         }
         /// The agent says where it is only when there is more than one step to be at.
@@ -729,12 +747,12 @@ final class WorkforceEngine {
             context.files?.ended(run: run.id)
         }
         /// Where a connector answers, and its token. One that runs on this device is opened first.
-        func reach(_ connector: WFConnector) async throws -> (connector: WFConnector, token: String) {
+        func reach(_ connector: WFConnector, only: Set<String>? = nil) async throws -> (connector: WFConnector, token: String) {
             if connector.isAccountOnly {
                 throw WFRunError.message("It is a connector of your Claude or ChatGPT account, so only an agent on that subscription, on the Mac, can use it.")
             }
             // Its own account for this connector: that account and no other, never the company's in its place.
-            let own = WFOwnAccounts.use(member, connector)
+            let own = only == nil ? WFOwnAccounts.use(member, connector) : nil
             guard connector.isLocal || localConnectors?.proxies(connector) == true else {
                 guard let own else { return (connector, store.secrets.secret(WFSecretKey.connector(connector.id))) }
                 let key = store.secrets.secret(WFSecretKey.account(member.id, connector.id))
@@ -745,9 +763,12 @@ final class WorkforceEngine {
             }
             guard let localConnectors else { throw WFRunError.message("\(connector.name) runs on the Mac. Start this task there.") }
             let ownLoop = externalRunners[member.runnerKind]?.canRun(member) != true
-            let door = try await localConnectors.open(connector, for: member.displayName, own: own) { call, result in
-                // On a model API the loop below notes every call itself. A review never sees what came back.
-                if !ownLoop { note(.tool, call.name, "\(call.input.text())\n→ \(result.text)") }
+            // For a scan the run itself notes each call, without what came back.
+            let door = if let only { try await localConnectors.openReading(connector, for: member.displayName, only: only) { _, _ in } } else {
+                try await localConnectors.open(connector, for: member.displayName, own: own) { call, result in
+                    // On a model API the loop below notes every call itself. A review never sees what came back.
+                    if !ownLoop { note(.tool, call.name, "\(call.input.text())\n→ \(result.text)") }
+                }
             }
             opened.append(door.token)
             var reached = connector
@@ -761,9 +782,14 @@ final class WorkforceEngine {
             }
             guard member.isAgent else { throw WFRunError.message("\(member.displayName) is a person, not an AI agent.") }
             guard member.enabled else { throw WFRunError.message("\(member.displayName) is stopped. Set it to Active on the Agent page to give it work.") }
+            // Only the app starts a scan, on the CEO's press: a task, a job or a command that names the origin gets nothing.
+            guard scan != nil || origin != WFOntologyScan.origin else { throw WFRunError.message(WFOntologyScan.notFromHere) }
             let doc = store.doc
             let runner = member.runnerKind
-            let external = externalRunners[runner].flatMap { $0.canRun(member) ? $0 : nil }
+            var external = externalRunners[runner].flatMap { $0.canRun(member) ? $0 : nil }
+            // A runner that brings tools of its own cannot do a scan: the run goes to the model API, or not at all.
+            let unheld = scan != nil && external?.holdsToTools == false
+            if unheld { external = nil }
             let work = WFWork(doc, teamId: context.teamId, mode: context.mode, projectId: context.projectId)
             // Only the agent the CEO wrote to adds a skill from skills.sh, and never while it looks back (spec section 59).
             let installs = depth == 0 && context.fromOwner && !reviewing && skillFinder != nil && skillAsk != nil
@@ -785,9 +811,62 @@ final class WorkforceEngine {
             // Only the agent the CEO wrote to opens a page on the web, and the CEO says yes to each one (spec section 58).
             if depth == 0, context.fromOwner, !reviewing, pageAsk != nil, openLink != nil { tools.append(WFOutputs.pageTool) }
             if tidying { tools = [] }
-            let connectorIds = reviewing ? [] : member.connectorIds
+            let connectorIds = reviewing || scan != nil ? [] : member.connectorIds
+            // A scan has a fixed list of tools that read, whatever the agent's own tools are (spec section 74).
+            var scanRoutes: [String: (client: WFMCPClient, tool: WFOntologyScan.EmailTool)] = [:]
+            if let scan {
+                tools = (doc.ontology.isEmpty ? [] : WorkforceEngine.ontologyTools) + (scan.sources.folders.isEmpty ? [] : [WFOntologyScan.listTool, WFOntologyScan.readTool])
+                if scan.sources.email {
+                    if let connector = doc.connectors.first(where: { $0.id == scan.sources.connectorId && $0.enabled }) {
+                        do {
+                            let reached = try await reach(connector, only: Set(WFOntologyScan.emailTools.map(\.name)))
+                            let client = try WFMCPClient.make(connector: reached.connector, token: reached.token, http: http)
+                            for tool in try await client.listTools() {
+                                guard let known = WFOntologyScan.emailTool(tool.name) else { continue }
+                                let name = WFConnector.toolName(connector: connector.name, tool: tool.name)
+                                guard scanRoutes[name] == nil else { continue }
+                                tools.append(WFToolSpec(name: name, description: tool.description, schema: tool.schema))
+                                scanRoutes[name] = (client, known)
+                            }
+                            if scanRoutes.isEmpty { note(.note, "\(connector.name) has no tool a scan may use", "A scan uses only the email tools on its list.") }
+                        } catch {
+                            try Task.checkCancellation()
+                            note(.note, "Connector \(connector.name) is not available", WorkforceEngine.text(of: error))
+                        }
+                    } else { note(.note, "The email connector is not available", "It was removed or switched off after the authorisation.") }
+                }
+                tools = tools.filter { WFOntologyScan.allows($0.name, sources: scan.sources) || scanRoutes[$0.name] != nil }
+                scan.emailNames = scanRoutes.keys.sorted()
+                system = WFOntologyScan.systemPrompt(company: doc.companyName, sources: scan.sources, pages: doc.ontology, emailNames: scan.emailNames)
+            }
+
+            /// One call of a scan: a tool on the list is checked and run, anything else is refused. The step keeps what was
+            /// asked and how much came back, not the text of an email or a file.
+            func callScan(_ call: WFToolCall, _ scan: WFScanSession) async -> WFToolResult {
+                func done(_ result: WFToolResult) -> WFToolResult {
+                    note(.tool, call.name, "\(call.input.text())\n→ \(result.isError ? result.text : "\(result.text.count) characters")")
+                    return result
+                }
+                if let problem = call.parseError { return done(WFToolResult(call: call, text: problem, isError: true)) }
+                if let route = scanRoutes[call.name] {
+                    switch scan.arguments(for: route.tool, call.input) {
+                    case .failure(let problem): return done(WFToolResult(call: call, text: problem.text, isError: true))
+                    case .success(let arguments):
+                        do {
+                            let answer = try await route.client.callTool(route.tool.name, arguments: arguments)
+                            return done(WFToolResult(call: call, text: scan.took(route.tool, arguments: arguments, text: answer.text, isError: answer.isError), isError: answer.isError))
+                        } catch { return done(WFToolResult(call: call, text: WorkforceEngine.text(of: error), isError: true)) }
+                    }
+                }
+                guard WFOntologyScan.allows(call.name, sources: scan.sources) else {
+                    return done(WFToolResult(call: call, text: "A scan has only tools that read. \(call.name) is not one of them. Nothing was done.", isError: true))
+                }
+                if call.name == WFOntologyScan.listTool.name || call.name == WFOntologyScan.readTool.name { return done(await scan.fileCall(call)) }
+                return done(await self.runTool(call, member: member, run: run, depth: depth, context: context) { _, _, _ in })
+            }
 
             func callBuiltin(_ call: WFToolCall) async -> WFToolResult {
+                if let scan { return await callScan(call, scan) }
                 if let problem = call.parseError { return WFToolResult(call: call, text: problem, isError: true) }
                 if call.name == WFWorkflow.toolName, reports, var flow = run.flow {
                     let step = call.input["step"].intValue ?? 0, words = call.input["note"].stringValue ?? ""
@@ -835,8 +914,10 @@ final class WorkforceEngine {
                 let counted = WFUsageCount()
                 run.output = try await WorkforceEngine.$usage.withValue(counted) {
                     try await WorkforceEngine.$isReviewing.withValue(reviewing) {
-                        try await external.run(member: member, system: system, input: input, tools: tools, connectors: connectors, callTool: callBuiltin) { title, detail in
-                            note(.tool, title, detail)
+                        try await WorkforceEngine.$toolsOnly.withValue(scan != nil) {
+                            try await external.run(member: member, system: system, input: input, tools: tools, connectors: connectors, callTool: callBuiltin) { title, detail in
+                                note(.tool, title, detail)
+                            }
                         }
                     }
                 }
@@ -846,7 +927,10 @@ final class WorkforceEngine {
                     throw WFRunError.message("\(member.displayName) uses a model provider this app does not know (\(member.model.provider)).")
                 }
                 let key = store.secrets.secret(WFSecretKey.provider(provider))
-                if runner != .api {
+                if unheld {
+                    guard !key.isEmpty else { throw WFRunError.message(WFOntologyScan.cannotHold(member.displayName, runner.app)) }
+                    note(.note, "\(runner.app) cannot be held to reading only", "Running on the model API instead.")
+                } else if runner != .api {
                     // An agent set to run on a subscription on the Mac can still run here on the API, if this device has a key.
                     guard !key.isEmpty else {
                         throw WFRunError.message("\(member.displayName) runs on \(runner.app) on the Mac. Start this from the Mac, or use Kanban mode and the Mac picks the card up.")
@@ -859,7 +943,7 @@ final class WorkforceEngine {
                 guard !member.model.model.isEmpty else {
                     throw WFRunError.message("Choose a model for \(member.displayName).")
                 }
-                let extra = reviewing ? (specs: [], routes: [:]) : await connectorTools(for: member, doc: doc, context: context, runID: run.id, reach: reach, taken: Set(tools.map(\.name))) { title, detail in
+                let extra = quiet ? (specs: [], routes: [:]) : await connectorTools(for: member, doc: doc, context: context, runID: run.id, reach: { try await reach($0) }, taken: Set(tools.map(\.name))) { title, detail in
                     note(.note, title, detail)
                 }
                 tools += extra.specs
@@ -872,7 +956,7 @@ final class WorkforceEngine {
                 var finished = false
                 // A turn that only says which step the job is at is not one of the calls the agent has for its work.
                 var turns = 0, free = 2 * (run.flow?.count ?? 0)
-                let most = attached.isEmpty ? WorkforceEngine.maxModelCalls : WFFiles.modelCalls
+                let most = scan != nil ? WFOntologyScan.modelCalls : attached.isEmpty ? WorkforceEngine.maxModelCalls : WFFiles.modelCalls
                 while turns < most {
                     try Task.checkCancellation()
                     turns += 1
@@ -915,6 +999,10 @@ final class WorkforceEngine {
                     run.output = (lastText.isEmpty ? "" : lastText + "\n\n") + "(stopped after \(most) steps)"
                 }
             }
+            if let scan {
+                scan.answer = run.output
+                run.output = scan.report?(run.output) ?? run.output
+            }
             run.status = .succeeded
         } catch is CancellationError {
             run.status = .failed
@@ -927,10 +1015,11 @@ final class WorkforceEngine {
             run.error = WorkforceEngine.text(of: error)
         }
         run.endedAt = now()
-        if !reviewing { keepInMemory(&run, member: member, fromOwner: depth == 0 && context.fromOwner) }
+        if !quiet { keepInMemory(&run, member: member, fromOwner: depth == 0 && context.fromOwner) }
         store.record(run)
-        if !reviewing { queueReview(of: run, member: member, depth: depth, context: context) }
-        if parent == nil {
+        if !quiet { queueReview(of: run, member: member, depth: depth, context: context) }
+        // A scan sends nothing anywhere: no webhook, and no word to a channel.
+        if parent == nil, scan == nil {
             for line in await deliverWebhooks(for: run, member: member) {
                 run.steps.append(WFRunStep(at: now(), kind: .note, title: "Webhook", detail: line))
             }
@@ -1040,6 +1129,8 @@ final class WorkforceEngine {
     static let reviewsPerDay = 10
     /// True while a review runs, so a subscription app gets no shell or file access for it.
     @TaskLocal static var isReviewing = false
+    /// Set while a scan for the Company Ontology runs on a subscription app: it gets the offered tools and none of its own.
+    @TaskLocal static var toolsOnly = false
     /// Where a subscription app puts the tokens of the run it is doing (spec section 61).
     @TaskLocal static var usage: WFUsageCount?
 

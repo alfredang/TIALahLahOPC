@@ -481,6 +481,26 @@ final class MacConnectors: WFLocalConnectors, WFAccountDesk {
         return (door.url.replacingOccurrences(of: "/\(door.token)", with: ""), door.token)
     }
 
+    /// For a scan of the Company Ontology (spec section 74): only the named tools that read, with the company's own sign-in.
+    /// Nobody is asked anything: a call that would need a yes is refused, as in a job on the timetable.
+    func openReading(_ connector: WFConnector, for member: String, only: Set<String>, onCall: @escaping @MainActor (WFToolCall, WFToolResult) -> Void) async throws -> (url: String, token: String) {
+        guard !connector.isAccountOnly else { throw WFRunError.message("A scan reads email only through a connector that is connected in this app.") }
+        let tools = try await tools(connector, agent: member).filter { only.contains($0.name) && $0.readOnly }
+        guard !tools.isEmpty else { throw WFRunError.message("\(connector.name) has no tool a scan may use.") }
+        var token = ""
+        let session = WFToolBridge.Session(tools: tools.map { WFToolSpec(name: $0.name, description: $0.description, schema: $0.schema) }) { [weak self] call in
+            guard let self else { return WFToolResult(call: call, text: "TIA LahLah OPC is closing.", isError: true) }
+            guard tools.contains(where: { $0.name == call.name }) else { return WFToolResult(call: call, text: "A scan has only tools that read. Nothing was done.", isError: true) }
+            let result = await self.run(call, connector: connector, tools: tools, agent: member, session: token, unattended: true)
+            onCall(call, result)
+            return result
+        }
+        let door = try await bridge.open(session)
+        token = door.token
+        OwnerAsks.shared.begin(token)
+        return (door.url.replacingOccurrences(of: "/\(door.token)", with: ""), door.token)
+    }
+
     func close(_ token: String) {
         guard !token.isEmpty else { return }
         bridge.close(token)

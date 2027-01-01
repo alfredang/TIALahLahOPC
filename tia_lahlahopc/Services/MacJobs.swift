@@ -342,6 +342,8 @@ final class MacJobs {
 
     private func runAgent(_ job: MacJob) async throws -> String {
         let engine = Workforce.shared.engine
+        // The Ontology scan is run by the app itself, read only, and only while the CEO's standing authorisation stands (spec section 74).
+        if job.id == WFOntologyScan.jobID { return try await OntologyScanner.shared.runStanding(job, byHand: byHand.contains(job.id)) }
         guard let member = Workforce.shared.store.doc.member(job.memberId), member.enabled else { throw WFRunError.message("Its agent is gone or switched off.") }
         var input = "Scheduled job: \(title(job))\n\n\(instructions(job))"
         if let before = job.before, let program = before.first {
