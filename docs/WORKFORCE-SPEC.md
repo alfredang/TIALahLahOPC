@@ -1097,8 +1097,9 @@ A page under Company, named **CEO Update**: what the agents report to the CEO.
   with a link to the task in Tasks. A failed one has the name of its job as the title, is marked as a problem and shows the error.
 - **What a scheduled job tells the CEO** is a setting of the job:
   - `everything` (an agent's job, when nothing is chosen): every report, in CEO Update and, when the job tells the phone, there.
-  - `act`: the agent is told to report only what matters to the CEO (a client, a sale, money, a deadline, an important or
-    clashing appointment, a decision, a step only the CEO can take) and to answer `[SILENT]` otherwise.
+  - `act`: the agent is told to report only what matters to the CEO (a client, a sale, a quote, money, a deadline, an important
+    or clashing appointment, a decision, a step only the CEO can take), to leave out small things that staff can settle (section 39),
+    and to answer `[SILENT]` otherwise.
   - `phone`: the agent gets the same rule as with `act`, and its report goes to the phone but is not in CEO Update.
   - `problems` (a job run by a program alone, when nothing is chosen): only a run that failed, in both places.
   - `execution`: nothing in CEO Update, not even a run that failed. A job that tells the phone still sends a failure there.
@@ -1766,6 +1767,14 @@ assistant keeps that app's own chat (its model menu, access and terminal view), 
   agent to begin the report with one line for each thing that is for the CEO, five at most, the most important first:
   `CEO:`, the topic, a colon and one plain sentence that says what it is and what the CEO has to do. Only what is new or has
   become urgent and what the CEO can act on now; the rest stays in the report. With nothing for the CEO the one line is `CEO: none`.
+- **What the topics mean.** `opportunity` is a chance to grow revenue that can still be won: a new client, a bigger or repeat order,
+  a group or in-house class, a tender, a partnership, or a new product that buyers ask for. Every quotation to send, re-send or follow
+  up is an opportunity too, also for a sale already agreed. `risk` is a deadline, a complaint, money, security, a client or a sizeable
+  sale that could be lost, or something serious that went wrong. `schedule` is an important or clashing appointment.
+  Routine work is not an opportunity: one person asking about a product or a course, a registration, a payment, support, or the other
+  paperwork of a sale already agreed, such as an invoice. It gets no line. Neither does a small thing that staff can settle, such as one
+  learner who cannot register, upload a file or log in, or a change of laptop or room; it is not a risk either.
+  The instructions given to the agent say this in the same words, in both apps.
 - **Each line is an entry** of CEO Update: its title is the sentence, and it opens to the whole report. The app takes the lines off
   before the report is shown or sent. A report that is only such lines keeps the sentences as its text.
 - Reading a line: capitals, Markdown marks, a list mark in front and empty lines between them do not matter; a dash may stand for the
@@ -1802,6 +1811,8 @@ assistant keeps that app's own chat (its model menu, access and terminal view), 
   `2. **An invoice is late.**`, `**Still open:**`, `- One more.` has the title "The hall is not confirmed." and "+1 more".
 - `**CEO: Schedule, risk**`, an empty line, `Two classes clash.` has the topics risk and schedule and the text `Two classes clash.`
 - `CEO: none`, `All went well.` is no entry; `CEO: risk of rain`, `Take care.` is a report of two lines without a label.
+- The instructions for the lines hold "every quotation to send, re-send or follow up, also for a sale already agreed" among the
+  opportunities, and "such as an invoice" among the routine work.
 - "Daily opportunity brief" is an opportunity, "Morning Brief" a schedule, "YouTube release slot" and "Email and calendar alerts" have no topic.
 
 ## 40. A workflow as a flowchart, and executions with the workflow's own steps

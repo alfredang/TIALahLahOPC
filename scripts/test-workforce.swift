@@ -1196,6 +1196,7 @@ struct WorkforceTests {
             check(WFTopic.read("**CEO: Schedule, risk**\n\nTwo classes clash.") == (points: [.init(topics: [.risk, .schedule])], text: "Two classes clash."), "39: the line is read and taken off")
             check(WFTopic.read("CEO: none\nAll went well.") == (points: [], text: "All went well."), "39: nothing for the CEO")
             check(WFTopic.read("CEO: risk of rain\nTake care.") == (points: nil, text: "CEO: risk of rain\nTake care."), "39: a sentence is not the line")
+            check(WFTopic.rule.contains("every quotation to send, re-send or follow up, also for a sale already agreed), risk (") && WFTopic.rule.contains("already agreed, such as an invoice. It gets no line."), "39: a quotation is an opportunity, an invoice is routine")
             equal(WFTopic.named("Daily opportunity brief"), [.opportunity], "39: by name, an opportunity")
             equal(WFTopic.named("Morning Brief"), [.schedule], "39: by name, a schedule")
             equal(WFTopic.named("YouTube release slot") + WFTopic.named("Email and calendar alerts"), [], "39: by name, none")

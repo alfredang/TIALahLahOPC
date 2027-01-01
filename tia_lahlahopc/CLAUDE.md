@@ -952,6 +952,12 @@ program's own sign-in (`codex login --device-auth`, `claude auth login`) and `WF
 parsing is `WFSignIn` in `WorkforceProviders.swift`. New provider `.minimax`. **Not tried with a real account sign-in.**
 Removing a company (the rest of section 64) is LahLah OPC only: this app has one company.
 
+## 4.43: every quotation is an opportunity (1 Jan 2027, build 127)
+
+- `WFTopic.rule` and `WFTelling.rule` (`WorkforceLive.swift`, spec sections 23 and 39): an opportunity is a chance to grow revenue, and every
+  quotation to send, re-send or follow up, also for a sale already agreed (owner's decision). Small things that staff can settle get no
+  line. `LINES_RULE` in LahLah OPC's `telling.ts` has the same words: change both.
+
 ## 4.42: A2A teams speak the A2A protocol 1.0 (1 Jan 2027, build 126)
 
 - Spec section 76, code in `PlannerApp/Workforce/WorkforceA2A.swift` (pure logic, client and answers), tests `testA2A`.
