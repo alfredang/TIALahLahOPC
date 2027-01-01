@@ -14,6 +14,11 @@
 	<string>Production</string>
 	<key>com.apple.developer.ubiquity-kvstore-identifier</key>
 	<string>$(TeamIdentifierPrefix)$(CFBundleIdentifier)</string>
+	<key>keychain-access-groups</key>
+	<array>
+		<string>$(AppIdentifierPrefix)com.tertiaryinfotech.plannerapp</string>
+		<string>$(AppIdentifierPrefix)com.tertiaryinfotech.lahlah.shared</string>
+	</array>
 	<key>aps-environment</key>
 	<string>development</string>
 </dict>

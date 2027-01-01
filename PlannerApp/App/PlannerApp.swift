@@ -65,6 +65,8 @@ struct PlannerApp: App {
                 // Spec section 46: a locked app shows nothing of its pages, from the first frame.
                 .overlay { if AppLock.shared.locked { AppLockScreen() } }
                 .task { await StoreUpdate.shared.checkIfDue() }
+                // Spec section 26: LahLah Transcript hands a page to the Company Ontology with lahlahopc://ontology/add.
+                .ontologyIntake()
                 .modelUndoSupport()
                 .task {
                     seedSampleDataIfRequested()

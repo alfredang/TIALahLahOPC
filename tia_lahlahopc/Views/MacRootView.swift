@@ -391,6 +391,8 @@ struct MacRootView: View {
             guard url.scheme == "planner" else { return }
             HermesBridge.handle(url, context: context)
         }
+        // Spec section 26: a page for the Company Ontology from another app of the owner. The page opens once it is saved.
+        .ontologyIntake { selection = .category(.ontology) }
     }
 
     /// The hairline between the sidebar and the page.

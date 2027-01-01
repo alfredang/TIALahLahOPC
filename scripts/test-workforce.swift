@@ -1,7 +1,7 @@
 // Tests for the Workforce engine (docs/WORKFORCE-SPEC.md, section 10): schedules, the org chart,
 // the team file, iCloud merge, the model wire formats, the MCP client and the agent run loop,
 // against a scripted network. Nothing here calls a real provider.
-// Run: xcrun swiftc -D DEBUG -parse-as-library PlannerApp/Workforce/Workforce{JSON,Models,Schedule,Providers,MCP,Store,Engine,Roster,Live,Flow,Samples,Teams,Goals,Assistant,Files,Readable,Outputs,Slides,SkillShop,MemoryFile,Sound,Accounts,OwnAccounts,MemoryRules,MemoryTidy,Defaults,SampleFolder,SampleFiles,Prompts,OntologyScan,Training,A2A}.swift scripts/test-workforce.swift -o /tmp/lahlah-workforce-tests && /tmp/lahlah-workforce-tests   (prints "OK: N checks passed")
+// Run: xcrun swiftc -D DEBUG -parse-as-library PlannerApp/Workforce/Workforce{JSON,Models,Schedule,Providers,MCP,Store,Engine,Roster,Live,Flow,Samples,Teams,Goals,Assistant,Files,Readable,Outputs,Slides,SkillShop,MemoryFile,Sound,Accounts,OwnAccounts,MemoryRules,MemoryTidy,Defaults,SampleFolder,SampleFiles,Prompts,OntologyScan,Training,OntologyIntake,A2A}.swift scripts/test-workforce.swift -o /tmp/lahlah-workforce-tests && /tmp/lahlah-workforce-tests   (prints "OK: N checks passed")
 import Foundation
 
 /// A network that answers from a script and remembers what it was sent.
@@ -1561,6 +1561,7 @@ struct WorkforceTests {
         await engineAnthropic()
         await engineA2AAndSchedules()
         await testA2A()
+        testOntologyIntake()
         await mcpClient()
         await ownAccounts()
         await memoryRules()
@@ -5427,6 +5428,76 @@ extension WorkforceTests {
     }
 
     @MainActor
+    /// Spec section 26: the intake address of the Company Ontology.
+    static func testOntologyIntake() {
+        typealias Intake = WFOntologyIntake
+        let sent = URL(string: "lahlahopc://ontology/add?title=Meeting%20Minutes%202027%2001&text=%23%20Test%0AHello&from=LahLah%20Transcript")!
+        equal(Intake.request(sent), Intake.Request(title: "Meeting Minutes 2027 01", text: "# Test\nHello", from: "LahLah Transcript"), "26 intake: the address is read")
+        equal(Intake.request(URL(string: "LAHLAHOPC://Ontology/add?title=A&text=B")!), Intake.Request(title: "A", text: "B", from: ""), "26 intake: scheme and host without regard to case, from may be missing")
+        for other in ["planner://ontology/add?title=A&text=B", "lahlahopc://ontology/delete?title=A", "lahlahopc://ontology/add/more?title=A&text=B",
+                      "lahlahopc://memory/add?title=A&text=B", "lahlahopc://ontology?title=A&text=B", "https://ontology/add?title=A&text=B", "lahlahopc:ontology/add?title=A&text=B"] {
+            check(Intake.request(URL(string: other)!) == nil, "26 intake: \(other) is ignored")
+        }
+        let long = Intake.request(URL(string: "lahlahopc://ontology/add?title=" + String(repeating: "t", count: 90) + "&text=" + String(repeating: "x", count: 20_050) + "&from=" + String(repeating: "f", count: 70))!)!
+        equal([long.title.count, long.text.count, long.from.count], [80, 20_000, 60], "26 intake: title 80, text 20 000, from 60")
+        let untidy = Intake.request(URL(string: "lahlahopc://ontology/add?title=%20%20Board%0A%20%20meeting%20&text=%0D%0A%0D%0AOne%0D%0ATwo%0A%0A&title=Second&from=%20A%20%20B%20")!)!
+        equal(untidy, Intake.Request(title: "Board meeting", text: "One\nTwo", from: "A B"), "26 intake: one line for the title, \\n line ends, the first of two counts")
+        equal(Intake.request(URL(string: "lahlahopc://ontology/add?title=A%2BB%20%26%20C&text=1%2B1%3D2%20%26%20ok")!)?.text, "1+1=2 & ok", "26 intake: + and & arrive when they are percent-encoded")
+
+        let now = at("2027-01-01T04:00:00Z"), old = at("2026-12-01T00:00:00Z")
+        var customers = WFKnowledge(title: "Customers", text: "Cafes.")
+        (customers.id, customers.updatedAt, customers.extra) = ("p1", old, ["later": "x"])
+        let first = Intake.place(Intake.request(sent)!, in: [customers], now: now)
+        equal(first.outcome, .added("Meeting Minutes 2027 01"), "26 intake: a new title is a new page")
+        equal(first.outcome.message, "Added to Company Ontology: Meeting Minutes 2027 01", "26 intake: what the CEO is told")
+        equal(first.pages.map(\.title), ["Customers", "Meeting Minutes 2027 01"], "26 intake: at the end")
+        check(first.pages[1].text == "# Test\nHello" && first.pages[1].updatedAt == now && first.pages[0] == customers, "26 intake: its text and time, the others untouched")
+        let second = Intake.place(Intake.Request(title: "meeting minutes 2027 01", text: "Second", from: ""), in: first.pages, now: now.addingTimeInterval(60))
+        equal(second.outcome, .updated("Meeting Minutes 2027 01"), "26 intake: the same title without regard to case replaces")
+        equal(second.outcome.message, "Updated in Company Ontology: Meeting Minutes 2027 01", "26 intake: and says so")
+        check(second.pages.count == 2 && second.pages[1].id == first.pages[1].id && second.pages[1].text == "Second" && second.pages[1].updatedAt == now.addingTimeInterval(60), "26 intake: one page, same id, new text and time")
+        let kept = Intake.place(Intake.Request(title: "CUSTOMERS", text: "Offices.", from: ""), in: [customers], now: now).pages[0]
+        check(kept.title == "Customers" && kept.extra["later"] == "x" && kept.text == "Offices.", "26 intake: the page keeps its title and the fields of a newer app")
+
+        let full = (1...40).map { WFKnowledge(title: "Page \($0)", text: "t") }
+        let blocked = Intake.place(Intake.Request(title: "One more", text: "t", from: ""), in: full, now: now)
+        check(blocked.outcome == .full && blocked.pages == full && !blocked.outcome.saved, "26 intake: at 40 pages nothing is saved")
+        equal(blocked.outcome.message, "Nothing was added. The ontology has 40 pages, the most there can be. Delete a page first.", "26 intake: and the CEO is told why")
+        equal(Intake.place(Intake.Request(title: "page 7", text: "new", from: ""), in: full, now: now).outcome, .updated("Page 7"), "26 intake: at 40 pages a page that is there is still replaced")
+        equal(Intake.place(Intake.Request(title: "", text: "t", from: ""), in: [], now: now).outcome.message, "Nothing was added. The page has no title.", "26 intake: no title")
+        equal(Intake.place(Intake.Request(title: "T", text: "", from: ""), in: [], now: now).outcome.message, "Nothing was added. The page has no text.", "26 intake: no text")
+
+        // The key: only an app that can read this device's token is believed.
+        let token = Data((0..<32).map { UInt8($0 * 7 + 3) }), key = Intake.key(for: token)
+        equal(key, "AwoRGB8mLTQ7QklQV15lbHN6gYiPlp2kq7K5wMfO1dw", "26 intake: the token in base64url, no padding")
+        equal(Intake.bytes(ofKey: key), token, "26 intake: and back")
+        equal(Intake.bytes(ofKey: key + "="), token, "26 intake: padding may be there")
+        let keyed = Intake.request(URL(string: "lahlahopc://ontology/add?title=A&text=B&from=LahLah%20Transcript&key=\(key)")!)!
+        equal(keyed.key, key, "26 intake: the key is read")
+        check(Intake.verified(keyed, token: token), "26 intake: the right key is verified")
+        check(!Intake.verified(Intake.Request(title: "A", text: "B", from: "LahLah Transcript"), token: token), "26 intake: no key is not, whatever from says")
+        var wrong = token
+        wrong[31] ^= 1
+        check(!Intake.verified(Intake.Request(title: "A", text: "B", from: "", key: Intake.key(for: wrong)), token: token), "26 intake: one bit off is not")
+        check(!Intake.verified(Intake.Request(title: "A", text: "B", from: "", key: Intake.key(for: token.prefix(31))), token: token), "26 intake: a shorter key is not")
+        check(!Intake.verified(Intake.Request(title: "A", text: "B", from: "", key: "not base64 !"), token: token), "26 intake: a key that is not base64url is not")
+        check(!Intake.verified(keyed, token: nil) && !Intake.verified(Intake.Request(title: "A", text: "B", from: "", key: ""), token: Data()), "26 intake: a device without a token verifies nothing")
+        check(!Intake.verified(Intake.Request(title: "A", text: "B", from: "", key: Intake.key(for: Data(count: 8))), token: Data(count: 8)), "26 intake: a token that is not 32 bytes verifies nothing")
+        equal(Intake.sender(keyed), "From LahLah Transcript (not verified)", "26 intake: how the question names the sender")
+        equal(Intake.sender(Intake.Request(title: "A", text: "B", from: "")), "Sender not verified", "26 intake: and one that gave no name")
+        equal(Intake.preview(Intake.Request(title: "A", text: String(repeating: "x", count: 2_001), from: "")).count, 2_001, "26 intake: the question shows 2 000 characters and …")
+        equal(Intake.check(Intake.Request(title: "One more", text: "t", from: ""), in: full), .full, "26 intake: a page that cannot be saved is not asked about")
+
+        // Through the store: saved at once, and the team-wide time moves so the other devices take the pages.
+        let store = makeStore()
+        equal(store.intake(Intake.request(sent)!, now: now), .added("Meeting Minutes 2027 01"), "26 intake: the store adds")
+        equal(store.intake(Intake.Request(title: "Meeting Minutes 2027 01", text: "Again", from: "LahLah Transcript"), now: now), .updated("Meeting Minutes 2027 01"), "26 intake: and replaces")
+        equal(store.doc.ontology.map(\.text), ["Again"], "26 intake: one page with the second text")
+        check(store.doc.json["ontology"].arrayValue?.first?.objectValue.map({ Set($0.keys) }) == ["id", "title", "text", "updatedAt"], "26 intake: the page in the team file has the four fields")
+        let before = store.doc
+        check(!store.intake(Intake.Request(title: "", text: "x", from: ""), now: now).saved && store.doc == before, "26 intake: a request without a title changes nothing")
+    }
+
     static func testA2A() async {
         // Asking back, states and the line of a run.
         for text in ["Input required: Which week?", "**Input required:** Which week?", " input REQUIRED:   Which week? "] { equal(WFA2A.question(text), "Which week?", "a2a: “\(text)” asks back") }

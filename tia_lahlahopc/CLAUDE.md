@@ -1080,6 +1080,11 @@ Spec sections 65, 66 and 67.
   time (id `job-<job id>`) and never changes a job; it asks first, because the instructions then go into the team file and sync through
   the owner's iCloud. The starters in code are generic: this repository is public. The phone has no page yet. Pictures:
   `-debugSidebar prompts`, with `-debugPromptUse <template id>`, `-debugPromptEdit <template id>` or `-debugPromptJobs YES`.
+- **Ontology intake (spec section 26).** The Mac app answers `lahlahopc://ontology/add` too (scheme in `Info.plist`, beside
+  `planner`; `.ontologyIntake` on `MacRootView`, shared code in `PlannerApp/Workforce/WorkforceOntologyIntake*.swift`). It keeps
+  no token and has no `keychain-access-groups` entitlement, so it verifies no key and **always asks** before it saves; after
+  Add it opens Company ▸ Company Ontology. LahLah OPC (Electron) claims the same scheme: with both installed on one Mac, macOS
+  gives the address to one of them.
 - **Company Ontology scan (spec section 74).** The CEO lets one agent read email and chosen files, read only, and the agent proposes pages;
   nothing enters the ontology until the CEO accepts. The pure logic, the system prompts, the output format and the team-file fields
   (`ontologyScans`, `ontologyScanStanding`, kept in `extra`) are in `PlannerApp/Workforce/WorkforceOntologyScan.swift`.

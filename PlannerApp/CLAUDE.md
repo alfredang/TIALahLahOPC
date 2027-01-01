@@ -132,6 +132,20 @@ CloudKit sync with the Mac edition; Mac notes are in `../tia_lahlahopc/CLAUDE.md
 - Tests: `scripts/test-workforce.swift` (run line at its top, 1395 checks, no simulator),
   `PlannerAppUITests/WorkforceTests.swift` and `HomeNavigationTests.swift` (tabs, Home, Projects,
   More menu; it saves screenshots to `$SHOT_DIR` when run with `TEST_RUNNER_SHOT_DIR=<dir>`).
+- **Ontology intake (spec section 26).** `lahlahopc://ontology/add?title=…&text=…&from=…&key=…` hands a page to the Company
+  Ontology. The scheme `lahlahopc` is in `PlannerApp/Info.plist` (this target keeps its own Info.plist; `project.yml` makes none).
+  The rules are `Workforce/WorkforceOntologyIntake.swift` (pure, in the test list); the receiver, the question sheet and the
+  Keychain token are `Workforce/WorkforceOntologyIntakeView.swift`, attached in `App/PlannerApp.swift` with `.ontologyIntake()`;
+  the save is `WorkforceStore.intake`. **The key:** a token of 32 random bytes, generic password, service
+  `com.tertiaryinfotech.lahlah.intake`, account `ontology`, access group `GU9WTSTX9M.com.tertiaryinfotech.lahlah.shared`,
+  made at launch. A request whose `key` is that token (base64url) is saved with no question; every other one is asked about,
+  because any app or web page can open the address. `PlannerApp.entitlements` lists `keychain-access-groups` with **the
+  app's own group first**: the first entry is the default group of every Keychain item the app adds, so with the shared group
+  first the provider keys would be written where the sender can read them. The phone has no Company Ontology page: the page
+  is saved, the CEO reads the confirmation, and it is read on the Mac. Tests: the vectors in `scripts/test-workforce.swift`
+  (`testOntologyIntake`) and `PlannerAppUITests/OntologyIntakeTests.swift`, which runs on sample data with
+  `-ontologyIntakeKey <base64url>` in place of the Keychain (DEBUG, sample runs only). The Keychain group between two signed
+  apps needs a real phone.
 - **Memory rules and the allow list** (spec section 56, `WorkforceMemoryRules.swift`): the phone has Keep, an agent's own
   rules and the allow list with switches in the member editor. The company's rule is set on the Mac's Company Memory page and
   holds on the phone too, which deletes old entries itself.

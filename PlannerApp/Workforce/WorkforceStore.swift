@@ -823,6 +823,15 @@ final class WorkforceStore {
 
     func deletePage(_ id: String) { update(meta: true) { $0.ontology.removeAll { $0.id == id } } }
 
+    /// Takes in a page another app of the owner handed over with the intake address (spec section 26). There is no
+    /// yes from the CEO: the page is saved at once, or nothing is saved and the outcome says why.
+    @discardableResult
+    func intake(_ request: WFOntologyIntake.Request, now: Date = Date()) -> WFOntologyIntake.Outcome {
+        let placed = WFOntologyIntake.place(request, in: doc.ontology, now: now)
+        if placed.outcome.saved { update(meta: true) { $0.ontology = placed.pages } }
+        return placed.outcome
+    }
+
     func deleteProject(_ id: String) { update(meta: true) { doc in doc.projects.removeAll { $0.id == id } } }
 
     // MARK: The diary: what each agent did, on this device

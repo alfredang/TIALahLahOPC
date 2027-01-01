@@ -1197,7 +1197,35 @@ its policies say. It is the onboarding of every agent: each one knows which page
 - **Tools**, given to every agent when there is at least one page: `ontology_read {title}` returns the page (the title
   without regard to case, else the first title that contains it; an unknown title answers with the list of titles) and
   `ontology_search {query}` returns up to 5 passages with their titles, the best first.
-- Only the CEO changes the ontology. An agent that learns a fact for it says so in its answer; it has no tool to write it.
+- The CEO changes the ontology in the app. A page can also arrive from LahLah Transcript, the owner's app for meeting minutes,
+  through the **intake address** below. An agent that learns a fact for it says so in its answer; it has no tool to write it.
+- **Intake address.** `lahlahopc://ontology/add?title=<title>&text=<markdown>&from=<app name>&key=<key>`, the query
+  percent-encoded. The scheme and the host are read without regard to case; the path is `/add`. Any other host or path on the
+  scheme is ignored: nothing is saved and nothing is shown. Of a parameter given twice the first counts.
+  - `title`: white space and line ends become single spaces, none at the ends, then cut to 80 characters. `text`: line ends become
+    `\n`, white space at the two ends is taken off, then cut to 20 000 characters; it is saved as it is sent (a page in
+    Markdown is still read, above). `from` is what the sender calls itself, such as `LahLah Transcript`, cleaned like the title
+    and cut to 60 characters; it is shown to the CEO and proves nothing. `key` is at most 100 characters.
+  - **The text is data.** Nothing in the title, the text or `from` is carried out, by the app or as an instruction to an agent.
+  - **Placing it.** A page with that title (without regard to case) gets the new text and `updatedAt` and keeps its id and its
+    own title; otherwise the page is added at the end. At 40 pages a new page is not made, nothing is saved, and the CEO reads
+    `Nothing was added. The ontology has 40 pages, the most there can be. Delete a page first.` A request without a title:
+    `Nothing was added. The page has no title.`; without a text: `Nothing was added. The page has no text.`
+  - **The key.** Any app or web page can open the address, so the sender proves itself with a key. On iPhone and iPad the app
+    keeps a token of 32 random bytes as a generic password in the Keychain: service `com.tertiaryinfotech.lahlah.intake`,
+    account `ontology`, access group `<team prefix>.com.tertiaryinfotech.lahlah.shared`, readable after the first unlock, on
+    this device only. The app makes it when it starts, if it is not there. Only apps signed by the owner's team that list the
+    group can read it. The sender reads it and sends it as `key`, in base64url without padding (padding is accepted).
+  - **With the key** (the same 32 bytes) the page is saved at once, with no yes from the CEO, who then reads
+    `Added to Company Ontology: <title>` or `Updated in Company Ontology: <title>`, and under it `From <from>.`
+  - **Without the key, or with a wrong one,** nothing is saved until the CEO says yes. A sheet asks
+    `Add this page to the Company Ontology?` and shows the title, the sender as `From <from> (not verified)` (with no `from`:
+    `Sender not verified`), `A page with this title is there. Its text is replaced.` when that is so, and the first 2 000
+    characters of the text. **Add** saves it and says so as above, without the `From` line; **Don't add** saves nothing. A
+    request that could not be saved (no title, no text, 40 pages) is not asked about: the CEO reads why.
+  - An app that keeps no token verifies no key and always asks: the Mac app, and LahLah OPC for Windows and Mac.
+  - After a page is saved, an app that has the Company Ontology page opens it. The pages reach the owner's other devices
+    as every change to the ontology does.
 - **As files**, for an assistant that works in a folder and has no `ontology_read` (a command-line assistant the app starts):
   the app keeps a folder `ontology` in that assistant's working folder, rewritten when the app starts and before each run.
   It holds `INDEX.txt` and one file a page. A page's file name is its title with every run of characters that are not letters
@@ -1220,6 +1248,20 @@ its policies say. It is the onboarding of every agent: each one knows which page
   `HR-Processes.txt`; the index ends `- Customers (Customers.txt): Cafes and offices in the east.` then
   `- HR / Processes (HR-Processes.txt): Leave first.`; `HR-Processes.txt` is `Leave first.` and a newline.
 - Titles "A&B" and "a b" give `A-B.txt` and `a-b-2.txt`; a title "!!" gives `page.txt`; no pages give no files.
+- Intake: `lahlahopc://ontology/add?title=Meeting%20Minutes%202027%2001&text=%23%20Test%0AHello&from=LahLah%20Transcript`
+  is the title `Meeting Minutes 2027 01`, the text `# Test\nHello` and the sender `LahLah Transcript`. `LAHLAHOPC://Ontology/add?title=A&text=B`
+  is read too. Ignored: `planner://ontology/add?…`, `lahlahopc://ontology/delete?…`, `lahlahopc://ontology/add/more?…`,
+  `lahlahopc://memory/add?…`, `lahlahopc://ontology?…`.
+- Intake: a title of 90 characters is kept as 80, a text of 20 050 as 20 000, a `from` of 70 as 60. `title=%20%20Board%0A%20%20meeting%20`
+  is `Board meeting`; `text=%0D%0A%0D%0AOne%0D%0ATwo%0A%0A` is `One\nTwo`; `text=1%2B1%3D2%20%26%20ok` is `1+1=2 & ok`.
+- Intake: with one page "Customers", the first address adds a second page and says `Added to Company Ontology: Meeting Minutes 2027 01`;
+  then the title `meeting minutes 2027 01` with the text `Second` leaves two pages, the second with the same id and title and the
+  text `Second`, and says `Updated in Company Ontology: Meeting Minutes 2027 01`. With 40 pages, "One more" saves nothing and
+  "page 7" replaces Page 7.
+- Intake: the token of the bytes 3, 10, 17 … (byte n is 7n + 3, n from 0 to 31) is the key
+  `AwoRGB8mLTQ7QklQV15lbHN6gYiPlp2kq7K5wMfO1dw`. That key is verified, also with `=` after it. Not verified: no key, whatever
+  `from` says; the key of a token with one bit changed; the key of its first 31 bytes; `not base64 !`; any key in an app
+  without a token.
 
 ## 27. Agentic workflows: a scheduled job as a flow, and its executions
 

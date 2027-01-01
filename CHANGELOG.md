@@ -5,6 +5,7 @@
 - **Ontology re-training**: every agent goes through the Company Ontology again each month. Workflows shows the steps, who is
   re-trained and who missed it, and each agent's page has Re-train now. The desktop app runs the session and holds its day
 - **Re-training missed**: an agent that missed it carries a red flag in Workforce ▸ Agents and at the top of its page
+- **Pages from LahLah Transcript**: meeting minutes sent from LahLah Transcript become a page of the Company Ontology, which your agents read. On iPhone and iPad a page from your own LahLah Transcript is added at once; a page from anywhere else is shown to you first, with Add and Don't add. On the Mac every page is shown first
 
 ## [4.8] — 2027-01-01
 
